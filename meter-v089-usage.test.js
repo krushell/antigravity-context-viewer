@@ -417,8 +417,6 @@ test('v0.8.9 4: 缓存读取占比口径（加权求和、缺失与零分母区�
     assert.equal(h.api.getTokenCacheBreakdownForTest().ratio, '90%');
     h.elements.get('src-tab-cli').click();
     assert.equal(h.api.getTokenCacheBreakdownForTest().ratio, '未知');
-    await h.api.setPanelLanguage('en', { persist: false });
-    assert.equal(h.api.getTokenCacheBreakdownForTest().ratio, 'Unknown');
   } finally {
     h.api.dispose();
   }
@@ -580,11 +578,7 @@ test('v0.8.9 6: 会话请求时间线、一轮多次调用、真实子代理归�
       assert.equal(listEl.children[1].children.length, 1, '更早轮次默认折叠');
       assert.equal(h.elements.get('session-timeline-unlinked').hidden, false);
 
-      // 三语言切换同步
-      await h.api.setPanelLanguage('zh-TW', { persist: false });
-      assert.match(h.elements.get('btn-session-history-toggle').textContent, /收合歷史/);
-      await h.api.setPanelLanguage('en', { persist: false });
-      assert.match(h.elements.get('btn-session-history-toggle').textContent, /Hide History/);
+      assert.match(h.elements.get('btn-session-history-toggle').textContent, /收起历史/);
     } finally {
       h.api.dispose();
     }
@@ -999,24 +993,11 @@ test('实时请求统计：后端 .db 耗时回填 + recentRequestLogs 排序去
       h.elements.get('req-filter-all').click();
       assert.equal(h.api.getRequestsViewStateForTest().rowCount, 3);
 
-      // 英文切换零汉字验证
-      await h.api.setPanelLanguage('en', { persist: false });
-      st = h.api.getRequestsViewStateForTest();
-      assert.equal(st.rows[0][3], 'Local Session');
-      assert.equal(st.rows[0][9], '≈4.2s');
-      assert.equal(st.rows[1][11], '131.9 tok/s');
-      assert.equal(st.rows[0][12], 'Success');
-      assert.equal(st.rows[2][12], 'Rate Limited');
-      for (const row of st.rows) {
-        assert.doesNotMatch(row.join(' '), /[\u4e00-\u9fff]/, '英文模式下实时请求表不得泄露中文');
-      }
-
       // 离开实时请求切回 Token 统计应移除宽屏 class
       h.api.switchTokenViewForTest('tokens');
       assert.equal(h.api.getRequestsViewStateForTest().wideClass, false);
 
       // 分页加载更多验证（60 条数据 -> 首屏 50 条 -> 点加载更多显示全部 60 条）
-      await h.api.setPanelLanguage('zh-CN', { persist: false });
       const manyRows = Array.from({ length: 60 }, (_, idx) => ({
         callId: `bulk-${idx}`,
         cascadeId: cidDesk,
@@ -1062,297 +1043,30 @@ test('实时请求统计：后端 .db 耗时回填 + recentRequestLogs 排序去
   }
 });
 
-test('动态价格目录：gemini-4-neon 内置价目、models.dev/LiteLLM 双源解析合并、容灾回退、custom_pricing 覆写与历史账本自动补算', async () => {
-  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-pricing-sync-'));
-  const agDir = path.join(rootDir, 'antigravity');
-  const stateDir = path.join(rootDir, 'state');
-  fs.mkdirSync(agDir, { recursive: true });
-  fs.mkdirSync(stateDir, { recursive: true });
+test('内置 API 价目表基线：gemini-4-neon 准确计价且未收录模型不乱估价', () => {
+  // 1. gemini-4-neon 离线内置基线校验 ($3.00 / $0.15 / $15.00)
+  assert.equal(core.normalizeModelId('Gemini 4 Neon (XHigh)'), 'gemini-4-neon');
+  assert.equal(core.normalizeModelId('gemini/gemini-4-neon'), 'gemini-4-neon');
+  const neonCost = core.calculateRequestApiCost({
+    model: 'Gemini 4 Neon (XHigh)',
+    inputTokens: 40000,
+    cacheReadTokens: 200000,
+    outputTokens: 5000,
+    thinkingTokens: 3000,
+    date: '2026-11-20'
+  });
+  assert.equal(neonCost.isPriced, true);
+  assert.equal(neonCost.modelKey, 'gemini-4-neon');
+  // 40k * 3 / 1e6 + 200k * 0.15 / 1e6 + 5k * 15 / 1e6 = 0.12 + 0.03 + 0.075 = 0.225
+  assert.ok(Math.abs(neonCost.costUSD - 0.225) < 1e-9, `unexpected neon cost: ${neonCost.costUSD}`);
 
-  try {
-    // 1. gemini-4-neon 离线内置基线校验 ($3.00 / $0.15 / $15.00)
-    assert.equal(core.normalizeModelId('Gemini 4 Neon (XHigh)'), 'gemini-4-neon');
-    assert.equal(core.normalizeModelId('gemini/gemini-4-neon'), 'gemini-4-neon');
-    const neonCost = core.calculateRequestApiCost({
-      model: 'Gemini 4 Neon (XHigh)',
-      inputTokens: 40000,
-      cacheReadTokens: 200000,
-      outputTokens: 5000,
-      thinkingTokens: 3000,
-      date: '2026-11-20'
-    });
-    assert.equal(neonCost.isPriced, true);
-    assert.equal(neonCost.modelKey, 'gemini-4-neon');
-    // 40k * 3 / 1e6 + 200k * 0.15 / 1e6 + 5k * 15 / 1e6 = 0.12 + 0.03 + 0.075 = 0.225
-    assert.ok(Math.abs(neonCost.costUSD - 0.225) < 1e-9, `unexpected neon cost: ${neonCost.costUSD}`);
-
-    // 2. 双源解析与合并：models.dev 优先，LiteLLM 补齐缺失 cache_read / >200K 阶梯与新模型
-    const mockModelsDev = {
-      google: {
-        models: {
-          'gemini-5-quartz': {
-            id: 'gemini-5-quartz',
-            cost: { input: 2.5, output: 12.0 }
-          }
-        }
-      },
-      anthropic: {
-        models: {
-          'claude-sonnet-6': {
-            id: 'claude-sonnet-6',
-            cost: {
-              input: 3.0,
-              output: 15.0,
-              cache_read: 0.3,
-              context_over_200k: { input: 6.0, output: 22.5, cache_read: 0.6 }
-            }
-          }
-        }
-      }
-    };
-    const mockLiteLlm = {
-      'gemini/gemini-5-quartz': {
-        litellm_provider: 'gemini',
-        mode: 'chat',
-        input_cost_per_token: 0.0000025,
-        output_cost_per_token: 0.000012,
-        cache_read_input_token_cost: 0.00000025,
-        input_cost_per_token_above_200k_tokens: 0.000005,
-        output_cost_per_token_above_200k_tokens: 0.000024,
-        cache_read_input_token_cost_above_200k_tokens: 0.0000005
-      },
-      'gemini/gemini-5-quartz:batch': {
-        litellm_provider: 'gemini',
-        mode: 'chat',
-        input_cost_per_token: 0.000001,
-        output_cost_per_token: 0.000004
-      },
-      'openai/gpt-6-orbit': {
-        litellm_provider: 'openai',
-        mode: 'chat',
-        input_cost_per_token: 0.000004,
-        output_cost_per_token: 0.000016,
-        cache_read_input_token_cost: 0.0000004
-      }
-    };
-
-    const parsedMd = core.parseModelsDevPricingCatalog(mockModelsDev);
-    const parsedLl = core.parseLiteLlmPricingCatalog(mockLiteLlm);
-    assert.ok(parsedMd['gemini-5-quartz']);
-    assert.equal(parsedMd['claude-sonnet-6'].length, 2);
-    assert.equal(parsedLl['gemini-5-quartz'].length, 2);
-    assert.equal(parsedLl['gemini-5-quartz:batch'], undefined);
-
-    const merged = core.mergePricingCatalogs(parsedMd, parsedLl);
-    // models.dev 缺 cache_read，merge 后应由 LiteLLM 补齐 0.25
-    assert.equal(merged['gemini-5-quartz'][0].cacheReadPerMillion, 0.25);
-    assert.equal(merged['gpt-6-orbit'][0].inputPerMillion, 4);
-
-    // 3. 写入未计价的新模型历史账本记录（gemini-5-quartz）
-    const ledgerPath = collector.getPricingLedgerPath(agDir);
-    const unpricedCall = {
-      callId: 'req-quartz-1',
-      cascadeId: 'c1111111-1111-1111-1111-111111111111',
-      timestamp: Date.parse('2026-11-20T12:00:00.000Z'),
-      created_at: '2026-11-20T12:00:00.000Z',
-      date: '2026-11-20',
-      source: 'desktop',
-      model: 'Gemini 5 Quartz (High)',
-      modelExactId: 'gemini-5-quartz',
-      modelKey: 'unattributed',
-      inputTokens: 100000,
-      cacheReadTokens: 100000,
-      outputTokens: 10000,
-      totalTokens: 210000,
-      isPriced: false,
-      costUSD: null
-    };
-    fs.writeFileSync(ledgerPath, JSON.stringify({ version: '1.0.0', calls: { 'req-quartz-1': unpricedCall } }, null, 2));
-
-    // 同步前未知新模型仍保持未计价
-    core.setDynamicPricingCatalog(null);
-    core.setCustomPricingCatalog({});
-    const beforeCalc = core.calculateRequestApiCost(unpricedCall);
-    assert.equal(beforeCalc.isPriced, false);
-
-    // 4. 主源失败自动回退到 LiteLLM 备源 + 持久化缓存 + 自动补算历史账本
-    let fetchCount = 0;
-    const syncRes = await collector.syncPricingCatalogAsync({
-      stateDir,
-      agDir,
-      force: true,
-      fetcher: async (url) => {
-        fetchCount++;
-        if (url.includes('models.dev')) throw new Error('simulated_primary_timeout');
-        return mockLiteLlm;
-      }
-    });
-    assert.equal(syncRes.ok, true);
-    assert.deepEqual(syncRes.sources, ['litellm']);
-    assert.equal(syncRes.repricedCount, 1);
-    assert.equal(fetchCount, 2);
-    assert.equal(fs.existsSync(collector.getPricingCatalogCachePath(stateDir)), true);
-
-    // 验证账本已自动落盘补算（100k*2.5 + 100k*0.25 + 10k*12）/ 1e6 = 0.25 + 0.025 + 0.12 = 0.395
-    const updatedLedger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
-    assert.equal(updatedLedger.calls['req-quartz-1'].isPriced, true);
-    assert.equal(updatedLedger.calls['req-quartz-1'].modelKey, 'gemini-5-quartz');
-    assert.ok(Math.abs(updatedLedger.calls['req-quartz-1'].costUSD - 0.395) < 1e-9);
-
-    // TTL 缓存命中：非强制同步不再发起网络请求
-    const cachedRes = await collector.syncPricingCatalogAsync({
-      stateDir,
-      agDir,
-      force: false,
-      fetcher: async () => { throw new Error('should_not_fetch_within_ttl'); }
-    });
-    assert.equal(cachedRes.ok, true);
-    assert.equal(cachedRes.cached, true);
-    assert.equal(cachedRes.skipped, true);
-
-    // 5. 清空内存后通过 collectTokenHistoryAsync 从磁盘恢复缓存目录，且未收录模型依然不乱估价
-    core.setDynamicPricingCatalog(null);
-    const historyOut = await collector.collectTokenHistoryAsync({ agDir, stateDir, force: true });
-    assert.ok(historyOut.dynamicPricingCatalog);
-    assert.ok(historyOut.dynamicPricingCatalog.modelCount >= 2);
-    assert.ok(historyOut.dynamicPricingCatalog.models['gemini-5-quartz']);
-    assert.equal(core.calculateRequestApiCost({
-      model: 'gemini-pro-orchestrator-xenon',
-      inputTokens: 1000,
-      outputTokens: 500
-    }).isPriced, false);
-
-    // 6. custom_pricing.json 本地覆写优先级高于内置与远程目录
-    fs.writeFileSync(collector.getCustomPricingPath(stateDir), JSON.stringify({
-      'gemini-4-neon': { inputPerMillion: 1.0, outputPerMillion: 5.0, cacheReadPerMillion: 0.1 }
-    }, null, 2));
-    collector.loadPersistedPricingCatalog({ stateDir });
-    const overridden = core.calculateRequestApiCost({
-      model: 'gemini-4-neon',
-      inputTokens: 1000000,
-      cacheReadTokens: 0,
-      outputTokens: 0
-    });
-    assert.equal(overridden.isPriced, true);
-    assert.ok(Math.abs(overridden.costUSD - 1.0) < 1e-9);
-  } finally {
-    core.setDynamicPricingCatalog(null);
-    core.setCustomPricingCatalog({});
-    fs.rmSync(rootDir, { recursive: true, force: true });
-  }
-});
-
-test('动态价格前端交互：dynamicPricingCatalog 水合即时回算未计价行 + 一键同步价格按钮与三语反馈', async () => {
-  const dm = { '2026-11-20': { total: 210000, input: 100000, output: 10000, cache: 100000 } };
-  let syncCalls = 0;
-  let historyCalls = 0;
-
-  const h = createV089DomSandbox();
-  try {
-    core.setDynamicPricingCatalog(null);
-    core.setCustomPricingCatalog({});
-
-    const baseUnpricedRow = {
-      callId: 'req-future-1',
-      cascadeId: 'a1111111-1111-1111-1111-111111111111',
-      timestamp: Date.parse('2026-11-20T12:15:00.000Z'),
-      date: '2026-11-20',
-      source: 'desktop',
-      model: 'Gemini 5 Nova (High)',
-      modelExactId: 'gemini-5-nova',
-      modelKey: 'gemini-5-nova',
-      inputTokens: 100000,
-      cacheReadTokens: 100000,
-      outputTokens: 10000,
-      totalTokens: 210000,
-      cacheReadPct: 50,
-      costUSD: null,
-      isPriced: false,
-      ttftSec: 1.2,
-      streamingSec: 2.0,
-      durationSec: 3.2,
-      streamingTps: 120,
-      status: 'final',
-      outcomeStatus: 'success'
-    };
-
-    const syncedCatalog = {
-      updatedAt: '2026-11-20T12:20:00.000Z',
-      fetchedAtMs: Date.parse('2026-11-20T12:20:00.000Z'),
-      sources: ['models.dev', 'litellm'],
-      modelCount: 168,
-      customCount: 0,
-      models: {
-        'gemini-5-nova': [{ inputPerMillion: 2.0, outputPerMillion: 10.0, cacheReadPerMillion: 0.2 }]
-      },
-      customModels: {}
-    };
-
-    h.sandbox.window.contextMeterAPI = {
-      ...h.sandbox.window.contextMeterAPI,
-      syncPricing: async (opts) => {
-        syncCalls++;
-        assert.equal(opts?.force, true);
-        return {
-          ok: true,
-          modelCount: 168,
-          repricedCount: 1,
-          sources: ['models.dev', 'litellm'],
-          updatedAt: syncedCatalog.updatedAt
-        };
-      },
-      getTokenHistory: async () => {
-        historyCalls++;
-        return {
-          ok: true,
-          data: {
-            schemaVersion: '0.8.8',
-            firstUseDate: '2026-11-20',
-            dailyMap: dm,
-            dailyMapBySource: { all: dm, desktop: dm, cli: {} },
-            summary: { grandTotalTokens: 210000, todayTokens: 210000 },
-            dynamicPricingCatalog: syncedCatalog,
-            recentRequestLogs: [baseUnpricedRow]
-          }
-        };
-      }
-    };
-
-    // 初始加载：未同步前显示未计价 "—"
-    h.api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.8',
-      firstUseDate: '2026-11-20',
-      dailyMap: dm,
-      dailyMapBySource: { all: dm, desktop: dm, cli: {} },
-      summary: { grandTotalTokens: 210000, todayTokens: 210000 },
-      recentRequestLogs: [baseUnpricedRow]
-    });
-    h.api.switchTokenViewForTest('requests');
-    let st = h.api.getRequestsViewStateForTest();
-    assert.equal(st.rowCount, 1);
-    assert.equal(st.rows[0][8], '—');
-
-    // 触发同步价格（经由 IPC -> 拉取最新历史并水合 dynamicPricingCatalog -> 前端即时回算出 $0.320）
-    const syncRes = await h.api.syncPricingCatalog({ force: true });
-    assert.equal(syncRes.ok, true);
-    assert.equal(syncCalls, 1);
-    assert.ok(historyCalls >= 1);
-    assert.equal(h.elements.get('req-pricing-sync-note').textContent, '已同步 168 个模型 · 补算 1 条');
-    st = h.api.getRequestsViewStateForTest();
-    // (100k*2 + 100k*0.2 + 10k*10)/1e6 = 0.2 + 0.02 + 0.1 = $0.320
-    assert.equal(st.rows[0][8], '$0.320');
-
-    // 切换英文与繁体，确认同步按钮文案正确切换且英文无中文残留
-    await h.api.setPanelLanguage('en', { persist: false });
-    assert.equal(h.elements.get('btn-req-sync-pricing').textContent, 'Sync Prices');
-    assert.doesNotMatch(h.elements.get('btn-req-sync-pricing').title, /[\u4e00-\u9fff]/);
-    await h.api.setPanelLanguage('zh-TW', { persist: false });
-    assert.equal(h.elements.get('btn-req-sync-pricing').textContent, '同步價格');
-  } finally {
-    h.api.dispose();
-    core.setDynamicPricingCatalog(null);
-    core.setCustomPricingCatalog({});
-  }
+  // 2. 未收录模型保持未计价，不胡乱估价
+  const unknownCost = core.calculateRequestApiCost({
+    model: 'gemini-pro-orchestrator-xenon',
+    inputTokens: 1000,
+    outputTokens: 500
+  });
+  assert.equal(unknownCost.isPriced, false);
 });
 
 test('耗时与速度延迟回填回归：transcript 先落盘入缓存且账本仅含半程 ttftSec，随后 .db 落盘时无需改 transcript 即可补齐完整耗时与速度', async () => {
@@ -1594,21 +1308,7 @@ test('输入栏状态条与 5 行卡片：三组信息、精确千分位、缓�
     assert.equal(sb.cardCached, '12,306,944 tok');
     assert.equal(sb.cardOutput, '85,595 tok');
 
-    // 2. 切换英文验证：无汉字泄露
-    await h.api.setPanelLanguage('en', { persist: false });
-    sb = h.api.getComposerStatusBarStateForTest();
-    assert.equal(sb.speedText, '5 turns 83 steps · 213 tok/s');
-    assert.equal(sb.tokensText, '12.5M · Cache 99%');
-    assert.doesNotMatch(sb.speedText, /[\u4e00-\u9fff]/);
-    assert.doesNotMatch(sb.tokensText, /[\u4e00-\u9fff]/);
-
-    // 3. 切换繁体验证
-    await h.api.setPanelLanguage('zh-TW', { persist: false });
-    sb = h.api.getComposerStatusBarStateForTest();
-    assert.equal(sb.speedText, '5 輪 83 步 · 213 tok/s');
-    assert.equal(sb.tokensText, '12.5M · 快取 99%');
-
-    // 4. 零分母（纯输出无输入）与 0% 命中率严格区分
+    // 2. 零分母（纯输出无输入）与 0% 命中率严格区分
     h.api.setComposerStateForTest({
       sessionCalls: [{ inputTokens: 0, cacheReadTokens: 0, outputTokens: 500 }]
     });
@@ -1621,8 +1321,7 @@ test('输入栏状态条与 5 行卡片：三组信息、精确千分位、缓�
     sb = h.api.getComposerStatusBarStateForTest();
     assert.equal(sb.cardHit, '0%', '总输入 > 0 且缓存为 0 时应确认显示 0%');
 
-    // 5. Linear ELV-64 商城避让：会话中打开面板 -> 路由切至商城自动收起 -> 商城内切换保持关闭 -> 返回会话可手动唤起
-    await h.api.setPanelLanguage('zh-CN', { persist: false });
+    // 3. Linear ELV-64 商城避让：会话中打开面板 -> 路由切至商城自动收起 -> 商城内切换保持关闭 -> 返回会话可手动唤起
     h.elements.get('badge-tokens').click();
     assert.equal(h.elements.get('panel-tokens').hidden, false, '点击顶栏应能打开 Token 看板');
 
@@ -2017,7 +1716,6 @@ test('Phase 3 (图 5): requestedModel 占位符映射、回退路由保留、短
       'utf8'
     );
 
-    const cliMonitor = require('./meter-cli-monitor');
     const history = await collector.collectTokenHistoryAsync({
       agDir,
       agCliDir: cliDir,
@@ -2044,17 +1742,6 @@ test('Phase 3 (图 5): requestedModel 占位符映射、回退路由保留、短
     assert.equal(deskLog.streamingTps, 126.7);
     assert.equal(cliLog.requestedModel, 'Gemini 4 Hydrogen High');
     assert.equal(cliLog.streamingTps, 126.7);
-
-    // 校验 CLI Monitor 对同会话输出行级精度与 requestedModel 一致
-    const cliScan = cliMonitor.scanCliSessions({
-      agDir,
-      agCliDir: cliDir,
-      stateDir: path.join(rootDir, 'state')
-    });
-    const cliSess = cliScan.sessions.find(s => s.sessionId === cidCli);
-    assert.ok(cliSess);
-    assert.equal(cliSess.requestedModel, 'Gemini 4 Hydrogen High');
-    assert.equal(cliSess.latestCallMetrics.rowSpeedTokPerSec, cliLog.streamingTps);
 
     // 校验前端渲染器速度降序排序 & 不可计算原因归底
     const h = createV089DomSandbox();

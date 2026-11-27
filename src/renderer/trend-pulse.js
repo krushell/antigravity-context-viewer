@@ -190,16 +190,6 @@ function renderTrendPulseExtras(series, pts, svg, timelineSrc, layoutMeta) {
     }
   }
 
-  // 在事件标记点或压缩标记点旁补充可点击提示，点击联动跳转上下文异动日志
-  const existingEvNodes = svg.querySelectorAll ? Array.from(svg.querySelectorAll('[data-event-type]')) : [];
-  for (const evDot of existingEvNodes) {
-    evDot.addEventListener?.('click', () => {
-      if (typeof revealAndScrollToCockpitWidget === 'function') {
-        revealAndScrollToCockpitWidget('context-events', { flash: true });
-      }
-    });
-  }
-
   // 全会话压缩带模式下保留左右全跨度标记徽标
   if (state.trendCompressAll && series?.totalPoints > pts.length) {
     const truncEl = el('ctx-trend-trunc-note');
@@ -242,9 +232,6 @@ function initTrendPulseControls() {
         if (Number.isInteger(sNum) && typeof jumpToStepOrTurn === 'function') {
           jumpToStepOrTurn({ stepIndex: sNum });
         }
-      }
-      if (typeof revealAndScrollToCockpitWidget === 'function') {
-        revealAndScrollToCockpitWidget('context-inspector', { flash: true });
       }
     });
   }

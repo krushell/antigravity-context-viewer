@@ -21,14 +21,12 @@ const { restore } = require('./restore');
 const {
   loadModulesConfig,
   saveModulesConfig,
-  inspectDiskModules,
-  testProxyHealth
+  inspectDiskModules
 } = require('./modules-config');
 const {
   parseAndValidateProxyUrl,
   matchesNoProxy,
-  detectProxyConfig,
-  applyProxyEnvironment
+  detectProxyConfig
 } = require('./meter-proxy');
 const {
   requestGithubUrl,
@@ -36,9 +34,7 @@ const {
   recordModelCalls,
   launchCliSession
 } = require('./meter-collector');
-const { runUnlockWorkerTask } = require('./meter-context-unlock');
-const { handleModulesStatus, handleToggleModule } = require('./meter-main');
-const { buildLiveRuntimeModulesMeta, createLiveRequestHandler } = require('./live-host');
+const { createLiveRequestHandler } = require('./live-host');
 
 const asar = loadAsarEngine();
 
@@ -216,47 +212,27 @@ contextBridge.exposeInMainWorld('__HOST__', {});
   return asarPath;
 }
 
-test('1. 配置损坏 fail-closed：不静默迁移旧代理/旧汉化、保留损坏原件并原子恢复保存', () => {
+test('1. 配置损坏 fail-closed：保留损坏原件并原子恢复保存', () => {
   const sb = makeTempSandbox('ag-v085-cfg-');
   try {
     withIsolatedEnv(sb, () => {
-      // 先埋入遗留旧代理与旧汉化配置（按当前平台对应遗留目录写入）
-      const legacyBaseDir = process.platform === 'win32'
-        ? sb.localAppData
-        : (process.platform === 'darwin'
-          ? path.join(sb.homeDir, 'Library', 'Application Support')
-          : sb.stateDir);
-      const legacyProxyDir = path.join(legacyBaseDir, 'AntigravityProxyNoTun');
-      fs.mkdirSync(legacyProxyDir, { recursive: true });
-      fs.writeFileSync(path.join(legacyProxyDir, 'config.json'), JSON.stringify({
-        enabled: true,
-        proxyUrl: 'http://127.0.0.1:19999'
-      }), 'utf8');
-      const legacyZhDir = path.join(legacyBaseDir, 'AntigravityChinese');
-      fs.mkdirSync(legacyZhDir, { recursive: true });
-      fs.writeFileSync(path.join(legacyZhDir, 'config.json'), JSON.stringify({ enabled: true }), 'utf8');
-
-      // 场景 A: modules.json 为截断损坏 JSON -> 严禁迁移旧配置，返回关闭 + 损坏元数据，并保留原损坏文件
+      // 场景 A: modules.json 为截断损坏 JSON -> 返回安全默认关闭 + 损坏元数据，并保留原损坏文件
       const modPath = path.join(sb.stateDir, 'modules.json');
-      const rawTruncated = '{"schemaVersion":"0.8.4","modules":{"proxy":{"enabled":true';
+      const rawTruncated = '{"schemaVersion":"0.8.4","modules":{"rehydrate":{"enabled":true';
       fs.writeFileSync(modPath, rawTruncated, 'utf8');
 
       const cfgCorrupted = loadModulesConfig();
-      assert.equal(cfgCorrupted.modules.proxy.enabled, false, '损坏态代理必须 fail-closed 保持关闭');
-      assert.equal(cfgCorrupted.modules.chinese.enabled, false, '损坏态汉化必须 fail-closed 保持关闭');
+      assert.equal(cfgCorrupted.modules.enhance, undefined, '已移除提示词增强模块');
+      assert.equal(cfgCorrupted.modules.rehydrate.enabled, false, '损坏态压缩后恢复必须 fail-closed 保持关闭');
       assert.equal(cfgCorrupted.__configCorrupted, true, '必须标记 __configCorrupted');
       assert.ok(cfgCorrupted.__configError, '必须提供明确损坏错误信息');
       assert.equal(fs.readFileSync(modPath, 'utf8'), rawTruncated, '不得擅自覆写/清理损坏的 modules.json 原件');
-      const detCorrupt = detectProxyConfig();
-      assert.equal(detCorrupt.detected, true);
-      assert.equal(detCorrupt.enabled, false);
-      assert.ok(detCorrupt.parseError, 'detectProxyConfig 损坏态绝不可回落旧 proxy.json');
 
       // 场景 B: 空文件 / 非法字段类型 -> 同样 fail-closed
       for (const badBody of ['', '   \n', '[]', JSON.stringify({ schemaVersion: '0.8.5', modules: [] })]) {
         fs.writeFileSync(modPath, badBody, 'utf8');
         const c = loadModulesConfig();
-        assert.equal(c.modules.proxy.enabled, false);
+        assert.equal(c.modules.rehydrate.enabled, false);
         assert.equal(c.__configCorrupted, true);
         assert.equal(fs.readFileSync(modPath, 'utf8'), badBody, '非法 schema 必须原样保留供排查恢复');
       }
@@ -264,21 +240,14 @@ test('1. 配置损坏 fail-closed：不静默迁移旧代理/旧汉化、保留�
       // 场景 C: 坏态下执行 saveModulesConfig -> 先保留 .corrupt.*.bak 再原子写入有效新配置
       fs.writeFileSync(modPath, rawTruncated, 'utf8');
       const cleanCfg = loadModulesConfig();
-      cleanCfg.modules.proxy.proxyUrl = 'http://127.0.0.1:7897';
+      cleanCfg.modules.rehydrate.enabled = true;
       saveModulesConfig(cleanCfg);
       const baks = fs.readdirSync(sb.stateDir).filter(f => f.startsWith('modules.json.corrupt.') && f.endsWith('.bak'));
       assert.ok(baks.length >= 1, '修复写入前必须保留原损坏备份 .corrupt.*.bak');
       assert.equal(fs.readFileSync(path.join(sb.stateDir, baks[0]), 'utf8'), rawTruncated);
       const reloaded = loadModulesConfig();
       assert.equal(Boolean(reloaded.__configCorrupted), false);
-      assert.equal(reloaded.modules.proxy.proxyUrl, 'http://127.0.0.1:7897');
-
-      // 场景 D: 首装只保留可供手动启用的旧代理地址
-      fs.unlinkSync(modPath);
-      const migrated = loadModulesConfig();
-      assert.equal(Boolean(migrated.__configCorrupted), false);
-      assert.equal(migrated.modules.proxy.enabled, false, '遗留工具的开关不能代表新装插件的手动启用');
-      assert.equal(migrated.modules.proxy.proxyUrl, 'http://127.0.0.1:19999');
+      assert.equal(reloaded.modules.rehydrate.enabled, true);
     });
   } finally {
     try { fs.rmSync(sb.root, { recursive: true, force: true }); } catch {}
@@ -308,8 +277,7 @@ test('2. 卸载还原全矩阵：缺失备份原位剥离、损坏备份默认�
 
       const afterDisk = inspectDiskModules(targetAsar);
       assert.equal(afterDisk.meter, false, '原位剥离后不应残留插件模块');
-      assert.equal(afterDisk.chinese, false);
-      assert.equal(afterDisk.proxy, false);
+      assert.equal(afterDisk.meterReady, false);
 
       const extAfter = path.join(sb.root, 'ext-after-inplace');
       asar.extractAll(targetAsar, extAfter);
@@ -545,16 +513,14 @@ test('3. 更新器真实代理隧道：HTTP CONNECT / SOCKS5(RFC1928) / bypassLi
 
   try {
     await withIsolatedEnv(sb, async () => {
-      const cfg = loadModulesConfig();
-      cfg.modules.proxy.enabled = true;
-      cfg.modules.proxy.bypassList = 'localhost';
-
       // A. HTTP CONNECT 代理下载与 SHA-256 校验（使用不可直连的 .invalid 域名确保流量真经隧道 Agent 转发）
-      cfg.modules.proxy.proxyUrl = `http://127.0.0.1:${httpProxyPort}`;
-      saveModulesConfig(cfg);
       const outHttpZip = path.join(sb.root, 'dl-http.zip');
       const wsHttp = fs.createWriteStream(outHttpZip);
-      await requestGithubUrl(`https://proxy-only-check.invalid:${tlsPort}/zip`, { rejectUnauthorized: false, streamTo: wsHttp });
+      await requestGithubUrl(`https://proxy-only-check.invalid:${tlsPort}/zip`, {
+        rejectUnauthorized: false,
+        streamTo: wsHttp,
+        proxyConfigOptions: { env: { HTTPS_PROXY: `http://127.0.0.1:${httpProxyPort}`, NO_PROXY: 'localhost' } }
+      });
       assert.equal(httpConnectHits, 1);
       assert.equal(sha256(outHttpZip), payloadSha);
       assert.ok(seenSniHosts.includes('proxy-only-check.invalid'));
@@ -562,29 +528,32 @@ test('3. 更新器真实代理隧道：HTTP CONNECT / SOCKS5(RFC1928) / bypassLi
 
       // B. SOCKS5 认证代理 + 无认证 SOCKS5h（同样使用不可直连 .invalid 域名断言真走代理隧道）
       requireSocksAuth = true;
-      cfg.modules.proxy.proxyUrl = `socks5h://u1:p1@127.0.0.1:${socksPort}`;
-      saveModulesConfig(cfg);
-      const jsonViaSocks = await requestGithubUrl(`https://proxy-only-check.invalid:${tlsPort}/ok-json`, { rejectUnauthorized: false });
+      const socksProxyEnv = { HTTPS_PROXY: `socks5h://u1:p1@127.0.0.1:${socksPort}`, NO_PROXY: 'localhost' };
+      const jsonViaSocks = await requestGithubUrl(`https://proxy-only-check.invalid:${tlsPort}/ok-json`, {
+        rejectUnauthorized: false,
+        proxyConfigOptions: { env: socksProxyEnv }
+      });
       assert.equal(socks5Hits, 1);
       assert.equal(JSON.parse(jsonViaSocks)[0].tag_name, 'v0.8.9');
       assert.equal(seenSniHosts.filter(h => h === 'proxy-only-check.invalid').length, 2);
 
       // 无代理直连 .invalid 必败，反证只有经过代理隧道才能连接成功
-      cfg.modules.proxy.bypassList = 'proxy-only-check.invalid';
-      saveModulesConfig(cfg);
       const beforeDirectInvalidCalls = directHitCount;
       await assert.rejects(
-        () => requestGithubUrl(`https://proxy-only-check.invalid:${tlsPort}/ok-json`, { rejectUnauthorized: false, timeout: 800 }),
+        () => requestGithubUrl(`https://proxy-only-check.invalid:${tlsPort}/ok-json`, {
+          rejectUnauthorized: false,
+          timeout: 800,
+          proxyConfigOptions: { env: { HTTPS_PROXY: `socks5h://u1:p1@127.0.0.1:${socksPort}`, NO_PROXY: 'proxy-only-check.invalid' } }
+        }),
         /ENOTFOUND|EAI_AGAIN|getaddrinfo|请求超时|直连/i
       );
       assert.equal(directHitCount, beforeDirectInvalidCalls);
-      cfg.modules.proxy.bypassList = 'localhost';
-      saveModulesConfig(cfg);
 
-      // C. 重定向按新目标域名判定 bypassList（127.0.0.1 走 SOCKS5 -> 302 到 localhost 命中 bypass 直连）
+      // C. 重定向按新目标域名判定 NO_PROXY（127.0.0.1 走 SOCKS5 -> 302 到 localhost 命中 bypass 直连）
       const socksBeforeRedir = socks5Hits;
       const redirRes = await requestGithubUrl(`https://127.0.0.1:${tlsPort}/redir-to-localhost`, {
         ca: cert,
+        proxyConfigOptions: { env: socksProxyEnv },
         _isAllowedRedirectUrl: (u) => u.startsWith('https://localhost:')
       });
       assert.equal(socks5Hits, socksBeforeRedir + 1, '仅首跳 127.0.0.1 经代理，302 后 localhost 命中绕过规则必须直连');
@@ -592,24 +561,27 @@ test('3. 更新器真实代理隧道：HTTP CONNECT / SOCKS5(RFC1928) / bypassLi
 
       // D. 代理失败绝不静默走直连
       directHitCount = 0;
-      cfg.modules.proxy.proxyUrl = `http://127.0.0.1:${deadPort}`;
-      cfg.modules.proxy.bypassList = ''; // 不绕过
-      saveModulesConfig(cfg);
       await assert.rejects(
-        () => requestGithubUrl(`https://127.0.0.1:${tlsPort}/ok-json`, { ca: cert, timeout: 1500 }),
+        () => requestGithubUrl(`https://127.0.0.1:${tlsPort}/ok-json`, {
+          ca: cert,
+          timeout: 1500,
+          proxyConfigOptions: { env: { HTTPS_PROXY: `http://127.0.0.1:${deadPort}`, NO_PROXY: '' } }
+        }),
         /代理连接失败|ECONNREFUSED|超时/
       );
       assert.equal(directHitCount, 0, '代理失败时绝不能静默改走直连命中目标服务器');
 
       // E. 响应流提前截断（Content-Length 不完整）必须拒绝
-      cfg.modules.proxy.proxyUrl = `http://127.0.0.1:${httpProxyPort}`;
-      saveModulesConfig(cfg);
       forceTruncateNext = true;
       const outTrunc = path.join(sb.root, 'dl-trunc.zip');
       const wsTrunc = fs.createWriteStream(outTrunc);
       wsTrunc.on('error', () => {});
       await assert.rejects(
-        () => requestGithubUrl(`https://127.0.0.1:${tlsPort}/zip`, { ca: cert, streamTo: wsTrunc }),
+        () => requestGithubUrl(`https://127.0.0.1:${tlsPort}/zip`, {
+          ca: cert,
+          streamTo: wsTrunc,
+          proxyConfigOptions: { env: { HTTPS_PROXY: `http://127.0.0.1:${httpProxyPort}`, NO_PROXY: '' } }
+        }),
         /中断|不完整|aborted/
       );
     });
@@ -621,299 +593,28 @@ test('3. 更新器真实代理隧道：HTTP CONNECT / SOCKS5(RFC1928) / bypassLi
   }
 });
 
-test('4. 代理参数一致性（无端口默认端口 & bypassList 清空持久化/冷启动恢复/环境清除）', async () => {
-  const sb = makeTempSandbox('ag-v085-proxy-');
-  try {
-    await withIsolatedEnv(sb, async () => {
-      // 无显式端口 URL 在 parseAndValidateProxyUrl / testProxyHealth / meter-main / live-host / cli 全部一致通过
-      assert.deepEqual(parseAndValidateProxyUrl('http://proxy.local').port, 80);
-      assert.deepEqual(parseAndValidateProxyUrl('https://proxy.local').port, 443);
-      assert.deepEqual(parseAndValidateProxyUrl('socks5://127.0.0.1').port, 1080);
-      assert.deepEqual(parseAndValidateProxyUrl('socks5h://proxy.local').port, 1080);
-      assert.equal(parseAndValidateProxyUrl('http://127.0.0.1:0').ok, false);
-      assert.equal(parseAndValidateProxyUrl('http://127.0.0.1:70000').ok, false);
-      assert.equal(parseAndValidateProxyUrl('http://127.0.0.1:abc').ok, false);
-
-      const healthNoPort = await testProxyHealth('http://127.0.0.1', { timeout: 300 });
-      assert.equal(healthNoPort.configValid, true, 'testProxyHealth 应认可省略端口的 http://127.0.0.1 默认端口 80');
-
-      const hostDir = path.join(sb.root, 'host');
-      fs.mkdirSync(hostDir, { recursive: true });
-      const targetAsar = await createHostAsarFixture(hostDir);
-      await install({ path: targetAsar });
-
-      // 写入非空 bypassList，再通过 meter-main IPC 清空为 '' 并验证磁盘与冷启动恢复
-      const fakeEvent = { senderFrame: { url: 'https://127.0.0.1:42000/index.html' }, sender: { getURL: () => 'https://127.0.0.1:42000/index.html' } };
-      const resSave = await handleToggleModule(fakeEvent, 'proxy', true, {
-        proxyUrl: 'http://proxy.local',
-        bypassList: 'localhost,example.com',
-        asarPath: targetAsar
-      });
-      assert.equal(resSave.ok, true);
-      assert.equal(resSave.data.modules.proxy.bypassList, 'localhost,example.com');
-
-      const resClear = await handleToggleModule(fakeEvent, 'proxy', true, {
-        proxyUrl: 'http://proxy.local',
-        bypassList: '',
-        asarPath: targetAsar
-      });
-      assert.equal(resClear.ok, true);
-      assert.equal(resClear.data.modules.proxy.bypassList, '', 'IPC 清空 bypassList 必须保存为空串');
-
-      // 模拟冷启动：直接重读 modules.json 与 detectProxyConfig + applyProxyEnvironment
-      const coldCfg = loadModulesConfig();
-      assert.equal(coldCfg.modules.proxy.bypassList, '', '冷启动重读必须保持空 bypassList 而不回退默认值');
-      const det = detectProxyConfig();
-      assert.equal(det.noProxy, '', 'detectProxyConfig 必须区分空串 bypassList 与 undefined');
-      const envObj = { NO_PROXY: 'old.local', no_proxy: 'old.local' };
-      applyProxyEnvironment(envObj, { overrideExisting: true });
-      assert.equal(envObj.NO_PROXY, undefined, '空 bypassList 启用 overrideExisting 时应清除残留 NO_PROXY');
-
-      // 验证启动期主进程引导脚本在 bypassList='' 时不回落到安装默认列表
-      const { generateProxyUtilsCode } = require(path.join(ROOT_DIR, 'modular-installer'));
-      const bootCode = generateProxyUtilsCode({
-        enabled: true,
-        proxyUrl: 'http://proxy.local',
-        bypassList: 'localhost,legacy.default'
-      });
-      const bootCheckOut = execFileSync('node', ['-e', `
-        const Module = require('module');
-        const origLoad = Module._load;
-        const switches = [];
-        const sessionCalls = [];
-        Module._load = function (id, parent, isMain) {
-          if (id === 'electron') {
-            return {
-              app: {
-                commandLine: { appendSwitch: (k, v) => switches.push([k, v]) },
-                on: () => {},
-                whenReady: () => Promise.resolve()
-              },
-              session: {
-                defaultSession: { setProxy: async (opts) => sessionCalls.push(opts) },
-                fromPartition: () => ({ setProxy: async () => {} })
-              }
-            };
-          }
-          return origLoad.apply(this, arguments);
-        };
-        process.env.NO_PROXY = 'stale.env';
-        process.env.no_proxy = 'stale.env';
-        const fn = new Function('require', 'process', 'globalThis', 'console', ${JSON.stringify(bootCode)});
-        fn(require, process, globalThis, console);
-        setTimeout(() => {
-          console.log(JSON.stringify({
-            bootInfo: globalThis.__AG_PROXY_BOOT_INFO__,
-            noProxyEnv: process.env.NO_PROXY,
-            switches,
-            sessionCalls
-          }));
-        }, 20);
-      `], {
-        env: { ...process.env },
-        encoding: 'utf8'
-      });
-      const bootParsed = JSON.parse(bootCheckOut.trim().split(/\r?\n/).pop());
-      assert.equal(bootParsed.bootInfo.bypassList, '', '启动引导脚本必须保持空 bypassList 而不回填默认列表');
-      assert.equal(bootParsed.noProxyEnv, undefined, '空 bypassList 启动引导必须清除残留 NO_PROXY');
-      assert.equal(bootParsed.switches.some(([k]) => k === 'proxy-bypass-list'), false, '空 bypassList 不应附加 proxy-bypass-list 参数');
-      assert.deepEqual(bootParsed.sessionCalls[0], { proxyRules: 'http://proxy.local', proxyBypassRules: '' });
-
-      // CLI proxy:set 支持无端口 http://proxy.local
-      execFileSync('node', [path.join(ROOT_DIR, 'cli.js'), 'proxy:set', 'http://proxy.local', '--path', targetAsar], {
-        env: { ...process.env },
-        stdio: 'pipe'
-      });
-      assert.equal(loadModulesConfig().modules.proxy.proxyUrl, 'http://proxy.local');
-    });
-  } finally {
-    try { fs.rmSync(sb.root, { recursive: true, force: true }); } catch {}
-  }
-});
-
-test('5. 汉化切回一致状态不误报重启、live-host 缺 meter 错误正确提示、品牌 hidden->english/translated 热恢复与停扫', async () => {
-  const sb = makeTempSandbox('ag-v085-i18n-');
-  try {
-    await withIsolatedEnv(sb, async () => {
-      const hostDir = path.join(sb.root, 'host');
-      fs.mkdirSync(hostDir, { recursive: true });
-      const targetAsar = await createHostAsarFixture(hostDir);
-      await install({ path: targetAsar, modules: { chinese: { enabled: true } } });
-
-      // 验证启动时 snapshot 为 enabled:true，关闭 -> restartRequired:true，再切回开启 -> restartRequired:false
-      const fakeEvent = { senderFrame: { url: 'https://127.0.0.1:42000/index.html' }, sender: { getURL: () => 'https://127.0.0.1:42000/index.html' } };
-      const offRes = await handleToggleModule(fakeEvent, 'chinese', false, { language: 'en', asarPath: targetAsar });
-      assert.equal(offRes.ok, true);
-      assert.equal(offRes.restartRequired, true);
-      const backOnRes = await handleToggleModule(fakeEvent, 'chinese', true, { language: 'zh-CN', asarPath: targetAsar });
-      assert.equal(backOnRes.ok, true);
-      assert.equal(backOnRes.restartRequired, false, '切回启动快照一致状态后 restartRequired 必须为 false');
-
-      // live-host HTTP 实测：缺失 meter 时报错准确指代核心监控，不误报代理；状态检查携带 configCorrupted
-      const cleanHostDir = path.join(sb.root, 'clean-host');
-      fs.mkdirSync(cleanHostDir, { recursive: true });
-      const cleanAsar = await createHostAsarFixture(cleanHostDir);
-      const secret = 'test-secret-085';
-      const handler = createLiveRequestHandler({ api: { origin: 'vscode-file://vscode-app' }, secret });
-      const srv = http.createServer(handler);
-      await new Promise(r => srv.listen(0, '127.0.0.1', r));
-      try {
-        const postJson = (route, payload) => new Promise((resolve, reject) => {
-          const req = http.request({
-            hostname: '127.0.0.1',
-            port: srv.address().port,
-            path: route,
-            method: 'POST',
-            headers: {
-              Origin: 'vscode-file://vscode-app',
-              'X-AG-Context-Token': secret,
-              'Content-Type': 'application/json'
-            }
-          }, res => {
-            let d = '';
-            res.on('data', c => d += c);
-            res.on('end', () => resolve(JSON.parse(d)));
-          });
-          req.on('error', reject);
-          req.end(JSON.stringify(payload));
-        });
-
-        const meterErr = await postJson('/toggle-module', { name: 'meter', enable: true, opts: { asarPath: cleanAsar } });
-        assert.equal(meterErr.ok, false);
-        assert.match(meterErr.error, /核心监控/);
-        assert.match(meterErr.error, /node cli\.js install/);
-        assert.doesNotMatch(meterErr.error, /免 TUN|proxy:enable/);
-
-        const offLive = await postJson('/toggle-module', { name: 'chinese', enable: false, opts: { language: 'en', asarPath: targetAsar } });
-        assert.equal(offLive.ok, true);
-        assert.equal(offLive.restartRequired, true);
-        const onLive = await postJson('/toggle-module', { name: 'chinese', enable: true, opts: { language: 'zh-CN', asarPath: targetAsar } });
-        assert.equal(onLive.ok, true);
-        assert.equal(onLive.restartRequired, false);
-      } finally {
-        srv.close();
-      }
-
-      // i18n-runtime DOM 最小节点仿真：brand hidden -> english -> translated 全链路恢复
-      const parentEl = {
-        nodeType: 1,
-        tagName: 'DIV',
-        attributes: { 'data-testid': 'title-menu-bar-item' },
-        style: {},
-        nextSibling: null,
-        getAttribute(k) { return this.attributes[k] || null; },
-        setAttribute(k, v) { this.attributes[k] = String(v); },
-        hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k); },
-        closest(sel) { return sel.includes('title-menu-bar-item') ? this : null; },
-        matches() { return false; }
-      };
-      const brandNode = {
-        nodeType: 3,
-        nodeValue: 'Antigravity',
-        parentElement: parentEl,
-        parentNode: parentEl,
-        previousSibling: null,
-        nextSibling: null
-      };
-      parentEl.firstChild = brandNode;
-      parentEl.childNodes = [brandNode];
-
-      const docMock = {
-        body: {
-          nodeType: 1,
-          tagName: 'BODY',
-          parentElement: null,
-          firstChild: parentEl,
-          childNodes: [parentEl],
-          hasAttribute: () => false,
-          getAttribute: () => null,
-          matches: () => false,
-          closest: () => null
-        },
-        documentElement: null,
-        getElementById: () => null,
-        createTreeWalker(rootNode) {
-          const stack = [];
-          function collectTexts(n) {
-            if (n.nodeType === 3) stack.push(n);
-            else if (n.childNodes) for (const c of n.childNodes) collectTexts(c);
-          }
-          collectTexts(rootNode);
-          let idx = -1;
-          return { nextNode: () => (++idx < stack.length ? stack[idx] : null) };
-        }
-      };
-      docMock.documentElement = docMock.body;
-
-      let intervalCb = null;
-      let idleCallCount = 0;
-      const winMock = {
-        __AGY_I18N_CONFIG__: { enabled: false, language: 'en', brandTitle: 'hidden' },
-        __AGY_I18N_DATA__: { exact: {}, regex: [] },
-        document: docMock,
-        NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1 },
-        requestIdleCallback(fn) { idleCallCount++; fn(); },
-        setInterval(fn) { intervalCb = fn; return 1; },
-        setTimeout(fn) { fn(); return 1; },
-        clearTimeout() {},
-        location: { href: 'vscode-file://vscode-app/index.html' }
-      };
-      winMock.window = winMock;
-      winMock.globalThis = winMock;
-      const runtimeSrc = fs.readFileSync(path.join(ROOT_DIR, 'i18n', 'i18n-runtime.js'), 'utf8');
-      vm.runInNewContext(runtimeSrc, winMock);
-
-      // 1) hidden 模式后节点文本被清空并暂存原品牌名
-      assert.equal(brandNode.nodeValue, '');
-      assert.equal(brandNode._agyHiddenOrigBrand, 'Antigravity');
-
-      // 2) hidden -> english 通过 __AGY_RUN_FULL_SCAN__() 无损恢复 'Antigravity'
-      winMock.__AGY_I18N_CONFIG__.brandTitle = 'english';
-      winMock.__AGY_RUN_FULL_SCAN__();
-      assert.equal(brandNode.nodeValue, 'Antigravity', 'hidden -> english 必须恢复为 Antigravity');
-
-      // 3) 关闭汉化且品牌为 english 时，idle 定时扫描必须停扫描以零空转
-      const beforeIdleCheck = idleCallCount;
-      if (intervalCb) intervalCb();
-      assert.equal(idleCallCount, beforeIdleCheck, '未启用汉化且英文品牌时不该继续触发全树空闲扫描');
-
-      // 4) 再切 hidden -> translated 必须直接恢复为 '反重力'
-      winMock.__AGY_I18N_CONFIG__.brandTitle = 'hidden';
-      winMock.__AGY_RUN_FULL_SCAN__();
-      assert.equal(brandNode.nodeValue, '');
-      winMock.__AGY_I18N_CONFIG__.brandTitle = 'translated';
-      winMock.__AGY_RUN_FULL_SCAN__();
-      assert.equal(brandNode.nodeValue, '反重力', 'hidden -> translated 必须恢复为 反重力');
-    });
-  } finally {
-    try { fs.rmSync(sb.root, { recursive: true, force: true }); } catch {}
-  }
+test('4. 代理 URL 解析与 NO_PROXY 规则一致性（默认端口与非法端口拦截）', () => {
+  assert.deepEqual(parseAndValidateProxyUrl('http://proxy.local').port, 80);
+  assert.deepEqual(parseAndValidateProxyUrl('https://proxy.local').port, 443);
+  assert.deepEqual(parseAndValidateProxyUrl('socks5://127.0.0.1').port, 1080);
+  assert.deepEqual(parseAndValidateProxyUrl('socks5h://proxy.local').port, 1080);
+  assert.equal(parseAndValidateProxyUrl('http://127.0.0.1:0').ok, false);
+  assert.equal(parseAndValidateProxyUrl('http://127.0.0.1:70000').ok, false);
+  assert.equal(parseAndValidateProxyUrl('http://127.0.0.1:abc').ok, false);
+  assert.equal(detectProxyConfig({ env: { HTTPS_PROXY: 'http://proxy.local', NO_PROXY: '' } }).noProxy, '');
+  assert.equal(matchesNoProxy('localhost', ''), false);
 });
 
 test('6. Worker 异常/超时不永久卡死或永久禁用 & 多子进程并发写入账本零丢失零损坏', async () => {
   const sb = makeTempSandbox('ag-v085-conc-');
   try {
-    // A. Unlock Worker 超时卡死 & 后继恢复
     const hangWorker = path.join(sb.root, 'hang-worker.cjs');
     fs.writeFileSync(hangWorker, `
       const { parentPort } = require('worker_threads');
       parentPort.on('message', () => { /* 故意永久不回应以模拟卡死 */ });
     `, 'utf8');
-    const okWorker = path.join(sb.root, 'ok-worker.cjs');
-    fs.writeFileSync(okWorker, `
-      const { parentPort } = require('worker_threads');
-      parentPort.on('message', (msg) => {
-        parentPort.postMessage({ id: msg.id, ok: true, result: { echoed: msg.cmd } });
-      });
-    `, 'utf8');
 
-    const timedOut = await runUnlockWorkerTask('analyze', {}, { _unlockWorkerScript: hangWorker, workerTimeoutMs: 120 });
-    assert.equal(timedOut, null, 'Worker 超时必须按超时期限返回 null 而不是永久挂起');
-    const recovered = await runUnlockWorkerTask('analyze', {}, { _unlockWorkerScript: okWorker, workerTimeoutMs: 1000 });
-    assert.equal(recovered?._workerHandled, true, '单个超时后不应永久禁用 Worker，恢复正常脚本应重新可用');
-    assert.equal(recovered?.result?.echoed, 'analyze');
-
-    // B. History Worker 超时/异常非零退出后不卡住后续 collectTokenHistoryAsync 队列
+    // History Worker 超时/异常非零退出后不卡住后续 collectTokenHistoryAsync 队列
     const exitWorker = path.join(sb.root, 'exit-worker.cjs');
     fs.writeFileSync(exitWorker, `
       const { parentPort } = require('worker_threads');
@@ -1076,7 +777,7 @@ test('7. Windows 中文/带空格路径 .cmd UTF-8 编码、install 误传参数
   }
 });
 
-test('8. PR #40 补充: builtinAsar.createPackage 与测试 ASAR 路径透传至启动快照及运行时元信息', async () => {
+test('8. PR #40 补充: builtinAsar.createPackage 与测试 ASAR 路径独立检测隔离', async () => {
   const sb = makeTempSandbox('ag-pr40-asar-');
   try {
     await withIsolatedEnv(sb, async () => {
@@ -1097,41 +798,20 @@ test('8. PR #40 补充: builtinAsar.createPackage 与测试 ASAR 路径透传至
       await builtinAsar.createPackage(extB, asarB);
       assert.ok(fs.existsSync(asarA) && fs.existsSync(asarB));
 
-      // 对 asarA 完成安装，使 asarA 具备完整插件+汉化磁盘能力，而 asarB 保持未注入状态
-      await install({ path: asarA, modules: { chinese: { enabled: true } } });
-      const { loadModulesConfig, saveModulesConfig } = require('./modules-config');
-      const initCfg = loadModulesConfig();
-      initCfg.modules.chinese.enabled = true;
-      initCfg.modules.chinese.language = 'zh-CN';
-      saveModulesConfig(initCfg);
-      const fakeEvent = { senderFrame: { url: 'https://127.0.0.1:12345/' } };
+      // 对 asarA 完成安装，asarB 保持未注入状态，验证 inspectDiskModules 互不串用
+      await install({ path: asarA });
+      const diskA = inspectDiskModules(asarA);
+      assert.equal(diskA.found, true);
+      assert.equal(diskA.meter, true);
+      assert.equal(diskA.meterReady, true);
 
-      // 2. 分别向 handleModulesStatus 和 handleToggleModule 传入显式 ASAR 路径，校验各自独立启动快照与运行时缓存不串
-      const statusA = await handleModulesStatus(fakeEvent, asarA);
-      assert.equal(statusA.ok, true);
-      assert.equal(statusA.disk.chineseReady, true);
-      assert.equal(statusA.runtime.chineseActive, true, '显式 asarA 具备汉化组件时启动快照与运行时应为激活');
-
-      const statusB = await handleModulesStatus(fakeEvent, asarB);
-      assert.equal(statusB.ok, true);
-      assert.equal(statusB.disk.chineseReady, false);
-      assert.equal(statusB.runtime.chineseActive, false, '未注入的 asarB 不得串用 asarA 的启动汉化快照缓存');
-
-      const stToggleA = await handleToggleModule(fakeEvent, 'chinese', true, { asarPath: asarA, language: 'zh-CN' });
-      assert.equal(stToggleA.ok, true);
-      assert.equal(stToggleA.runtime.chineseActive, true);
-
-      const toggleFailB = await handleToggleModule(fakeEvent, 'chinese', true, { asarPath: asarB, language: 'zh-CN' });
-      assert.equal(toggleFailB.ok, false);
-      assert.equal(toggleFailB.status, 'install_failed');
-      assert.equal(toggleFailB.runtime.chineseActive, false);
-
-      // 3. 验证默认宿主路径探测仍正常（不传 customAsar 时不抛错且返回结构完整）
-      const defaultStatus = await handleModulesStatus(fakeEvent);
-      assert.equal(defaultStatus.ok, true);
-      assert.equal(typeof defaultStatus.runtime.chineseActive, 'boolean');
+      const diskB = inspectDiskModules(asarB);
+      assert.equal(diskB.found, true);
+      assert.equal(diskB.meter, false);
+      assert.equal(diskB.meterReady, false);
     });
   } finally {
     try { fs.rmSync(sb.root, { recursive: true, force: true }); } catch {}
   }
 });
+

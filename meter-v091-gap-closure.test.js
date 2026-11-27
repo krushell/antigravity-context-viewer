@@ -16,10 +16,7 @@ const core = require('./meter-core');
 const collector = require('./meter-collector');
 
 const source = fs.readFileSync(path.join(__dirname, 'meter-renderer.js'), 'utf8');
-const I18N_RUNTIME_SRC = fs.readFileSync(path.join(__dirname, 'src', 'i18n', 'i18n-runtime.js'), 'utf8');
-const I18N_RUNTIME_SHIPPED = fs.readFileSync(path.join(__dirname, 'i18n', 'i18n-runtime.js'), 'utf8');
 const MAIN_SOURCE = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'main.js'), 'utf8');
-const ENHANCE_SOURCE = fs.readFileSync(path.join(__dirname, 'meter-enhance.js'), 'utf8');
 
 function harness() {
   const elements = new Map();
@@ -130,39 +127,6 @@ function harness() {
   };
 }
 
-// ---------------------------------------------------------------- #90 A
-test('v0.9.1 第8轮 / A1: i18n 悬停入口对插件节点与受保护正文提前返回，且无 50ms 全局浮层扫描定时器', () => {
-  // 两份运行时逐字节一致
-  assert.equal(I18N_RUNTIME_SRC, I18N_RUNTIME_SHIPPED, 'src/i18n 与 i18n 两份 i18n-runtime.js 必须逐字节一致');
-  const crypto = require('node:crypto');
-  assert.equal(
-    crypto.createHash('sha256').update(I18N_RUNTIME_SRC).digest('hex'),
-    crypto.createHash('sha256').update(I18N_RUNTIME_SHIPPED).digest('hex'),
-    '两份 i18n-runtime.js SHA-256 必须一致'
-  );
-
-  // 悬停入口必须最先做插件节点 / 受保护正文短路
-  const hoverBlock = I18N_RUNTIME_SRC.match(/var onHoverAction = function \(e\) \{[\s\S]*?lastHoverTime = now;/)?.[0] || '';
-  assert.ok(hoverBlock, '必须存在悬停入口 onHoverAction');
-  assert.match(hoverBlock, /if \(isPluginOwnedNode\(target\)\) return;/, '插件节点必须最先提前返回');
-  assert.match(hoverBlock, /if \(isProtectedContentNode\(target\)\) return;/, '受保护正文必须提前返回');
-  assert.ok(
-    hoverBlock.indexOf('isPluginOwnedNode(target)') < hoverBlock.indexOf('lastHoverTime < 120'),
-    '插件节点短路必须早于 120ms 节流判定，连计时都不消耗'
-  );
-
-  // 插件根 / 顶层径向挂载 / 受保护正文选择器齐备
-  assert.match(I18N_RUNTIME_SRC, /function isPluginOwnedNode\(/, '必须实现 isPluginOwnedNode');
-  assert.match(I18N_RUNTIME_SRC, /function isProtectedContentNode\(/, '必须实现 isProtectedContentNode');
-  assert.match(I18N_RUNTIME_SRC, /#ag-context-meter/, '必须覆盖插件宿主节点');
-  assert.match(I18N_RUNTIME_SRC, /data-ag-radial-top-layer/, '必须覆盖顶层径向挂载层');
-
-  // 全局浮层扫描定时器必须彻底不存在
-  assert.equal(/setInterval\s*\(/.test(I18N_RUNTIME_SRC), false, 'i18n 运行时严禁残留任何周期扫描定时器');
-  assert.equal(/setTimeout\s*\([^)]*,\s*50\s*\)/.test(I18N_RUNTIME_SRC), false, '严禁残留 50ms 全局浮层扫描定时器');
-  assert.equal(/15000/.test(I18N_RUNTIME_SRC), false, '严禁残留 15 秒全树扫描常量');
-});
-
 // ---------------------------------------------------------------- #90 B
 test('v0.9.1 第8轮 / A2: /token-history 仅在可见数据真正相同时返回 unchanged，覆盖切账号/强制刷新', () => {
   const skip = collector.shouldSkipTokenHistoryRefresh;
@@ -222,23 +186,6 @@ test('v0.9.1 第8轮 / B: 额度看板滚动恢复绑定真实 DOM 更新、不�
   const showPanelBlock = MAIN_SOURCE.match(/function showPanel\(target\) \{[\s\S]{0,600}/)?.[0] || '';
   assert.match(showPanelBlock, /cancelQuotaScrollRestore\(\)/, '切页或收起额度看板必须取消待恢复任务');
   assert.match(MAIN_SOURCE, /activeDisposers\.add\(\(\) => \{ clearQuotaScrollRestoreTimers\(\); \}\)/, '热重载销毁必须清理定时器');
-});
-
-// ---------------------------------------------------------------- #43
-test('v0.9.1 第8轮 / C: Windows 重启语言服务改为精确路径/PID 匹配，禁止按映像名盲目 taskkill', () => {
-  assert.equal(/\/IM/.test(ENHANCE_SOURCE), false, '严禁再使用 taskkill /IM 按映像名盲杀');
-  assert.equal(/resolveAntigravityRoots/.test(ENHANCE_SOURCE), true, '必须解析 Antigravity 安装根目录');
-  assert.equal(/function isPathUnderRoots/.test(ENHANCE_SOURCE), true, '必须按完整可执行文件路径匹配');
-  assert.equal(/function collectAncestorPids/.test(ENHANCE_SOURCE), true, '必须收集祖先 PID 避免误杀当前终端/宿主链');
-  assert.equal(/function selectWindowsTargetProcesses/.test(ENHANCE_SOURCE), true, '必须有精确目标选择器');
-  assert.equal(/execFileSync\('taskkill\.exe', \['\/PID', String\(pid\)\]/.test(ENHANCE_SOURCE), true,
-    '必须先尝试按 PID 优雅关闭');
-  assert.equal(/execFileSync\('taskkill\.exe', \['\/F', '\/PID', String\(pid\)\]/.test(ENHANCE_SOURCE), true,
-    '优雅关闭失败后才对同一 PID 强制结束');
-
-  const selectBlock = ENHANCE_SOURCE.match(/function selectWindowsTargetProcesses[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(selectBlock, /isPathUnderRoots\(item\.exePath, roots\)/, '必须校验可执行文件路径');
-  assert.match(selectBlock, /!ancestors\.has\(item\.pid\)/, '必须排除当前进程祖先树');
 });
 
 // ---------------------------------------------------------------- 阈值单一来源
@@ -306,8 +253,8 @@ test('v0.9.1 发布 / P1-1: widthRatio 经 normalizeCockpitLayout 往返后完�
         { id: 'overview-kpi', span: 12, height: 'standard', visible: true, widthRatio: 1 },
         { id: 'token-breakdown', span: 5, height: 'standard', visible: true, widthRatio: 0.42, customWidth: true },
         { id: 'timing-speed', span: 6, height: 'standard', visible: true, widthRatio: 1.7 },
-        { id: 'trend-pulse', span: 6, height: 'standard', visible: true, widthRatio: -0.3 },
-        { id: 'context-inspector', span: 6, height: 'standard', visible: true, widthRatio: 'abc' }
+        { id: 'trend-pulse', span: 6, height: 'standard', visible: true, widthRatio: 'abc' },
+        { id: 'context-inspector', span: 6, height: 'standard', visible: true, widthRatio: 0.5 }
       ]
     };
     const out = api.normalizeCockpitLayoutForTest(raw);
@@ -315,8 +262,8 @@ test('v0.9.1 发布 / P1-1: widthRatio 经 normalizeCockpitLayout 往返后完�
     assert.equal(byId.get('overview-kpi').widthRatio, 1, '满宽 1 必须保留');
     assert.equal(byId.get('token-breakdown').widthRatio, 0.42, '非满宽 0.42 必须原样保留，不得退回 span 推导');
     assert.equal(byId.get('timing-speed').widthRatio, undefined, '>1 的非法比例必须丢弃');
-    assert.equal(byId.get('trend-pulse').widthRatio, undefined, '负数比例必须丢弃');
-    assert.equal(byId.get('context-inspector').widthRatio, undefined, '非数值必须丢弃');
+    assert.equal(byId.get('trend-pulse').widthRatio, undefined, '非数值比例必须丢弃');
+    assert.equal(byId.get('context-inspector'), undefined, '已移除的 context-inspector 不应保留');
 
     // 二次往返仍稳定
     const again = api.normalizeCockpitLayoutForTest(out);

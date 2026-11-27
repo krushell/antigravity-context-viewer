@@ -214,14 +214,13 @@ function harness(seedStorage = null) {
 
 const groupIds = source => Array.from(source.matchAll(/<section class="ctx-prefs-group" id="([^"]+)"/g)).map(m => m[1]);
 
-test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 4 个分组、每行左文右控且无重复按钮', () => {
+test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 3 个分组（已移除自定义配色区）、每行左文右控且无重复按钮', () => {
   const ids = groupIds(TPL_SOURCE);
   assert.deepStrictEqual(ids, [
     'ctx-prefs-group-open',
     'ctx-prefs-group-radial',
-    'ctx-prefs-group-display',
-    'ctx-prefs-group-theme'
-  ], '配置页必须严格渲染 4 个分组卡片');
+    'ctx-prefs-group-display'
+  ], '配置页必须严格渲染 3 个分组卡片（已移除 ctx-prefs-group-theme）');
 
   // 每个分组都有克制的小标题
   for (const id of ids) {
@@ -237,7 +236,7 @@ test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 4 个分组、每行�
     TPL_SOURCE.indexOf('<div id="dock-fallback-note"')
   );
   const rowStarts = Array.from(prefsRegion.matchAll(/<div class="ctx-prefs-row[^"]*" id="([^"]+)">/g));
-  assert.ok(rowStarts.length >= 10, `设置行数量必须覆盖全部选项，实际 ${rowStarts.length}`);
+  assert.ok(rowStarts.length >= 8, `设置行数量必须覆盖全部选项，实际 ${rowStarts.length}`);
   for (let i = 0; i < rowStarts.length; i++) {
     const startIdx = rowStarts[i].index;
     const endIdx = i + 1 < rowStarts.length ? rowStarts[i + 1].index : prefsRegion.length;
@@ -247,14 +246,15 @@ test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 4 个分组、每行�
     assert.match(chunk, /ctx-prefs-row-ctl|ctx-prefs-action-row|ctx-toggle/, `${rowId} 行必须包含右侧控件区`);
   }
 
-  // 分组 1：4 个互不重复的快捷操作按钮，且彻底删除第二个「在外部浏览器打开」
+  // 分组 1：2 个互不重复的快捷操作按钮（右侧辅助栏 + 独立页面），已移除独立浏览器链接与外部浏览器入口
   const quickRow = TPL_SOURCE.match(/<div class="ctx-prefs-row ctx-prefs-row-stack" id="row-quick-actions">([\s\S]*?)<\/div>\s*<\/section>/)?.[1] || '';
   assert.ok(quickRow, '必须存在当前会话快捷操作条');
-  for (const btnId of ['btn-dock-open-right', 'btn-dock-fb-page', 'btn-dock-fb-copy', 'btn-dock-open-browser']) {
+  for (const btnId of ['btn-dock-open-right', 'btn-dock-fb-page']) {
     assert.equal((quickRow.match(new RegExp(`id="${btnId}"`, 'g')) || []).length, 1, `${btnId} 必须且仅出现一次`);
   }
-  assert.equal(TPL_SOURCE.includes('id="btn-dock-fb-external"'), false, '重复的外部浏览器按钮必须彻底删除');
-  assert.equal((TPL_SOURCE.match(/data-i18n="settings\.dock\.openExternalBtn"/g) || []).length, 1, '外部浏览器入口全页只允许一处');
+  assert.equal(TPL_SOURCE.includes('id="btn-dock-fb-external"'), false, '外部浏览器按钮必须已删除');
+  assert.equal(TPL_SOURCE.includes('id="btn-dock-open-browser"'), false, '独立浏览器按钮必须已删除');
+  assert.equal(TPL_SOURCE.includes('id="btn-dock-fb-copy"'), false, '复制独立看板链接按钮必须已删除');
 
   // 分组 2：旧 4 选 1 单选与反向复选框彻底移除，改为 3 个正向开关
   assert.equal(TPL_SOURCE.includes('id="radial-menu-style-segmented"'), false, '旧的 4 选 1 径向单选必须移除');
@@ -457,32 +457,28 @@ test('v0.9.1 模块一 / D: 旧 4 选 1 单选与旧反向隐藏字段无损迁�
   }
 });
 
-test('v0.9.1 模块一 / E: 新增三语词条零括号零禁用词，且分组小标题三语齐全', () => {
+test('v0.9.1 模块一 / E: 新增简体中文词条零括号零禁用词，且分组小标题齐全', () => {
   const bracketRegex = /[（）\(\)]/;
   const banned = /驾驶舱|全景驾驶舱|墙钟活跃|子档未知|子檔未知/;
   const keys = [
-    'settings.groups.openMode', 'settings.groups.radial', 'settings.groups.display', 'settings.groups.theme',
+    'settings.groups.openMode', 'settings.groups.radial', 'settings.groups.display',
     'settings.quickActions.title', 'settings.quickActions.desc',
     'settings.radial.orb.title', 'settings.radial.orb.desc',
     'settings.radial.topbar.title', 'settings.radial.topbar.desc',
     'settings.radial.bottombar.title', 'settings.radial.bottombar.desc',
-    'settings.quotaBadgeMode.desc', 'settings.palette.desc',
+    'settings.quotaBadgeMode.desc',
     'settings.topbarMode.label', 'settings.quotaBadgeMode.label',
     'settings.composerQuota.label', 'settings.turnFooter.label',
     'settings.autoHideTopbarDocked.label', 'settings.autoHideTopbarDocked.desc',
-    'settings.dock.openRightBtn', 'settings.dock.openExternalBtn',
-    'settings.dock.fbCopyUrl', 'settings.dock.fbPage'
+    'settings.dock.openRightBtn', 'settings.dock.fbPage'
   ];
   for (const key of keys) {
-    const line = I18N_SOURCE.match(new RegExp(`'${key.replace(/\./g, '\\.')}':\\s*\\{[^}]*\\}`))?.[0] || '';
-    assert.ok(line, `缺少三语词条: ${key}`);
-    for (const langTag of ["'zh-CN'", "'zh-TW'", 'en']) {
-      assert.ok(line.includes(langTag), `${key} 缺少 ${langTag} 语种`);
-    }
-    assert.doesNotMatch(line, bracketRegex, `${key} 三语词条严禁含中英文括号`);
-    assert.doesNotMatch(line, banned, `${key} 三语词条含禁用旧用语`);
+    const line = I18N_SOURCE.match(new RegExp(`['"]${key.replace(/\./g, '\\.')}['"]:\\s*(?:'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*")`))?.[0] || '';
+    assert.ok(line, `缺少简体中文词条: ${key}`);
+    assert.doesNotMatch(line, bracketRegex, `${key} 词条严禁含中英文括号`);
+    assert.doesNotMatch(line, banned, `${key} 词条含禁用旧用语`);
   }
   // 可见按钮文案不得残留旧的重复入口长句，仅允许 aria 无障碍名保留完整表述
-  assert.equal(I18N_SOURCE.includes("'settings.dock.openRightBtn': { 'zh-CN': '在右侧打开当前会话'"), false,
+  assert.equal(/['"]settings\.dock\.openRightBtn['"]:\s*['"]在右侧打开当前会话['"]/.test(I18N_SOURCE), false,
     '可见按钮文案必须收口为短标签');
 });

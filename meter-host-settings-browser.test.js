@@ -605,81 +605,30 @@ test('第 4 项浏览器实机布局回归：唯一滚动容器、滚轮顶到�
     assert.ok(afterBottomToggle.statusText.length > 0);
     assert.ok(Math.abs(afterBottomToggle.scrollTop - beforeToggleScroll) <= 2, '底部保存刷新不得跳回顶部');
 
-    // 2.5 验证自动切号四项监控额度下拉、移除旧池/主窗口、自定义暗色下拉菜单与候选账号滑动开关
-    const autoSwitchCheck = await cdp.evaluate(`(() => {
+    // 2.5 验证已移除的多账号、订阅账单与自定义配色区不再渲染，且不再残留自定义下拉组件
+    const removedCheck = await cdp.evaluate(`(() => {
       const pg = document.getElementById('ag-cm-host-settings-page');
       const sr = pg.shadowRoot;
-      const sel = sr.getElementById('ag-ns-sel-autoSwitchTarget');
-      const oldPool = sr.getElementById('ag-ns-sel-autoSwitchPool');
-      const oldWin = sr.getElementById('ag-ns-sel-autoSwitchWindow');
-      const metricSel = sr.getElementById('ag-ns-sel-autoSwitchMetric');
-      const summaryEl = sr.getElementById('ag-ns-autoswitch-live-summary');
       const allSelects = Array.from(sr.querySelectorAll('[data-ag-ns-select]'));
-      const enhancedAll = allSelects.length === 5 && allSelects.every(s => getComputedStyle(s).display === 'none' && Boolean(sr.getElementById(s.id + '-trigger')));
-      const sec = sr.getElementById('ag-ns-sec-accounts');
-      if (sec) sec.scrollIntoView({ block: 'start' });
-      const targetTrigger = sr.getElementById('ag-ns-sel-autoSwitchTarget-trigger');
-      const targetMenu = sr.getElementById('ag-ns-sel-autoSwitchTarget-menu');
-      targetTrigger.click();
-      const menuStyle = getComputedStyle(targetMenu);
-      const cardStyle = getComputedStyle(sec.querySelector('.ag-ns-card'));
-      const menuRect = targetMenu.getBoundingClientRect();
-      const groupLabels = Array.from(targetMenu.querySelectorAll('.ag-ns-dd-group')).map(g => g.textContent.trim());
-      const menuValues = Array.from(targetMenu.querySelectorAll('.ag-ns-dd-item')).map(i => i.getAttribute('data-value'));
-      const initialSummary = summaryEl ? summaryEl.textContent : '';
-      // 通过自定义下拉点击选择 Claude / GPT 周额度
-      const claude7dItem = targetMenu.querySelector('.ag-ns-dd-item[data-value="shared_3p_pool:7d"]');
-      if (claude7dItem) claude7dItem.click();
-      // 通过自定义下拉点击选择已用额度口径
-      const metricTrigger = sr.getElementById('ag-ns-sel-autoSwitchMetric-trigger');
-      const metricMenu = sr.getElementById('ag-ns-sel-autoSwitchMetric-menu');
-      metricTrigger.click();
-      const usedItem = metricMenu.querySelector('.ag-ns-dd-item[data-value="used_pct"]');
-      if (usedItem) usedItem.click();
-      // 检查账单区订阅档位自定义下拉暗色背景
-      const tierTrigger = sr.getElementById('ag-ns-sel-planTier-trigger');
-      const tierMenu = sr.getElementById('ag-ns-sel-planTier-menu');
-      tierTrigger.click();
-      const tierMenuBg = getComputedStyle(tierMenu).backgroundColor;
-      tierTrigger.click();
-      const validOpts = Array.from(sel.options).filter(o => !o.disabled).map(o => o.value);
-      const allTexts = Array.from(sel.options).map(o => o.textContent || '');
+      const secAccounts = sr.getElementById('ag-ns-sec-accounts');
+      const secBilling = sr.getElementById('ag-ns-sec-billing');
+      const colorsBody = sr.getElementById('ag-ns-colors-body');
+      const card = sr.querySelector('.ag-ns-card');
+      const cardStyle = card ? getComputedStyle(card) : null;
       return {
-        enhancedAll,
-        cardOverflow: cardStyle.overflow,
-        menuBg: menuStyle.backgroundColor,
-        tierMenuBg,
-        menuHeight: Math.round(menuRect.height),
-        groupLabels,
-        menuValues,
-        triggerLabelAfter: targetTrigger.querySelector('.ag-ns-dd-label')?.textContent?.trim() || '',
-        metricValueAfter: metricSel.value,
-        hasOldPool: Boolean(oldPool),
-        hasOldWin: Boolean(oldWin),
-        validOpts,
-        hasForbidden: allTexts.some(t => /Argon|Carbon|主窗口/i.test(t)),
-        initialSummary,
-        updatedSummary: summaryEl ? summaryEl.textContent : ''
+        selectCount: allSelects.length,
+        hasAccountsSec: Boolean(secAccounts),
+        hasBillingSec: Boolean(secBilling),
+        hasColorsBody: Boolean(colorsBody),
+        cardOverflow: cardStyle ? cardStyle.overflow : ''
       };
     })()`);
-    assert.equal(autoSwitchCheck.enhancedAll, true, '原生设置页全部 5 个 select 必须替换为自定义下拉组件');
-    assert.equal(autoSwitchCheck.cardOverflow, 'visible', '设置卡片 overflow 必须为 visible 防止下拉菜单裁切');
-    assert.equal(autoSwitchCheck.menuBg, 'rgb(30, 30, 36)', '暗色主题自定义下拉浮层必须为深色不透明背景而非系统白底');
-    assert.equal(autoSwitchCheck.tierMenuBg, 'rgb(30, 30, 36)', '订阅档位自定义下拉浮层必须为深色背景');
-    assert.ok(autoSwitchCheck.menuHeight > 100, `自定义下拉菜单必须完整展开无裁切, 实得 height=${autoSwitchCheck.menuHeight}`);
-    assert.equal(autoSwitchCheck.groupLabels.length, 2, '监控额度菜单应呈现 2 个 optgroup 分组标题');
-    assert.deepEqual(autoSwitchCheck.menuValues, ['shared_gemini_main:5h', 'shared_gemini_main:7d', 'shared_3p_pool:5h', 'shared_3p_pool:7d'], '自定义下拉不得暴露 hidden/disabled 旧规则占位项');
-    assert.match(autoSwitchCheck.triggerLabelAfter, /Claude \/ GPT 周额度/);
-    assert.equal(autoSwitchCheck.metricValueAfter, 'used_pct');
-    assert.equal(autoSwitchCheck.hasOldPool, false, '旧 ag-ns-sel-autoSwitchPool 必须已移除');
-    assert.equal(autoSwitchCheck.hasOldWin, false, '旧 ag-ns-sel-autoSwitchWindow 必须已移除');
-    assert.deepEqual(autoSwitchCheck.validOpts, ['shared_gemini_main:5h', 'shared_gemini_main:7d', 'shared_3p_pool:5h', 'shared_3p_pool:7d']);
-    assert.equal(autoSwitchCheck.hasForbidden, false, '四项选择器不得残留 Argon / Carbon / 主窗口');
-    assert.match(autoSwitchCheck.initialSummary, /Gemini 5 小时额度.*已用 28%.*剩余 72%/);
-    assert.match(autoSwitchCheck.updatedSummary, /Claude \/ GPT 周额度.*已用 ≥ 15%.*已用 25%.*剩余 75%/);
+    assert.equal(removedCheck.selectCount, 0, '移除订阅账单区后不应残留自定义下拉 select');
+    assert.equal(removedCheck.hasAccountsSec, false, '多账号与自动切号分区必须已移除');
+    assert.equal(removedCheck.hasBillingSec, false, '订阅账单与价格对比分区必须已移除');
+    assert.equal(removedCheck.hasColorsBody, false, '自定义配色区块必须已移除');
+    assert.equal(removedCheck.cardOverflow, 'visible', '设置卡片 overflow 必须保持 visible');
     await new Promise((r) => setTimeout(r, 80));
-    const shotAutoSwitch = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(shotDir, '04-native-settings-autoswitch-4targets.png'), Buffer.from(shotAutoSwitch.data, 'base64'));
 
     // 3. 滚轮向上滚回顶部，随后测键盘 End / Home 可达性
     for (let i = 0; i < 16; i++) {
@@ -990,11 +939,12 @@ test('v0.9.3 实机返工浏览器回归：VX外层包裹导航首点直达零�
     assert.equal(afterFirstClick.pageHidden, false, '首次点击必须立刻显示右侧 Context Meter 设置页');
     assert.equal(afterFirstClick.generalHidden, true, '激活后原生 General 必须隐藏');
 
-    // 3. 在 z-[5000] Settings 弹窗打开且 #root 为 inert 时，选择简体中文并点击「应用并重启」
+    // 3. 在 z-[5000] Settings 弹窗打开且 #root 为 inert 时，点击「重启客户端生效」触发重启确认弹窗
     await cdp.evaluate(`(() => {
       const sr = document.getElementById('ag-cm-host-settings-page').shadowRoot;
-      sr.getElementById('ag-ns-btn-client-zh').click();
-      sr.getElementById('ag-ns-btn-apply-client-lang').click();
+      const btnRestart = sr.getElementById('ag-hs-btn-restart-host');
+      btnRestart.hidden = false;
+      btnRestart.click();
     })()`);
     await waitForPageReady(cdp, `(() => {
       const mh = document.getElementById('ag-context-meter-modal-host');
@@ -1050,8 +1000,12 @@ test('v0.9.3 实机返工浏览器回归：VX外层包裹导航首点直达零�
     assert.equal(afterCancel.settingsStillOpen, true);
     assert.equal(afterCancel.restartCalls, 0);
 
-    // 再次点击「应用并重启」并真实鼠标点击「确认重启」-> 触发 restartHost
-    await cdp.evaluate(`document.getElementById('ag-cm-host-settings-page').shadowRoot.getElementById('ag-ns-btn-apply-client-lang').click();`);
+    // 再次点击「重启客户端生效」并真实鼠标点击「确认重启」-> 触发 restartHost
+    await cdp.evaluate(`(() => {
+      const btn = document.getElementById('ag-cm-host-settings-page').shadowRoot.getElementById('ag-hs-btn-restart-host');
+      btn.hidden = false;
+      btn.click();
+    })()`);
     await waitForPageReady(cdp, `Boolean(document.getElementById('ag-context-meter-modal-host')?.shadowRoot?.getElementById('global-restart-modal')?.open)`, 5000);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: modalHit.confirmX, y: modalHit.confirmY, button: 'left', clickCount: 1 });
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: modalHit.confirmX, y: modalHit.confirmY, button: 'left', clickCount: 1 });

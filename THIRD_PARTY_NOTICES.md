@@ -1,76 +1,21 @@
 # 第三方开源许可与致谢声明 (Third-Party Notices)
 
-## 1. Antigravity-Chinese-Localization（Antigravity 客户端界面汉化）
+## 1. 上游协议参考与授权声明
 
-Antigravity 界面汉化基于 Antigravity-Chinese-Localization，感谢 aabbWei 与 antigravity-cn-community 贡献者。
-
-- **上游仓库**：<https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization>
-- **采用版本**：Release `v2.34.0`（2026-11-21 发布；以下登记采用组件及 SHA-256 哈希）
-- **采用组件与 SHA-256**：
-  - `toolkit/src/dictionary.js`（4,444 条界面词典与 122 条核心词表 `coreWords`，SHA-256：`076829a201ccfd6c59217e6a2ba2fd60ef59350337212d3f1ece8f9ecfa038a0`）
-  - `toolkit/src/dom-translator.js`（DOM 物理隔离规则 `shouldSkipNode`、Issue #68 权限审批动态规则、Orchestrator / `Extra High` 修复、Side Question、分屏与 `v2.34.0` 动态正则，SHA-256：`85baa2f5f879d1e602080cfa29bfe1415cbd76183976a0ff8acd7bced86c9f86`）
-  - `toolkit/LICENSE`（SHA-256：`e4fc6effec01f02f85f758ee2adb89e6a34e660e09d83a30f76371e76b788c39`）
-
-### 完整 MIT 许可证原文
-
-```text
-MIT License
-
-Copyright (c) 2026 aabbWei
-Copyright (c) 2026 antigravity-cn-community contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
----
-
-## 2. 上游协议参考与授权声明
-
-1. **vscode-antigravity-cockpit**
-   - 仓库：<https://github.com/jlcodes99/vscode-antigravity-cockpit>
-   - 作者：`jlcodes99` · 核对提交：`14d40df3771d399a0596221351852bcc721b423a`
-   - 许可证：`MIT License`
-   - 用途：`meter-accounts.js` 中 Google OAuth2 回环授权与 CloudCode 配额接口协议对齐参考
-
-2. **antigravity-codex-theme**
+1. **antigravity-codex-theme**
    - 仓库：<https://github.com/nkjDSLcvanv/antigravity-codex-theme>
    - 许可证：`MIT License`（`Copyright (c) 2026 Antigravity Codex Theme Contributors`）
    - 用途：宿主原生设置弹窗右侧独立挂载与作用域显隐切换架构参考（本仓库自研 Shadow DOM 独立滚动页实现）
 
 ---
 
-## 3. 技术方案参考、外部费率目录与社区致谢
+## 2. 技术方案参考与社区致谢
 
-1. **Linux.do @23375**
-   - 用途：`meter-context-unlock.js` 中对客户端二进制上下文长度调整的技术分析思路参考
-   - 说明：代码与跨平台二进制解析逻辑为本仓库独立实现
-
-2. **AGY Post-Compact Rehydration**
+1. **AGY Post-Compact Rehydration**
    - 用途：`rehydrate/rehydrate_after_compact.py` 压缩后摘要恢复与会话续接适配参考
    - 说明：经本项目自主重整以适配 Antigravity 会话目录与编码约束
 
-3. **models.dev & LiteLLM**
-   - 仓库：<https://github.com/sst/models.dev> / <https://github.com/BerriAI/litellm>
-   - 许可证：`MIT License`（LiteLLM 价格数据目录）
-   - 用途：本地采集器动态补充模型费率清单的数据来源参考（优先使用本仓库内置核实官方定价表与用户自定义覆盖）
-
-4. **实时请求来源图标**
+2. **实时请求来源图标**
    - Antigravity 原版彩色 SVG 由维护者提供，用于实时请求列表标识来源。Antigravity 标识归其权利人所有。
 
 ---

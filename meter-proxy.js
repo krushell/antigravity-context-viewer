@@ -1,7 +1,4 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
 
 const DEFAULT_NO_PROXY = 'localhost,127.0.0.1,::1,127.0.0.0/8,10.0.0.0/8,192.168.0.0/16,172.16.0.0/12,<-loopback>';
 
@@ -109,44 +106,7 @@ function matchesNoProxy(hostname, noProxyList) {
 }
 
 /**
- * 获取代理配置文件候选路径列表（动态探测，杜绝任何硬编码的机器私有绝对路径）
- */
-function getProxyCandidatePaths(customPath = null, options = {}) {
-  const candidates = [];
-  const env = options.env || process.env;
-  const platform = options.platform || process.platform;
-  const home = options.homeDir || os.homedir();
-  if (env.ANTIGRAVITY_PROXY_CONFIG) {
-    candidates.push(path.resolve(env.ANTIGRAVITY_PROXY_CONFIG));
-  }
-  if (customPath && typeof customPath === 'string') {
-    candidates.push(path.resolve(customPath));
-  }
-  if (env.AG_METER_STATE_DIR) {
-    const resolvedState = path.resolve(env.AG_METER_STATE_DIR);
-    candidates.push(
-      path.join(resolvedState, 'modules.json'),
-      path.join(resolvedState, 'proxy.json')
-    );
-  }
-  const localBase = env.LOCALAPPDATA || (platform === 'win32'
-    ? path.join(home, 'AppData', 'Local')
-    : platform === 'darwin'
-      ? path.join(home, 'Library', 'Application Support')
-      : (env.XDG_CONFIG_HOME || path.join(home, '.config')));
-
-  // 统一配置中心 modules.json 优先级高于历史遗留的 proxy.json，避免关闭免 TUN 后被旧文件重新激活
-  candidates.push(
-    path.join(localBase, 'AntigravityContextMeter', 'modules.json'),
-    path.join(localBase, 'AntigravityContextMeter', 'proxy.json'),
-    path.join(localBase, 'AntigravityProxyNoTun', 'config.json')
-  );
-
-  return candidates;
-}
-
-/**
- * 规范化代理 URL（去除空白与无意义的根路径斜杠，避免 Go/Chromium 解析偏差）
+ * 规范化代理 URL（去除空白与无意义的根路径斜杠，避免解析偏差）
  */
 function normalizeProxyUrl(rawUrl) {
   const s = String(rawUrl || '').trim();
@@ -155,158 +115,33 @@ function normalizeProxyUrl(rawUrl) {
 }
 
 /**
- * 探测并解析代理配置（统一主进程与 CLI 语义，一致处理 enabled:false / 语法错误 / 空配置）
+ * 探测标准环境变量代理配置（HTTPS_PROXY / HTTP_PROXY / ALL_PROXY / NO_PROXY）
  */
 function detectProxyConfig(options = {}) {
-  const candidates = options.candidates || getProxyCandidatePaths(options.configPath, options);
-  const fsImpl = options.fs || fs;
-
-  for (const cfgPath of candidates) {
-    try {
-      if (!fsImpl.existsSync(cfgPath)) continue;
-      const content = fsImpl.readFileSync(cfgPath, 'utf8');
-      if (!content || !content.trim()) {
-        // 高优先级统一配置若存在但为空，阻止回落旧配置导致状态错乱
-        if (path.basename(cfgPath) === 'modules.json') {
-          return { detected: true, enabled: false, configPath: cfgPath, parseError: 'empty_file' };
-        }
-        continue;
-      }
-      const cfg = JSON.parse(content);
-      if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) {
-        if (path.basename(cfgPath) === 'modules.json') {
-          return { detected: true, enabled: false, configPath: cfgPath, parseError: 'invalid_schema' };
-        }
-        continue;
-      }
-      const isUnified = path.basename(cfgPath) === 'modules.json';
-      if (isUnified && (!cfg.modules || typeof cfg.modules !== 'object' || Array.isArray(cfg.modules))) {
-        return { detected: true, enabled: false, configPath: cfgPath, parseError: 'invalid_modules_schema' };
-      }
-      const proxyNode = (cfg.modules && cfg.modules.proxy && typeof cfg.modules.proxy === 'object' && !Array.isArray(cfg.modules.proxy))
-        ? cfg.modules.proxy
-        : (isUnified ? null : cfg);
-
-      if (!proxyNode) {
-        return { detected: true, enabled: false, configPath: cfgPath, parseError: 'invalid_proxy_schema' };
-      }
-
-      // 明确处理 enabled: false：当用户显式禁用代理时停止探测并不应用代理
-      if (proxyNode.enabled === false) {
-        return {
-          detected: true,
-          enabled: false,
-          configPath: cfgPath
-        };
-      }
-
-      // 若是统一配置 modules.json，只有显式 enabled === true 时才启用，避免缺字段误激活旧 proxy.json
-      if (isUnified && proxyNode.enabled !== true) {
-        return {
-          detected: true,
-          enabled: false,
-          configPath: cfgPath
-        };
-      }
-
-      const httpProxy = normalizeProxyUrl(proxyNode.httpProxy || proxyNode.proxyUrl || '');
-      if (!httpProxy) {
-        if (isUnified) return { detected: true, enabled: false, configPath: cfgPath, parseError: 'missing_proxy_url' };
-        continue;
-      }
-
-      const rawNoProxy = proxyNode.noProxy !== undefined ? proxyNode.noProxy : proxyNode.bypassList;
-      const noProxy = (rawNoProxy !== undefined && rawNoProxy !== null)
-        ? String(rawNoProxy).trim()
-        : DEFAULT_NO_PROXY;
-      const allProxy = normalizeProxyUrl(proxyNode.allProxy || httpProxy) || httpProxy;
-
-      return {
-        detected: true,
-        enabled: true,
-        configPath: cfgPath,
-        httpProxy,
-        allProxy,
-        noProxy
-      };
-    } catch (e) {
-      // 统一配置 modules.json 存在但损坏时 fail-closed，绝不滑落去加载历史 proxy.json
-      if (path.basename(cfgPath) === 'modules.json') {
-        return { detected: true, enabled: false, configPath: cfgPath, parseError: e?.message || 'parse_error' };
-      }
-      continue;
-    }
+  const env = options.env || process.env;
+  const httpProxy = normalizeProxyUrl(
+    env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy || ''
+  );
+  if (!httpProxy) {
+    return {
+      detected: false,
+      enabled: false,
+      configPath: null
+    };
   }
-
+  const allProxy = normalizeProxyUrl(env.ALL_PROXY || env.all_proxy || httpProxy) || httpProxy;
+  const rawNoProxy = env.NO_PROXY !== undefined ? env.NO_PROXY : env.no_proxy;
+  const noProxy = (rawNoProxy !== undefined && rawNoProxy !== null)
+    ? String(rawNoProxy).trim()
+    : DEFAULT_NO_PROXY;
   return {
-    detected: false,
-    enabled: false,
-    configPath: null
+    detected: true,
+    enabled: true,
+    configPath: null,
+    httpProxy,
+    allProxy,
+    noProxy
   };
-}
-
-/**
- * 将探测到的代理配置应用到指定环境变量对象中
- * overrideExisting=true 时用配置值强行覆盖父环境/loginShellEnv 的残留或冲突代理变量
- */
-function applyProxyEnvironment(targetEnv = process.env, options = {}) {
-  const detected = readStandaloneProxyEnvironment(options.launchEnv || process.env) || detectProxyConfig(options);
-  if (!detected.enabled || !detected.httpProxy) {
-    return targetEnv;
-  }
-
-  const { httpProxy, allProxy, noProxy } = detected;
-  const override = Boolean(options && options.overrideExisting);
-
-  for (const k of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy']) {
-    if (override || !targetEnv[k]) targetEnv[k] = httpProxy;
-  }
-
-  if (allProxy) {
-    for (const k of ['ALL_PROXY', 'all_proxy']) {
-      if (override || !targetEnv[k]) targetEnv[k] = allProxy;
-    }
-  }
-
-  if (noProxy !== undefined && noProxy !== null) {
-    for (const k of ['NO_PROXY', 'no_proxy']) {
-      if (noProxy) {
-        if (override || !targetEnv[k]) targetEnv[k] = noProxy;
-      } else if (override) {
-        delete targetEnv[k];
-      }
-    }
-  }
-
-  if (override) {
-    targetEnv.NODE_USE_ENV_PROXY = '1';
-  }
-
-  return targetEnv;
-}
-
-function readStandaloneProxyEnvironment(env) {
-  if (env.AG_METER_NO_TUN_LAUNCH !== '1') return null;
-  const httpProxy = normalizeProxyUrl(env.HTTPS_PROXY || env.HTTP_PROXY);
-  if (!httpProxy) return null;
-  return { enabled: true, httpProxy, allProxy: httpProxy, noProxy: env.NO_PROXY || '' };
-}
-
-/**
- * 为 CLI 子进程组装代理环境（剥离 Electron 运行时变量并确保终端色彩）
- */
-function buildCliProxyEnv(baseEnv = process.env, options = {}) {
-  const env = { ...baseEnv };
-  delete env.ELECTRON_RUN_AS_NODE;
-
-  applyProxyEnvironment(env, options);
-
-  // 恢复交互式 CLI 子进程环境的原生彩虹渐变 Logo 与颜色能力（跨平台支持 Windows / macOS / Linux）
-  delete env.NO_COLOR;
-  env.TERM = 'xterm-256color';
-  env.COLORTERM = 'truecolor';
-
-  return env;
 }
 
 /**
@@ -607,7 +442,7 @@ function requestWithProxyTunnel(urlStr, options = {}) {
         targetPort,
         proxySource: loopback
           ? 'loopback_direct'
-          : (willUseProxyTunnel ? (explicitProxy ? 'explicit_proxy' : 'plugin_config') : (bypassMatched ? 'plugin_bypass' : (options.useProxy === false ? 'disabled' : 'direct'))),
+          : (willUseProxyTunnel ? (explicitProxy ? 'explicit_proxy' : 'env_proxy') : (bypassMatched ? 'env_bypass' : (options.useProxy === false ? 'disabled' : 'direct'))),
         proxyProtocol: parsedProxy?.ok ? parsedProxy.protocol : 'direct',
         proxyEndpoint: (pluginProxyConfigured && !bypassMatched) ? redactProxyUrl(proxyInfo.httpProxy) : null,
         bypassMatched,
@@ -784,349 +619,6 @@ function redactProxyUrl(rawUrl) {
   }
 }
 
-function assertSingleLineSafe(value, fieldName) {
-  const s = String(value ?? '');
-  if (/[\r\n\0]/.test(s)) {
-    throw new Error(`${fieldName} 包含非法控制字符（换行或空字节）`);
-  }
-  return s;
-}
-
-function resolveAntigravityExecutable(options = {}) {
-  const platform = options.platform || process.platform;
-  const fsImpl = options.fs || fs;
-  const env = options.env || process.env;
-  const home = options.homeDir || os.homedir();
-  const pathMod = platform === 'win32' ? path.win32 : path.posix;
-
-  if (options.exePath && typeof options.exePath === 'string') {
-    const raw = options.exePath.trim();
-    if (!raw) return null;
-    if (fsImpl.existsSync(raw)) return raw;
-    const p = pathMod.resolve(raw);
-    return fsImpl.existsSync(p) ? p : null;
-  }
-
-  const candidates = [];
-  if (options.asarPath && typeof options.asarPath === 'string') {
-    const resDir = pathMod.dirname(pathMod.resolve(options.asarPath.trim()));
-    if (platform === 'win32') {
-      candidates.push(pathMod.resolve(resDir, '..', 'Antigravity.exe'));
-    } else if (platform === 'darwin') {
-      candidates.push(pathMod.resolve(resDir, '..', 'MacOS', 'Antigravity'));
-    } else {
-      candidates.push(pathMod.resolve(resDir, '..', 'antigravity'));
-    }
-  }
-
-  if (platform === 'win32') {
-    const localAppData = env.LOCALAPPDATA || pathMod.join(home, 'AppData', 'Local');
-    const programFiles = env.ProgramFiles || 'C:\\Program Files';
-    candidates.push(
-      pathMod.join(localAppData, 'Programs', 'antigravity', 'Antigravity.exe'),
-      pathMod.join(programFiles, 'antigravity', 'Antigravity.exe'),
-      pathMod.join(programFiles, 'Google Antigravity', 'Antigravity.exe')
-    );
-  } else if (platform === 'darwin') {
-    candidates.push(
-      '/Applications/Antigravity.app/Contents/MacOS/Antigravity',
-      pathMod.join(home, 'Applications', 'Antigravity.app', 'Contents', 'MacOS', 'Antigravity')
-    );
-  } else {
-    candidates.push('/opt/antigravity/antigravity', '/usr/bin/antigravity', pathMod.join(home, '.local', 'bin', 'antigravity'));
-  }
-
-  for (const cand of candidates) {
-    if (fsImpl.existsSync(cand)) return cand;
-  }
-  return null;
-}
-
-function isProxyLaunchHostRunning(exePath, { platform = process.platform, run = require('child_process').execFileSync } = {}) {
-  try {
-    if (platform === 'win32') {
-      const script = [
-        "$target = $env:AG_METER_PROXY_TARGET",
-        "$active = Get-CimInstance Win32_Process -Filter \"Name = 'Antigravity.exe'\" | Where-Object { $_.ExecutablePath -eq $target -and $_.CommandLine -notmatch '(^|\\s)--type=' }",
-        "if ($active) { 'running' }"
-      ].join('\n');
-      return String(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-        env: { ...process.env, AG_METER_PROXY_TARGET: path.win32.normalize(exePath) },
-        encoding: 'utf8', windowsHide: true, timeout: 6000, stdio: ['ignore', 'pipe', 'ignore']
-      })).trim() === 'running';
-    }
-    const commands = run('ps', ['-ww', '-U', String(process.getuid()), '-o', 'command='], {
-      encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore']
-    }).split('\n');
-    return commands.some(command => command === exePath || (command.startsWith(`${exePath} `) && !/\s--type=/.test(command)));
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 构造免改盘（不修改 app.asar）启动 Antigravity 所需的独立进程代理环境与 Chromium 参数。
- */
-function buildHostProxyLaunchSpec(options = {}) {
-  const detected = detectProxyConfig(options.proxyConfigOptions || {});
-  const rawUrl = options.proxyUrl !== undefined && options.proxyUrl !== null && String(options.proxyUrl).trim()
-    ? String(options.proxyUrl).trim()
-    : (detected.httpProxy || '');
-  const checked = parseAndValidateProxyUrl(rawUrl);
-  if (!checked.ok) {
-    throw new Error(checked.error || '请提供有效的本地代理地址（例如 http://127.0.0.1:7897）');
-  }
-  const proxyUrl = assertSingleLineSafe(checked.value, 'proxyUrl');
-  const chromiumProxyUrl = proxyUrl.replace(/^socks5h:\/\//i, 'socks5://');
-  const rawBypass = options.noProxy !== undefined && options.noProxy !== null
-    ? String(options.noProxy).trim()
-    : (detected.noProxy !== undefined && detected.noProxy !== null ? String(detected.noProxy).trim() : DEFAULT_NO_PROXY);
-  const noProxy = assertSingleLineSafe(rawBypass, 'noProxy');
-
-  const env = Object.assign({}, options.baseEnv || process.env);
-  delete env.ELECTRON_RUN_AS_NODE;
-  for (const k of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
-    env[k] = proxyUrl;
-  }
-  if (noProxy) {
-    env.NO_PROXY = noProxy;
-    env.no_proxy = noProxy;
-  } else {
-    delete env.NO_PROXY;
-    delete env.no_proxy;
-  }
-  env.NODE_USE_ENV_PROXY = '1';
-  env.AG_METER_NO_TUN_LAUNCH = '1';
-
-  const args = [`--proxy-server=${chromiumProxyUrl}`];
-  if (noProxy) args.push(`--proxy-bypass-list=${noProxy}`);
-  if (Array.isArray(options.extraArgs)) {
-    for (const a of options.extraArgs) {
-      if (typeof a === 'string' && a.length > 0) args.push(a);
-    }
-  }
-
-  return { proxyUrl, chromiumProxyUrl, noProxy, env, args };
-}
-
-function vbsString(val) {
-  const parts = assertSingleLineSafe(val, 'vbsString').split(/([^\x20-\x7e])/).filter(Boolean);
-  return parts.map(part => /^[\x20-\x7e]+$/.test(part)
-    ? `"${part.replace(/"/g, '""')}"`
-    : `ChrW(&H${part.charCodeAt(0).toString(16).padStart(4, '0')})`).join(' & ') || '""';
-}
-
-function escapePosixSingleQuote(val) {
-  return `'${assertSingleLineSafe(val, 'shellArg').replace(/'/g, "'\\''")}'`;
-}
-
-/**
- * 生成纯 ASCII 的 Windows 无黑窗免 TUN 启动器 (.vbs)，仅作用于子进程，不污染系统环境变量。
- */
-function generateWindowsNoTunVbs({ exePath, proxyUrl, noProxy, recoverCliPath = null }) {
-  const checked = parseAndValidateProxyUrl(proxyUrl);
-  if (!checked.ok) throw new Error(checked.error || '无效的代理地址');
-  if (!exePath || typeof exePath !== 'string' || !exePath.trim()) {
-    throw new Error('缺少 Antigravity.exe 路径');
-  }
-  const safeExe = vbsString(exePath.trim());
-  const safeProxy = vbsString(checked.value);
-  const safeChromium = vbsString(checked.value.replace(/^socks5h:\/\//i, 'socks5://'));
-  const bypass = noProxy !== undefined && noProxy !== null ? String(noProxy).trim() : DEFAULT_NO_PROXY;
-  const safeBypass = vbsString(bypass);
-  const safeRecoverCli = (typeof recoverCliPath === 'string' && recoverCliPath.trim())
-    ? vbsString(recoverCliPath.trim())
-    : '';
-  const recoverBlock = safeRecoverCli
-    ? [
-      `recoverCli = ${safeRecoverCli}`,
-      'If fso.FileExists(recoverCli) Then',
-      '  On Error Resume Next',
-      '  shell.Run "node """ & recoverCli & """ recover --silent", 0, True',
-      '  On Error GoTo 0',
-      'End If'
-    ]
-    : [];
-
-  return [
-    'Option Explicit',
-    safeRecoverCli
-      ? 'Dim proxyUrl, chromiumProxy, noProxy, exePath, recoverCli, fso, shell, env, cmd, i, arg, delayMs, extraArgs'
-      : 'Dim proxyUrl, chromiumProxy, noProxy, exePath, fso, shell, env, cmd, i, arg, delayMs, extraArgs',
-    'Dim wmi, appProcess',
-    `proxyUrl = ${safeProxy}`,
-    `chromiumProxy = ${safeChromium}`,
-    `noProxy = ${safeBypass}`,
-    `exePath = ${safeExe}`,
-    'Set fso = CreateObject("Scripting.FileSystemObject")',
-    'Set shell = CreateObject("WScript.Shell")',
-    'delayMs = 0',
-    'extraArgs = ""',
-    'i = 0',
-    'Do While i < WScript.Arguments.Count',
-    '  arg = WScript.Arguments(i)',
-    '  If LCase(arg) = "--delay" And (i + 1) < WScript.Arguments.Count Then',
-    '    If IsNumeric(WScript.Arguments(i + 1)) Then delayMs = CLng(WScript.Arguments(i + 1))',
-    '    i = i + 2',
-    '  Else',
-    '    extraArgs = extraArgs & " """ & Replace(arg, """", """""") & """"',
-    '    i = i + 1',
-    '  End If',
-    'Loop',
-    'If delayMs > 0 Then WScript.Sleep delayMs',
-    'If Not fso.FileExists(exePath) Then',
-    '  MsgBox "Antigravity.exe not found:" & vbCrLf & exePath, vbExclamation, "Antigravity No-TUN Launcher"',
-    '  WScript.Quit 1',
-    'End If',
-    'On Error Resume Next',
-    'Set wmi = GetObject("winmgmts:root\\cimv2")',
-    'For Each appProcess In wmi.ExecQuery("SELECT ExecutablePath, CommandLine FROM Win32_Process WHERE Name = ""Antigravity.exe""")',
-    '  If LCase(appProcess.ExecutablePath) = LCase(exePath) And InStr(1, appProcess.CommandLine, "--type=", 1) = 0 Then',
-    '    MsgBox "Quit Antigravity completely, then start it with this launcher.", vbExclamation, "Antigravity No-TUN Launcher"',
-    '    WScript.Quit 2',
-    '  End If',
-    'Next',
-    'On Error GoTo 0',
-    ...recoverBlock,
-    'Set env = shell.Environment("PROCESS")',
-    'env("HTTP_PROXY") = proxyUrl',
-    'env("http_proxy") = proxyUrl',
-    'env("HTTPS_PROXY") = proxyUrl',
-    'env("https_proxy") = proxyUrl',
-    'env("ALL_PROXY") = proxyUrl',
-    'env("all_proxy") = proxyUrl',
-    bypass ? 'env("NO_PROXY") = noProxy' : 'env.Remove("NO_PROXY")',
-    bypass ? 'env("no_proxy") = noProxy' : 'env.Remove("no_proxy")',
-    'env("NODE_USE_ENV_PROXY") = "1"',
-    'env("AG_METER_NO_TUN_LAUNCH") = "1"',
-    'env.Remove("ELECTRON_RUN_AS_NODE")',
-    'cmd = """" & exePath & """ --proxy-server=""" & chromiumProxy & """"',
-    ...(bypass ? ['cmd = cmd & " --proxy-bypass-list=""" & noProxy & """"'] : []),
-    'cmd = cmd & extraArgs',
-    'shell.Run cmd, 1, False',
-    ''
-  ].join('\r\n');
-}
-
-/**
- * 生成 macOS / Linux 免改盘独立免 TUN 启动脚本 (.sh)。
- */
-function generatePosixNoTunLauncher({ exePath, proxyUrl, noProxy, recoverCliPath = null }) {
-  const checked = parseAndValidateProxyUrl(proxyUrl);
-  if (!checked.ok) throw new Error(checked.error || '无效的代理地址');
-  if (!exePath || typeof exePath !== 'string' || !exePath.trim()) {
-    throw new Error('缺少 Antigravity 可执行文件路径');
-  }
-  const chromiumProxy = checked.value.replace(/^socks5h:\/\//i, 'socks5://');
-  const bypass = noProxy !== undefined && noProxy !== null ? String(noProxy).trim() : DEFAULT_NO_PROXY;
-  const recoverLine = (typeof recoverCliPath === 'string' && recoverCliPath.trim())
-    ? `if command -v node >/dev/null 2>&1 && [ -f ${escapePosixSingleQuote(recoverCliPath.trim())} ]; then node ${escapePosixSingleQuote(recoverCliPath.trim())} recover --silent >/dev/null 2>&1 || true; fi`
-    : null;
-  const lines = [
-    '#!/bin/sh',
-    'set -eu',
-    'unset ELECTRON_RUN_AS_NODE',
-    `if ps -ww -U "$(id -u)" -o command= 2>/dev/null | AG_METER_TARGET=${escapePosixSingleQuote(exePath.trim())} awk '`,
-    '  BEGIN { target = ENVIRON["AG_METER_TARGET"] }',
-    '  $0 == target || (index($0, target " ") == 1 && $0 !~ / --type=/) { found = 1 }',
-    "  END { exit !found }'; then",
-    '  echo "Quit Antigravity completely, then start it with this launcher." >&2',
-    '  exit 2',
-    'fi',
-    ...(recoverLine ? [recoverLine] : []),
-    `export HTTP_PROXY=${escapePosixSingleQuote(checked.value)}`,
-    `export http_proxy=${escapePosixSingleQuote(checked.value)}`,
-    `export HTTPS_PROXY=${escapePosixSingleQuote(checked.value)}`,
-    `export https_proxy=${escapePosixSingleQuote(checked.value)}`,
-    `export ALL_PROXY=${escapePosixSingleQuote(checked.value)}`,
-    `export all_proxy=${escapePosixSingleQuote(checked.value)}`,
-    bypass ? `export NO_PROXY=${escapePosixSingleQuote(bypass)}` : 'unset NO_PROXY',
-    bypass ? `export no_proxy=${escapePosixSingleQuote(bypass)}` : 'unset no_proxy',
-    'export NODE_USE_ENV_PROXY=1',
-    'export AG_METER_NO_TUN_LAUNCH=1',
-    bypass
-      ? `exec ${escapePosixSingleQuote(exePath.trim())} --proxy-server=${escapePosixSingleQuote(chromiumProxy)} --proxy-bypass-list=${escapePosixSingleQuote(bypass)} "$@"`
-      : `exec ${escapePosixSingleQuote(exePath.trim())} --proxy-server=${escapePosixSingleQuote(chromiumProxy)} "$@"`,
-    ''
-  ];
-  return lines.join('\n');
-}
-
-/**
- * 生成独立于 app.asar 的跨版本免 TUN 启动器（Windows 默认同时生成桌面快捷方式）。
- */
-function createStandaloneNoTunLauncher(options = {}) {
-  const platform = options.platform || process.platform;
-  const fsImpl = options.fs || fs;
-  const exePath = resolveAntigravityExecutable({ ...options, platform, fs: fsImpl });
-  if (!exePath) {
-    throw new Error('未检测到 Antigravity 可执行文件，请通过 --path 指定 app.asar 或安装路径');
-  }
-  const spec = buildHostProxyLaunchSpec(options);
-  const { getStateDir } = require('./asar-engine');
-  const outDir = options.outDir ? path.resolve(options.outDir) : (options.stateDir ? path.resolve(options.stateDir) : getStateDir());
-  fsImpl.mkdirSync(outDir, { recursive: true });
-
-  const scriptName = platform === 'win32' ? 'launch-antigravity-no-tun.vbs' : 'launch-antigravity-no-tun.sh';
-  const launcherPath = path.join(outDir, scriptName);
-  const content = platform === 'win32'
-    ? generateWindowsNoTunVbs({ exePath, proxyUrl: spec.proxyUrl, noProxy: spec.noProxy, recoverCliPath: options.recoverCliPath || null })
-    : generatePosixNoTunLauncher({ exePath, proxyUrl: spec.proxyUrl, noProxy: spec.noProxy, recoverCliPath: options.recoverCliPath || null });
-
-  const tmpPath = `${launcherPath}.${process.pid}.${Date.now()}.tmp`;
-  fsImpl.writeFileSync(tmpPath, content, 'utf8');
-  if (platform !== 'win32' && typeof fsImpl.chmodSync === 'function') {
-    fsImpl.chmodSync(tmpPath, 0o755);
-  }
-  fsImpl.renameSync(tmpPath, launcherPath);
-
-  let shortcutPath = null;
-  if (platform === 'win32' && options.createShortcut !== false) {
-    const rawName = String(options.shortcutName || 'Antigravity (No-TUN)').replace(/[<>:"/\\|?*\r\n\0]/g, '').trim() || 'Antigravity (No-TUN)';
-    const lnkFileName = rawName.toLowerCase().endsWith('.lnk') ? rawName : `${rawName}.lnk`;
-    const execFileSyncFn = options._execFileSync || require('child_process').execFileSync;
-    const psScript = [
-      '$ErrorActionPreference = "Stop"',
-      '$desk = if ($env:AG_DESKTOP_DIR) { $env:AG_DESKTOP_DIR } else { [Environment]::GetFolderPath("Desktop") }',
-      '$lnk = Join-Path $desk $env:AG_LNK_NAME',
-      '$sh = New-Object -ComObject WScript.Shell',
-      '$sc = $sh.CreateShortcut($lnk)',
-      '$sc.TargetPath = "$env:WINDIR\\System32\\wscript.exe"',
-      '$sc.Arguments = "`"$($env:AG_VBS_PATH)`""',
-      '$sc.WorkingDirectory = $env:AG_WORK_DIR',
-      '$sc.IconLocation = "$($env:AG_EXE_PATH),0"',
-      '$sc.Description = $env:AG_DESC',
-      '$sc.Save()',
-      '[Console]::Out.Write($lnk)'
-    ].join('\n');
-    const out = execFileSyncFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
-      encoding: 'utf8',
-      timeout: 10000,
-      windowsHide: true,
-      env: Object.assign({}, process.env, {
-        AG_DESKTOP_DIR: options.desktopDir ? String(options.desktopDir) : '',
-        AG_LNK_NAME: lnkFileName,
-        AG_VBS_PATH: launcherPath,
-        AG_EXE_PATH: exePath,
-        AG_WORK_DIR: path.win32.dirname(exePath),
-        AG_DESC: `Launch Antigravity via ${redactProxyUrl(spec.proxyUrl) || 'local proxy'} (No-TUN)`
-      })
-    });
-    shortcutPath = String(out || '').trim() || null;
-  }
-
-  return {
-    ok: true,
-    platform,
-    exePath,
-    launcherPath,
-    shortcutPath,
-    proxyUrl: spec.proxyUrl,
-    chromiumProxyUrl: spec.chromiumProxyUrl,
-    noProxy: spec.noProxy
-  };
-}
-
 module.exports = {
   DEFAULT_NO_PROXY,
   redactProxyUrl,
@@ -1140,14 +632,5 @@ module.exports = {
   classifyRequestTimeoutPhase,
   sanitizeDiagnosticErrorText,
   requestWithProxyTunnel,
-  getProxyCandidatePaths,
-  detectProxyConfig,
-  applyProxyEnvironment,
-  buildCliProxyEnv,
-  resolveAntigravityExecutable,
-  isProxyLaunchHostRunning,
-  buildHostProxyLaunchSpec,
-  generateWindowsNoTunVbs,
-  generatePosixNoTunLauncher,
-  createStandaloneNoTunLauncher
+  detectProxyConfig
 };

@@ -7,14 +7,6 @@ const os = require('os');
 const { safeWriteJsonSync, safeReadJsonSync } = require('./meter-storage');
 const {
   detectProxyConfig,
-  applyProxyEnvironment,
-  buildCliProxyEnv,
-  getProxyCandidatePaths,
-  resolveAntigravityExecutable,
-  buildHostProxyLaunchSpec,
-  generateWindowsNoTunVbs,
-  generatePosixNoTunLauncher,
-  createStandaloneNoTunLauncher,
   DEFAULT_NO_PROXY
 } = require('./meter-proxy');
 const {
@@ -211,7 +203,7 @@ test('recordModelCalls: 保存失败时内存缓存不被污染', () => {
   }
 });
 
-test('savePluginSettings: 主配置成功但派生归档失败时返回明确的部分成功状态', () => {
+test('savePluginSettings: 主配置持久化不受损坏的归档文件影响', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-settings-partial-'));
   try {
     // 构造损坏的 v2 归档文件
@@ -219,118 +211,85 @@ test('savePluginSettings: 主配置成功但派生归档失败时返回明确的
     fs.writeFileSync(archivePathV2, '{{bad json archive!!', 'utf8');
 
     const payload = {
-      customPlan: {
-        country: 'JP',
-        subscriptionRegion: 'Japan',
-        currency: 'JPY'
+      uiPreferences: {
+        themeMode: 'light',
+        savedHeatView: 'weekly'
       }
     };
 
     const res = savePluginSettings(payload, { targetDir: tempDir });
-    // 主设置成功，归档回写遇到损坏文件，产生明确的部分成功状态
     assert.equal(res.ok, true);
-    assert.equal(res.partial, true);
-    assert.match(res.warning, /派生归档同步失败/);
-    assert.equal(res.archiveSynced, false);
+    assert.equal(res.uiPreferences.themeMode, 'light');
+    assert.equal(res.uiPreferences.savedHeatView, 'weekly');
 
     // 验证主设置文件确实成功落盘
     const settingsPath = path.join(tempDir, 'custom_plan_v1.json');
     assert.equal(fs.existsSync(settingsPath), true);
     const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    assert.equal(saved.accounts.default.country, 'JP');
+    assert.equal(saved.uiPreferences.themeMode, 'light');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
-test('meter-proxy: 统一配置探测、禁用与优先级解析', () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-proxy-test-'));
-  try {
-    // 1. 候选路径应为绝对路径
-    const candidates = getProxyCandidatePaths();
-    for (const cand of candidates) {
-      assert.ok(path.isAbsolute(cand));
+test('meter-proxy: 标准环境变量代理探测、NO_PROXY 绕过与 URL 校验', () => {
+  const { parseAndValidateProxyUrl, matchesNoProxy } = require('./meter-proxy');
+  // 1. 环境变量为空时不启用代理
+  const emptyDetected = detectProxyConfig({ env: {} });
+  assert.equal(emptyDetected.enabled, false);
+  assert.equal(emptyDetected.detected, false);
+
+  // 2. 标准环境变量 HTTPS_PROXY / ALL_PROXY / NO_PROXY 探测
+  const detected = detectProxyConfig({
+    env: {
+      HTTPS_PROXY: 'http://127.0.0.1:7890/',
+      ALL_PROXY: 'socks5://127.0.0.1:7890',
+      NO_PROXY: 'localhost,127.0.0.1,.internal.local'
     }
+  });
+  assert.equal(detected.enabled, true);
+  assert.equal(detected.httpProxy, 'http://127.0.0.1:7890');
+  assert.equal(detected.allProxy, 'socks5://127.0.0.1:7890');
+  assert.equal(detected.noProxy, 'localhost,127.0.0.1,.internal.local');
 
-    // 2. 模拟配置生效
-    const cfgPath = path.join(tempDir, 'proxy.json');
-    fs.writeFileSync(cfgPath, JSON.stringify({
-      enabled: true,
-      httpProxy: 'http://127.0.0.1:7890',
-      allProxy: 'socks5://127.0.0.1:7890',
-      noProxy: 'localhost,127.0.0.1'
-    }), 'utf8');
-
-    const detected = detectProxyConfig({ candidates: [cfgPath] });
-    assert.equal(detected.enabled, true);
-    assert.equal(detected.httpProxy, 'http://127.0.0.1:7890');
-    assert.equal(detected.allProxy, 'socks5://127.0.0.1:7890');
-
-    // 3. 注入目标环境变量（已有变量优先）
-    const targetEnv = { HTTP_PROXY: 'http://existing-proxy:8080' };
-    applyProxyEnvironment(targetEnv, { candidates: [cfgPath] });
-    assert.equal(targetEnv.HTTP_PROXY, 'http://existing-proxy:8080'); // 保持原有
-    assert.equal(targetEnv.HTTPS_PROXY, 'http://127.0.0.1:7890'); // 自动补齐缺少的
-    assert.equal(targetEnv.ALL_PROXY, 'socks5://127.0.0.1:7890');
-
-    // 4. enabled: false 明确禁用
-    const disabledCfg = path.join(tempDir, 'disabled.json');
-    fs.writeFileSync(disabledCfg, JSON.stringify({
-      enabled: false,
-      httpProxy: 'http://127.0.0.1:9999'
-    }), 'utf8');
-    const detectDisabled = detectProxyConfig({ candidates: [disabledCfg] });
-    assert.equal(detectDisabled.enabled, false);
-
-    const emptyEnv = {};
-    applyProxyEnvironment(emptyEnv, { candidates: [disabledCfg] });
-    assert.equal(emptyEnv.HTTP_PROXY, undefined);
-
-    // 5. buildCliProxyEnv 剥离 Electron 变量与 Windows 色彩支持
-    const cliEnv = buildCliProxyEnv({ ELECTRON_RUN_AS_NODE: '1', NO_COLOR: '1' }, { candidates: [cfgPath] });
-    assert.equal(cliEnv.ELECTRON_RUN_AS_NODE, undefined);
-    assert.equal(cliEnv.HTTPS_PROXY, 'http://127.0.0.1:7890');
-    if (process.platform === 'win32') {
-      assert.equal(cliEnv.NO_COLOR, undefined);
-      assert.equal(cliEnv.TERM, 'xterm-256color');
-    }
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
+  // 3. NO_PROXY 与 URL 校验
+  assert.equal(matchesNoProxy('localhost', detected.noProxy), true);
+  assert.equal(matchesNoProxy('api.internal.local', detected.noProxy), true);
+  assert.equal(matchesNoProxy('github.com', detected.noProxy), false);
+  assert.equal(parseAndValidateProxyUrl('http://127.0.0.1:7897').ok, true);
+  assert.equal(parseAndValidateProxyUrl('ftp://127.0.0.1:21').ok, false);
 });
 
-test('savePluginSettings & getPluginSettings: panelLanguage 白名单校验、持久化且不干扰 contextPreferences', () => {
+test('savePluginSettings & getPluginSettings: panelLanguage 固定收敛为 zh-CN 且保留其他 UI 偏好', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-panel-lang-'));
   try {
-    // 1. 默认老用户（无 panelLanguage）返回 zh-CN
+    // 1. 默认返回 zh-CN
     const init = getPluginSettings({ agDir: tempDir });
     assert.equal(init.panelLanguage, 'zh-CN');
 
-    // 2. 先保存模型上下文偏好，再切换面板语言为 zh-TW 和 en
-    const r1 = savePluginSettings({
-      contextPreference: { modelId: 'product:google:gemini-3-1-pro', mode: 'fixed', limitTokens: 512000 }
-    }, { agDir: tempDir });
+    // 2. 传入历史/非简体语言值，均自动收敛为 zh-CN 且不丢其他 uiPreferences
+    const r1 = savePluginSettings({ uiPreferences: { themeMode: 'dark' } }, { agDir: tempDir });
     assert.equal(r1.ok, true);
 
     const r2 = savePluginSettings({ panelLanguage: 'zh-TW' }, { agDir: tempDir });
     assert.equal(r2.ok, true);
     const s2 = getPluginSettings({ agDir: tempDir });
-    assert.equal(s2.panelLanguage, 'zh-TW');
-    assert.equal(s2.contextPreferences['product:google:gemini-3-1-pro'].limitTokens, 512000);
+    assert.equal(s2.panelLanguage, 'zh-CN');
+    assert.equal(s2.uiPreferences.themeMode, 'dark');
 
-    // 3. 非法语言代码回退/保留当前合法值，不写入脏值
+    // 3. 非法语言代码同样收敛为 zh-CN，不写入脏值
     const r3 = savePluginSettings({ panelLanguage: 'fr-FR' }, { agDir: tempDir });
     assert.equal(r3.ok, true);
     const s3 = getPluginSettings({ agDir: tempDir });
-    assert.equal(s3.panelLanguage, 'zh-TW');
+    assert.equal(s3.panelLanguage, 'zh-CN');
 
-    // 4. 切换为 en 并重新读取验证落盘
+    // 4. 通过 uiPreferences 传入 en 时同样收敛为 zh-CN
     const r4 = savePluginSettings({ uiPreferences: { panelLanguage: 'en' } }, { agDir: tempDir });
     assert.equal(r4.ok, true);
     const reloaded = getPluginSettings({ agDir: tempDir });
-    assert.equal(reloaded.panelLanguage, 'en');
-    assert.equal(reloaded.uiPreferences.panelLanguage, 'en');
-    assert.equal(reloaded.contextPreferences['product:google:gemini-3-1-pro'].limitTokens, 512000);
+    assert.equal(reloaded.panelLanguage, 'zh-CN');
+    assert.equal(reloaded.uiPreferences.panelLanguage, 'zh-CN');
+    assert.equal(reloaded.uiPreferences.themeMode, 'dark');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -650,183 +609,6 @@ test('loadPricingLedger: 读取前后 statSync (mtimeMs / size) 发生变化时�
   }
 });
 
-test('meter-proxy & modules-config: modules.json 优先于遗留 proxy.json，关闭与改端口不被旧配置覆盖', () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-proxy-prio-'));
-  const prevLocalApp = process.env.LOCALAPPDATA;
-  const prevXdgState = process.env.XDG_STATE_HOME;
-  const prevMeterState = process.env.AG_METER_STATE_DIR;
-  try {
-    const stateRoot = path.join(tempDir, 'AntigravityContextMeter');
-    fs.mkdirSync(stateRoot, { recursive: true });
-    process.env.AG_METER_STATE_DIR = stateRoot;
-    if (process.platform === 'win32') process.env.LOCALAPPDATA = tempDir;
-    else process.env.XDG_STATE_HOME = tempDir;
-
-    // 同时存在历史遗留 proxy.json（启用 7897）与新统一 modules.json（关闭，端口 17890）
-    fs.writeFileSync(path.join(stateRoot, 'proxy.json'), JSON.stringify({
-      enabled: true,
-      httpProxy: 'http://127.0.0.1:7897',
-      allProxy: 'socks5://127.0.0.1:7897'
-    }), 'utf8');
-    fs.writeFileSync(path.join(stateRoot, 'modules.json'), JSON.stringify({
-      schemaVersion: 1,
-      modules: {
-        proxy: {
-          enabled: false,
-          proxyUrl: 'http://127.0.0.1:17890',
-          bypassList: 'localhost,127.0.0.1'
-        }
-      }
-    }), 'utf8');
-
-    const cands = getProxyCandidatePaths();
-    assert.equal(path.basename(cands[0]), 'modules.json', 'modules.json 必须排在历史 proxy.json 之前');
-    const detected = detectProxyConfig();
-    assert.equal(detected.enabled, false, '禁用状态不得被旧 proxy.json 的 enabled:true 覆盖');
-    assert.equal(detected.detected, true);
-    assert.equal(path.resolve(detected.configPath), path.resolve(path.join(stateRoot, 'modules.json')));
-
-    // 重新开启 modules.json 代理，env 注入应读取新端口 17890 而非 7897
-    const cfg = JSON.parse(fs.readFileSync(path.join(stateRoot, 'modules.json'), 'utf8'));
-    cfg.modules.proxy.enabled = true;
-    fs.writeFileSync(path.join(stateRoot, 'modules.json'), JSON.stringify(cfg, null, 2), 'utf8');
-    const targetEnv = {};
-    applyProxyEnvironment(targetEnv);
-    assert.equal(targetEnv.HTTPS_PROXY, 'http://127.0.0.1:17890');
-    assert.equal(targetEnv.ALL_PROXY, 'http://127.0.0.1:17890');
-  } finally {
-    if (prevMeterState === undefined) delete process.env.AG_METER_STATE_DIR; else process.env.AG_METER_STATE_DIR = prevMeterState;
-    if (prevLocalApp === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = prevLocalApp;
-    if (prevXdgState === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = prevXdgState;
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
-});
-
-test('testProxyHealth: 协议/端口边界校验与 HTTP/SOCKS5 分层连通性探测（modelCallVerified 绝不虚报）', async () => {
-  const http = require('http');
-  const net = require('net');
-  const { testProxyHealth } = require('./modules-config');
-
-  // 1. 非法协议与空地址校验
-  const badEmpty = await testProxyHealth('');
-  assert.equal(badEmpty.configValid, false);
-  const badProto = await testProxyHealth('ftp://127.0.0.1:7897');
-  assert.equal(badProto.configValid, false);
-  const badPort = await testProxyHealth('http://127.0.0.1:99999');
-  assert.equal(badPort.configValid, false);
-
-  // 2. HTTP 代理端口可达 + 外网通 vs 端口可达但外网不通
-  const httpProxy = http.createServer((req, res) => {
-    res.writeHead(req.url.includes('generate_204') ? 204 : 502);
-    res.end();
-  });
-  httpProxy.on('connect', (_req, socket) => {
-    socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-    socket.end();
-  });
-  await new Promise((r) => httpProxy.listen(0, '127.0.0.1', r));
-
-  const deadOnlineProxy = http.createServer((_req, res) => {
-    res.writeHead(502);
-    res.end();
-  });
-  deadOnlineProxy.on('connect', (_req, socket) => {
-    socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-    socket.end();
-  });
-  await new Promise((r) => deadOnlineProxy.listen(0, '127.0.0.1', r));
-
-  // 3. 本地 SOCKS5 模拟服务器（greeting + CONNECT + generate_204）
-  const socksProxy = net.createServer((sock) => {
-    let stage = 0;
-    sock.on('data', () => {
-      if (stage === 0) {
-        stage = 1;
-        sock.write(Buffer.from([0x05, 0x00]));
-      } else if (stage === 1) {
-        stage = 2;
-        sock.write(Buffer.from([0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 80]));
-      } else if (stage === 2) {
-        stage = 3;
-        sock.write('HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n');
-        sock.end();
-      }
-    });
-  });
-  await new Promise((r) => socksProxy.listen(0, '127.0.0.1', r));
-
-  try {
-    const httpPort = httpProxy.address().port;
-    const rHttp = await testProxyHealth(`http://127.0.0.1:${httpPort}`);
-    assert.equal(rHttp.configValid, true);
-    assert.equal(rHttp.proxyReachable, true);
-    assert.equal(rHttp.internetReachable, true);
-    assert.equal(rHttp.modelCallVerified, false);
-
-    const deadPort = deadOnlineProxy.address().port;
-    const rDeadNet = await testProxyHealth(`http://127.0.0.1:${deadPort}`);
-    assert.equal(rDeadNet.configValid, true);
-    assert.equal(rDeadNet.proxyReachable, true);
-    assert.equal(rDeadNet.internetReachable, false);
-    assert.equal(rDeadNet.modelCallVerified, false);
-
-    const socksPort = socksProxy.address().port;
-    const rSocks = await testProxyHealth(`socks5://127.0.0.1:${socksPort}`);
-    assert.equal(rSocks.configValid, true);
-    assert.equal(rSocks.proxyReachable, true);
-    assert.equal(rSocks.internetReachable, true);
-    assert.equal(rSocks.modelCallVerified, false);
-  } finally {
-    await Promise.all([
-      new Promise((r) => httpProxy.close(r)),
-      new Promise((r) => deadOnlineProxy.close(r)),
-      new Promise((r) => socksProxy.close(r))
-    ]);
-  }
-});
-
-test('meter-main.js 模块 IPC: 跨平台提示无 install.bat、代理校验与品牌热更 restartRequired 区分', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-ipc-mod-'));
-  const prevLocalApp = process.env.LOCALAPPDATA;
-  const prevXdgState = process.env.XDG_STATE_HOME;
-  const prevMeterState = process.env.AG_METER_STATE_DIR;
-  const origPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
-  try {
-    process.env.AG_METER_STATE_DIR = path.join(tempDir, 'AntigravityContextMeter');
-    if (process.platform === 'win32') process.env.LOCALAPPDATA = tempDir;
-    else process.env.XDG_STATE_HOME = tempDir;
-
-    const handlers = {};
-    const mockIpc = { handle: (ch, fn) => { handlers[ch] = fn; } };
-    const { registerMeterIpcHandlers } = require('./meter-main');
-    registerMeterIpcHandlers(mockIpc, {});
-    const localFrame = { url: 'https://127.0.0.1:5173/' };
-    const localEv = { senderFrame: localFrame, sender: { mainFrame: localFrame } };
-
-    // 1. 在 macOS 下请求开启未注入组件时，不得出现 install.bat 字样
-    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
-    const fakeUninjectedAsar = path.join(tempDir, 'empty.asar');
-    const modResMac = await handlers['context-meter:toggle-module'](localEv, 'proxy', true, { asarPath: fakeUninjectedAsar });
-    assert.equal(modResMac.ok, false);
-    assert.equal(modResMac.status, 'install_failed');
-    assert.doesNotMatch(modResMac.error, /install\.bat/);
-    assert.match(modResMac.error, /node cli\.js proxy:enable/);
-
-    // 2. status 返回包含 runtime 元数据
-    const statusRes = await handlers['context-meter:modules-status'](localEv, fakeUninjectedAsar);
-    assert.equal(statusRes.ok, true);
-    assert.equal(typeof statusRes.runtime, 'object');
-    assert.equal(typeof statusRes.runtime.proxyActive, 'boolean');
-    assert.equal(typeof statusRes.runtime.proxyNeedsRestart, 'boolean');
-  } finally {
-    if (origPlatform) Object.defineProperty(process, 'platform', origPlatform);
-    if (prevMeterState === undefined) delete process.env.AG_METER_STATE_DIR; else process.env.AG_METER_STATE_DIR = prevMeterState;
-    if (prevLocalApp === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = prevLocalApp;
-    if (prevXdgState === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = prevXdgState;
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
-});
-
 test('Issue #51: 锁文件残留/空锁/跨进程竞争下事件循环阻塞 < 100ms 且支持超时与过期回收', async () => {
   const { spawn } = require('child_process');
   const { withFileLockAsync, parseLockFileMetadata } = require('./meter-storage');
@@ -949,157 +731,3 @@ test('Issue #51: 锁文件残留/空锁/跨进程竞争下事件循环阻塞 < 1
   }
 });
 
-test('免改盘独立免 TUN 启动器: 环境变量/Chromium 参数构造、防注入转义与跨平台脚本生成', () => {
-  // 1. buildHostProxyLaunchSpec: socks5h -> socks5 转换、剥离 ELECTRON_RUN_AS_NODE、不污染原环境
-  const baseEnv = { PATH: '/usr/bin', ELECTRON_RUN_AS_NODE: '1', NO_PROXY: 'old.example' };
-  const spec = buildHostProxyLaunchSpec({
-    proxyUrl: 'socks5h://127.0.0.1:7897/',
-    noProxy: 'localhost,127.0.0.1,::1',
-    baseEnv,
-    extraArgs: ['--remote-debugging-port=9222']
-  });
-  assert.equal(spec.proxyUrl, 'socks5h://127.0.0.1:7897');
-  assert.equal(spec.chromiumProxyUrl, 'socks5://127.0.0.1:7897');
-  assert.equal(spec.env.HTTP_PROXY, 'socks5h://127.0.0.1:7897');
-  assert.equal(spec.env.HTTPS_PROXY, 'socks5h://127.0.0.1:7897');
-  assert.equal(spec.env.ALL_PROXY, 'socks5h://127.0.0.1:7897');
-  assert.equal(spec.env.NO_PROXY, 'localhost,127.0.0.1,::1');
-  assert.equal(spec.env.NODE_USE_ENV_PROXY, '1');
-  assert.equal('ELECTRON_RUN_AS_NODE' in spec.env, false);
-  assert.equal(baseEnv.ELECTRON_RUN_AS_NODE, '1');
-  assert.deepEqual(spec.args, [
-    '--proxy-server=socks5://127.0.0.1:7897',
-    '--proxy-bypass-list=localhost,127.0.0.1,::1',
-    '--remote-debugging-port=9222'
-  ]);
-
-  // 空 bypassList 应清除 NO_PROXY 且不附加 --proxy-bypass-list
-  const specEmptyBypass = buildHostProxyLaunchSpec({
-    proxyUrl: 'http://127.0.0.1:7897',
-    noProxy: '',
-    baseEnv: { NO_PROXY: 'legacy', no_proxy: 'legacy' }
-  });
-  assert.equal('NO_PROXY' in specEmptyBypass.env, false);
-  assert.equal('no_proxy' in specEmptyBypass.env, false);
-  assert.deepEqual(specEmptyBypass.args, ['--proxy-server=http://127.0.0.1:7897']);
-
-  // 非法代理地址报错
-  assert.throws(() => buildHostProxyLaunchSpec({ proxyUrl: 'ftp://127.0.0.1:21' }), /代理地址/);
-
-  // 2. resolveAntigravityExecutable 支持按 asarPath 推导各平台可执行程序
-  const fakeExisting = new Set([
-    'C:\\Apps\\antigravity\\Antigravity.exe',
-    '/Applications/Antigravity.app/Contents/MacOS/Antigravity',
-    '/opt/antigravity/antigravity'
-  ]);
-  const mockFs = { existsSync: (p) => fakeExisting.has(p) };
-  assert.equal(
-    resolveAntigravityExecutable({ platform: 'win32', asarPath: 'C:\\Apps\\antigravity\\resources\\app.asar', fs: mockFs }),
-    'C:\\Apps\\antigravity\\Antigravity.exe'
-  );
-  assert.equal(
-    resolveAntigravityExecutable({ platform: 'darwin', asarPath: '/Applications/Antigravity.app/Contents/Resources/app.asar', fs: mockFs }),
-    '/Applications/Antigravity.app/Contents/MacOS/Antigravity'
-  );
-  assert.equal(
-    resolveAntigravityExecutable({ platform: 'linux', asarPath: '/opt/antigravity/resources/app.asar', fs: mockFs }),
-    '/opt/antigravity/antigravity'
-  );
-
-  // 3. Windows VBS 必须为纯 ASCII（避免中文系统 ANSI/UTF-8 编码冲突）且拒绝换行注入
-  const vbs = generateWindowsNoTunVbs({
-    exePath: 'C:\\Users\\demo\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe',
-    proxyUrl: 'http://127.0.0.1:7897',
-    noProxy: 'localhost,127.0.0.1'
-  });
-  assert.equal(/^[\x00-\x7F]+$/.test(vbs), true, 'VBS 启动器必须为纯 ASCII');
-  assert.match(vbs, /shell\.Environment\("PROCESS"\)/);
-  assert.match(vbs, /env\("NODE_USE_ENV_PROXY"\) = "1"/);
-  assert.match(vbs, /--proxy-server=/);
-  const localizedVbs = generateWindowsNoTunVbs({
-    exePath: "D:\\测试 Workspace\\Bob's Antigravity\\Antigravity.exe",
-    recoverCliPath: 'D:\\工具\\cli.js',
-    proxyUrl: 'http://127.0.0.1:7897'
-  });
-  assert.match(localizedVbs, /^[\x00-\x7f]+$/);
-  assert.match(localizedVbs, /ChrW\(&H6d4b\) & ChrW\(&H8bd5\)/);
-  assert.match(localizedVbs, /Workspace\\Bob's Antigravity/);
-  assert.match(localizedVbs, /env\("AG_METER_NO_TUN_LAUNCH"\) = "1"/);
-
-  // The Language Server wrapper runs this function after the login-shell merge.
-  const launch = buildHostProxyLaunchSpec({ proxyUrl: 'http://127.0.0.1:7897', noProxy: '', baseEnv: {} });
-  const merged = { ...launch.env, HTTPS_PROXY: 'http://127.0.0.1:9999', NO_PROXY: 'old-shell' };
-  require('./meter-proxy').applyProxyEnvironment(merged, { overrideExisting: true, launchEnv: launch.env, candidates: [] });
-  for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) {
-    assert.equal(merged[key], 'http://127.0.0.1:7897');
-  }
-  assert.equal('NO_PROXY' in merged, false);
-  assert.throws(() => generateWindowsNoTunVbs({
-    exePath: 'C:\\a\r\nMsgBox 1',
-    proxyUrl: 'http://127.0.0.1:7897',
-    noProxy: 'localhost'
-  }), /控制字符/);
-
-  // 4. POSIX 脚本安全转义单引号并拒绝换行注入
-  const sh = generatePosixNoTunLauncher({
-    exePath: "/opt/it's/antigravity",
-    proxyUrl: 'http://127.0.0.1:7897',
-    noProxy: 'localhost,127.0.0.1'
-  });
-  assert.match(sh, /^#!\/bin\/sh/);
-  assert.match(sh, /exec '\/opt\/it'\\''s\/antigravity'/);
-  assert.match(sh, /export NODE_USE_ENV_PROXY=1/);
-  assert.throws(() => generatePosixNoTunLauncher({
-    exePath: '/opt/antigravity\nrm -rf /',
-    proxyUrl: 'http://127.0.0.1:7897',
-    noProxy: 'localhost'
-  }), /控制字符/);
-
-  // 5. createStandaloneNoTunLauncher 在隔离目录写入启动器与快捷方式（mock PowerShell 调用，不碰真实桌面）
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-notun-launcher-'));
-  try {
-    const fakeExe = path.join(tempDir, 'Antigravity.exe');
-    fs.writeFileSync(fakeExe, 'stub', 'utf8');
-    let capturedPsEnv = null;
-    const winRes = createStandaloneNoTunLauncher({
-      platform: 'win32',
-      exePath: fakeExe,
-      proxyUrl: 'http://127.0.0.1:7897',
-      noProxy: 'localhost,127.0.0.1',
-      outDir: path.join(tempDir, 'out-win'),
-      desktopDir: path.join(tempDir, 'desktop'),
-      shortcutName: 'Antigravity (No-TUN)',
-      _execFileSync: (_bin, _args, opts) => {
-        capturedPsEnv = opts.env;
-        return path.join(tempDir, 'desktop', 'Antigravity (No-TUN).lnk');
-      }
-    });
-    assert.equal(winRes.ok, true);
-    assert.equal(fs.existsSync(winRes.launcherPath), true);
-    assert.equal(winRes.launcherPath.endsWith('launch-antigravity-no-tun.vbs'), true);
-    assert.equal(capturedPsEnv.AG_VBS_PATH, winRes.launcherPath);
-    assert.equal(capturedPsEnv.AG_EXE_PATH, fakeExe);
-    assert.equal(winRes.shortcutPath, path.join(tempDir, 'desktop', 'Antigravity (No-TUN).lnk'));
-
-    const macRes = createStandaloneNoTunLauncher({
-      platform: 'darwin',
-      exePath: fakeExe,
-      proxyUrl: 'http://127.0.0.1:7897',
-      noProxy: 'localhost',
-      outDir: path.join(tempDir, 'out-mac')
-    });
-    assert.equal(macRes.ok, true);
-    assert.equal(macRes.launcherPath.endsWith('launch-antigravity-no-tun.sh'), true);
-    assert.equal(macRes.shortcutPath, null);
-    assert.equal(fs.existsSync(macRes.launcherPath), true);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
-
-  // 6. cli.js parseCliArgs 正确接受 proxy:launch 与 proxy:launcher 及其参数
-  const { parseCliArgs } = require('./cli');
-  assert.deepEqual(parseCliArgs(['proxy:launch', 'http://127.0.0.1:7897', '--bypass', 'localhost']).cmd, 'proxy:launch');
-  assert.equal(parseCliArgs(['proxy:launch', 'http://127.0.0.1:7897', '--bypass', 'localhost']).showHelp, false);
-  assert.equal(parseCliArgs(['proxy:launcher', 'http://127.0.0.1:7897', '--no-shortcut', '--out', '/tmp/x', '--name', 'AG']).cmd, 'proxy:launcher');
-  assert.equal(parseCliArgs(['proxy:launcher', '--no-shortcut']).showHelp, false);
-});

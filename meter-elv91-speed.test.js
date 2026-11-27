@@ -185,8 +185,8 @@ test('ELV-91 2: 四维分档精确边界（1/10/30/80/180/300 tok/s, TTFT 600s, 
   assert.match(core.classifyStreamSpeedTier(0.6).comment, /Claude.*Codex.*豆包/);
   assert.doesNotMatch(core.classifyStreamSpeedTier(0.6).comment, /OpenAI/);
   assert.match(core.classifyTtftTier(360, 'zh-CN').comment, /Claude.*Codex.*豆包/);
-  assert.match(core.classifyTtftTier(700, 'en').comment, /Claude.*Codex.*Doubao/);
-  assert.match(core.classifyEfficiencyGrade(10, 'zh-TW').comment, /Claude.*Codex.*豆包/);
+  assert.match(core.classifyTtftTier(700).comment, /Claude.*Codex.*豆包/);
+  assert.match(core.classifyEfficiencyGrade(10).comment, /Claude.*Codex.*豆包/);
   assert.equal(core.classifyStreamSpeedTier(1.0).title, '濒临卡死');
   assert.match(core.classifyStreamSpeedTier(5.0).comment, /慢得批爆/);
   assert.equal(core.classifyStreamSpeedTier(10.0).title, '慢于阅读');
@@ -234,7 +234,6 @@ test('ELV-91 3: 人性化分秒舍入进位、真实体量调节核对与典型�
   assert.equal(core.formatHumanDuration(138.65, 'zh-CN'), '2 分 19 秒');
   assert.equal(core.formatHumanDuration(3599.6, 'zh-CN'), '1 小时 0 分');
   assert.equal(core.formatHumanDuration(4200, 'zh-CN'), '1 小时 10 分');
-  assert.equal(core.formatHumanDuration(4200, 'en'), '1h 10m');
 
   // 仍在等待首字 360 秒 (6 分钟)：5-10 分钟档深红 #DC2626，按真实时长表达绝不误说快十分钟
   const wait360 = core.evaluateGenerationExperience({ phase: 'waiting', elapsedSec: 360 }, 'zh-CN');
@@ -327,19 +326,18 @@ test('ELV-91 4: 防造假护栏（极小分母不造速度、缺指标不补造 
   assert.equal(sparseScore.skippedReason, 'insufficient_sample');
 
   // 取消与失败不计算速度或评分
-  const canc = core.evaluateGenerationExperience({ phase: 'canceled', ttftSec: 4.5 }, 'en');
+  const canc = core.evaluateGenerationExperience({ phase: 'canceled', ttftSec: 4.5 }, 'zh-CN');
   assert.equal(canc.efficiency.available, false);
-  assert.doesNotMatch(canc.shortTitle + canc.comment + canc.subLabel, /[\u4e00-\u9fa5]/, '英文模式绝不得夹带中文');
+  assert.ok(canc.shortTitle && canc.comment);
 
-  // 英文模式所有状态严格纯英文
+  // 所有状态输出均为非空简体中文文案
   for (const input of [
     { phase: 'waiting', elapsedSec: 360 },
     { phase: 'streaming', ttftSec: 138.65, streamingSec: 3.34, totalDurationSec: 141.99, streamSpeed: 129.6, outputTokens: 433 },
     { phase: 'final', ttftSec: 0.8, streamingSec: 4.0, totalDurationSec: 4.8, streamSpeed: 180, outputTokens: 720 }
   ]) {
-    const outEn = core.evaluateGenerationExperience(input, 'en');
-    const combined = `${outEn.badge.text}|${outEn.shortTitle}|${outEn.comment}|${outEn.subLabel}`;
-    assert.doesNotMatch(combined, /[\u4e00-\u9fa5]/, 'ELV-91 英文输出绝不得夹带中文字符');
+    const outZh = core.evaluateGenerationExperience(input, 'zh-CN');
+    assert.ok(outZh.badge.text && outZh.shortTitle && outZh.comment && outZh.subLabel);
   }
 });
 
@@ -397,9 +395,6 @@ test('ELV-91 5: UI 面板三阶段展示、闪电颜色联动、最新卡片/时
     assert.equal(cardScore.hidden, false);
     // 此处传入了 inputTokens: 1000（参与 N_work 体量加权），独立计算结果精确为 13.4 分 · F
     assert.match(cardScore.textContent, /13\.4分 · F/);
-
-    await h.api.setPanelLanguage('en', { persist: false });
-    assert.match(h.elements.get('latest-call-score-inline').textContent, /13\.4 pts · F/);
   } finally {
     h.api.dispose();
   }
@@ -489,19 +484,6 @@ test('ELV-91 7: 短窗口样本统一显示短样本（349 tok / 4.19s / 3.89s /
     const cells = h.elements.get('speed-breakdown-grid').children.map(c => `${c.children[0].textContent}=>${c.children[1].textContent}`);
     assert.ok(cells.some(s => /短窗口估算/.test(s) && /1150\.2 tok\/s/.test(s)));
     assert.ok(cells.some(s => /整体平均速率/.test(s) && /83\.3 tok\/s/.test(s)));
-
-    await h.api.setPanelLanguage('en', { persist: false });
-    h.api.setSpeedEvaluationForTest({
-      phase: 'final',
-      outputTokens: 349,
-      ttftSec: 3.89,
-      streamingSec: 0.30,
-      totalDurationSec: 4.19,
-      streamSpeed: 1150.2,
-      overallTps: 83.3
-    }, { openBreakdown: true });
-    assert.equal(h.elements.get('speed-amount').textContent, 'Short sample');
-    assert.equal(h.api.getSpeedPanelStateForTest().speedVal, 'Short sample');
   } finally {
     h.api.dispose();
   }
@@ -655,11 +637,6 @@ test('ELV-91 9 (PR #63): 当前会话平均生成速度聚合、顶栏均速显�
     assert.match(sp.takeaway, /133\.3 tok\/s/);
     const breakdownRows = h.elements.get('speed-breakdown-grid').children.map(c => `${c.children[0].textContent}=>${c.children[1].textContent}`);
     assert.ok(breakdownRows.some(r => /当前会话平均速度=>133\.3 tok\/s/.test(r)));
-
-    // 切换英文时标题与文案不包含中文
-    await h.api.setPanelLanguage('en', { persist: false });
-    assert.doesNotMatch(h.elements.get('badge-speed').title, /[\u4e00-\u9fff]/);
-    assert.doesNotMatch(h.elements.get('speed-avg-val').title, /[\u4e00-\u9fff]/);
   } finally {
     h.api.dispose();
   }
@@ -671,9 +648,6 @@ test('Issue #56 & 短样本: 远程对话明确提示无法测速并停转圈，
   assert.equal(remoteZh.phase, 'remote_unavailable');
   assert.equal(remoteZh.shortTitle, '远程对话无法测速');
   assert.match(remoteZh.comment, /远程\/云端对话.*无法获取/);
-  const remoteEn = core.evaluateGenerationExperience({ isRemote: true }, 'en');
-  assert.equal(remoteEn.phase, 'remote_unavailable');
-  assert.match(remoteEn.comment, /Remote\/cloud conversation/);
 
   // 2. 渲染器遇到 isRemote 或 remote_unavailable 时停止等待沙漏并展示远程提示
   const h = createSpeedUiHarness();

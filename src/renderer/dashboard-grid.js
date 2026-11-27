@@ -6,16 +6,8 @@ const SESSION_COCKPIT_STORAGE_KEY = 'ag_session_cockpit_layout_v1';
 const COCKPIT_WIDGET_DEFS = Object.freeze([
   { id: 'overview-kpi', titleKey: 'session.widget.overviewKpi', defaultSpan: 12, defaultHeight: 'standard', fixedCompact: false },
   { id: 'token-breakdown', titleKey: 'session.widget.tokenBreakdown', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'request-cost', titleKey: 'session.widget.requestCost', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
   { id: 'timing-speed', titleKey: 'session.widget.timingSpeed', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'trend-pulse', titleKey: 'session.widget.trendPulse', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'context-inspector', titleKey: 'session.widget.contextInspector', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'execution-trace', titleKey: 'session.widget.executionTrace', defaultSpan: 12, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'context-events', titleKey: 'session.widget.contextEvents', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'file-radar', titleKey: 'session.widget.fileRadar', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'command-audit', titleKey: 'session.widget.commandAudit', defaultSpan: 12, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'agent-collab', titleKey: 'session.widget.agentCollab', defaultSpan: 12, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'tech-drawer', titleKey: 'session.widget.techDrawer', defaultSpan: 12, defaultHeight: 'compact', fixedCompact: true }
+  { id: 'trend-pulse', titleKey: 'session.widget.trendPulse', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false }
 ]);
 
 const COCKPIT_VALID_WIDGET_IDS = new Set(COCKPIT_WIDGET_DEFS.map(d => d.id));
@@ -126,14 +118,7 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
       { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
       { id: 'token-breakdown', span: 6, height: 'standard', visible: true },
       { id: 'timing-speed', span: 6, height: 'standard', visible: true },
-      { id: 'trend-pulse', span: 6, height: 'standard', visible: true },
-      { id: 'context-inspector', span: 6, height: 'standard', visible: true },
-      { id: 'execution-trace', span: 12, height: 'standard', visible: true },
-      { id: 'context-events', span: 6, height: 'standard', visible: true },
-      { id: 'file-radar', span: 6, height: 'standard', visible: true },
-      { id: 'command-audit', span: 12, height: 'standard', visible: true },
-      { id: 'agent-collab', span: 12, height: 'standard', visible: true },
-      { id: 'tech-drawer', span: 12, height: 'compact', visible: true }
+      { id: 'trend-pulse', span: 12, height: 'standard', visible: true }
     ]
   },
   minimal: {
@@ -143,31 +128,7 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
       { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
       { id: 'trend-pulse', span: 6, height: 'standard', visible: true },
       { id: 'timing-speed', span: 6, height: 'standard', visible: true },
-      { id: 'context-inspector', span: 12, height: 'standard', visible: true },
-      { id: 'token-breakdown', span: 6, height: 'standard', visible: false },
-      { id: 'execution-trace', span: 12, height: 'standard', visible: false },
-      { id: 'context-events', span: 6, height: 'standard', visible: false },
-      { id: 'file-radar', span: 6, height: 'standard', visible: false },
-      { id: 'command-audit', span: 12, height: 'standard', visible: false },
-      { id: 'agent-collab', span: 12, height: 'standard', visible: false },
-      { id: 'tech-drawer', span: 12, height: 'compact', visible: false }
-    ]
-  },
-  debug: {
-    id: 'debug',
-    labelKey: 'session.preset.debug',
-    items: [
-      { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
-      { id: 'execution-trace', span: 12, height: 'expanded', visible: true },
-      { id: 'trend-pulse', span: 12, height: 'standard', visible: true },
-      { id: 'context-inspector', span: 6, height: 'expanded', visible: true },
-      { id: 'context-events', span: 6, height: 'expanded', visible: true },
-      { id: 'file-radar', span: 6, height: 'standard', visible: true },
-      { id: 'command-audit', span: 6, height: 'standard', visible: true },
-      { id: 'timing-speed', span: 12, height: 'standard', visible: true },
-      { id: 'token-breakdown', span: 6, height: 'standard', visible: false },
-      { id: 'agent-collab', span: 12, height: 'standard', visible: false },
-      { id: 'tech-drawer', span: 12, height: 'compact', visible: false }
+      { id: 'token-breakdown', span: 6, height: 'standard', visible: false }
     ]
   },
   speed_cost: {
@@ -176,33 +137,8 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     items: [
       { id: 'timing-speed', span: 6, height: 'expanded', visible: true },
       { id: 'token-breakdown', span: 6, height: 'expanded', visible: true },
-      { id: 'request-cost', span: 6, height: 'standard', visible: true },
       { id: 'trend-pulse', span: 12, height: 'standard', visible: true },
-      { id: 'overview-kpi', span: 6, height: 'standard', visible: true },
-      { id: 'context-inspector', span: 6, height: 'standard', visible: true },
-      { id: 'execution-trace', span: 12, height: 'standard', visible: false },
-      { id: 'context-events', span: 6, height: 'standard', visible: false },
-      { id: 'file-radar', span: 6, height: 'standard', visible: false },
-      { id: 'command-audit', span: 12, height: 'standard', visible: false },
-      { id: 'agent-collab', span: 12, height: 'standard', visible: false },
-      { id: 'tech-drawer', span: 12, height: 'compact', visible: false }
-    ]
-  },
-  collab: {
-    id: 'collab',
-    labelKey: 'session.preset.collab',
-    items: [
-      { id: 'agent-collab', span: 12, height: 'expanded', visible: true },
-      { id: 'execution-trace', span: 12, height: 'standard', visible: true },
-      { id: 'overview-kpi', span: 6, height: 'standard', visible: true },
-      { id: 'context-events', span: 6, height: 'standard', visible: true },
-      { id: 'file-radar', span: 6, height: 'standard', visible: true },
-      { id: 'command-audit', span: 6, height: 'standard', visible: true },
-      { id: 'token-breakdown', span: 6, height: 'standard', visible: false },
-      { id: 'timing-speed', span: 6, height: 'standard', visible: false },
-      { id: 'trend-pulse', span: 6, height: 'standard', visible: false },
-      { id: 'context-inspector', span: 6, height: 'standard', visible: false },
-      { id: 'tech-drawer', span: 12, height: 'compact', visible: false }
+      { id: 'overview-kpi', span: 12, height: 'standard', visible: true }
     ]
   }
 });
@@ -213,7 +149,7 @@ let cockpitDragCleanup = null;
 let cancelCockpitManagerDrag = null;
 let stopCockpitManagerPositioning = null;
 
-const BUILTIN_COCKPIT_PRESET_IDS = Object.freeze(['cockpit', 'minimal', 'debug', 'speed_cost', 'collab']);
+const BUILTIN_COCKPIT_PRESET_IDS = Object.freeze(['cockpit', 'minimal', 'speed_cost']);
 
 function normalizeCockpitPresetOrder(rawOrder, customPresets = []) {
   const customIds = Array.isArray(customPresets) ? customPresets.map(p => String(p?.id || '').trim()).filter(Boolean) : [];
@@ -312,10 +248,7 @@ function normalizeCockpitLayout(raw, includePresets = true) {
 
   for (const fb of base.widgets) {
     if (!seen.has(fb.id)) {
-      const index = fb.id === 'request-cost' && presetId === 'speed_cost'
-        ? normalized.findIndex(item => item.id === 'token-breakdown') : -1;
-      if (index >= 0) normalized.splice(index + 1, 0, { ...fb });
-      else normalized.push({ ...fb });
+      normalized.push({ ...fb });
     }
   }
   const result = {
@@ -362,9 +295,7 @@ function renderCockpitPresetsTrack(layout) {
       const builtinBtnIdMap = {
         cockpit: 'btn-preset-cockpit',
         minimal: 'btn-preset-minimal',
-        debug: 'btn-preset-debug',
-        speed_cost: 'btn-preset-speed-cost',
-        collab: 'btn-preset-collab'
+        speed_cost: 'btn-preset-speed-cost'
       };
       const existingById = new Map();
       if (typeof track.querySelectorAll === 'function') {
@@ -857,7 +788,7 @@ function applySkylineLayout(grid, items, metrics) {
   }
   const boxes = () => items.map((item, index) => ({
     w: item.width, h: item.height,
-    alignBelow: item.cfg.id === 'request-cost' && items[index - 1]?.cfg.id === 'token-breakdown' ? index - 1 : null
+    alignBelow: null
   }));
   let placements = packSkylineBoxes(boxes(), containerW, gap);
   const widened = [];
@@ -1015,11 +946,6 @@ function revealAndScrollToCockpitWidget(widgetId, { flash = true } = {}) {
   const grid = el('ctx-bento-grid');
   const card = grid?.querySelector?.(`[data-widget-id="${widgetId}"]`);
   if (!card) return null;
-  if (widgetId === 'tech-drawer') {
-    const btn = el('btn-toggle-details');
-    const body = el('drawer-body');
-    if (body && body.style.display !== 'block') btn?.click?.();
-  }
   try {
     card.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   } catch { }
@@ -1732,7 +1658,7 @@ function initSessionCockpitGrid() {
           y: Math.round(rect.top - gridRect.top),
           w: resolveSkylineCardWidth(configs.get(id), drag.gridW, COCKPIT_SKYLINE_GAP),
           h: Math.ceil(card.offsetHeight || rect.height),
-          alignBelow: id === 'request-cost' && cards[i - 1]?.getAttribute('data-widget-id') === 'token-breakdown' ? i - 1 : null
+          alignBelow: null
         };
       });
       return cockpitSideFitGuides(drag, boxes, index);

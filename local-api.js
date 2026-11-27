@@ -908,6 +908,39 @@ async function connect(options = {}) {
   throw cdpErr || new Error('Antigravity 本地连接信息尚未就绪，请稍后重试');
 }
 
+function defaultIsPidAlive(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try {
+    process.kill(n, 0);
+    return true;
+  } catch (e) {
+    return e && e.code === 'EPERM';
+  }
+}
+
+function discoverDaemonHubOrigins(opts = {}) {
+  try {
+    const hubs = discoverLiveDaemonHubs({
+      ...opts,
+      allowDaemonFallback: true,
+      isPidAlive: typeof opts.isPidAlive === 'function' ? opts.isPidAlive : defaultIsPidAlive
+    });
+    return hubs
+      .filter(h => h && h.httpsOrigin && h.httpsPort)
+      .map(h => ({
+        origin: h.httpsOrigin,
+        httpsPort: h.httpsPort,
+        csrfToken: h.csrfToken,
+        pid: h.pid,
+        filePath: h.filePath || null,
+        mtimeMs: h.mtimeMs
+      }));
+  } catch {
+    return [];
+  }
+}
+
 module.exports = {
   connect,
   connectOrigin,
@@ -915,6 +948,7 @@ module.exports = {
   resolveAuthBootstrapForOrigin,
   resolveDaemonHubForOrigin,
   discoverLiveDaemonHubs,
+  discoverDaemonHubOrigins,
   normalizeLoopbackOrigin,
   parseExplicitPort,
   getAppDataDir,

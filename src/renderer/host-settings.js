@@ -12,8 +12,6 @@ function createHostSettingsController(deps = {}) {
     getSnapshot = () => ({}),
     getNativeSettingsSnapshot = null,
     onNativeSettingChange = null,
-    onNativeColorChange = null,
-    onNativeResetColors = null,
     onNativeAction = null,
     syncThemeTarget = null,
     onCheckUpdate = () => { },
@@ -482,14 +480,6 @@ function createHostSettingsController(deps = {}) {
     }
     if (!target) return false;
     try {
-      if (sectionId === 'ag-ns-colors-body' || sectionId === 'colors') {
-        const colorsBody = findElInPage('ag-ns-colors-body');
-        const colorsBtn = findElInPage('ag-ns-toggle-colors');
-        if (colorsBody && colorsBody.hidden) {
-          colorsBody.hidden = false;
-          colorsBtn?.setAttribute?.('aria-expanded', 'true');
-        }
-      }
       if (typeof pageEl.getBoundingClientRect === 'function' && typeof target.getBoundingClientRect === 'function') {
         const pRect = pageEl.getBoundingClientRect();
         const tRect = target.getBoundingClientRect();
@@ -754,16 +744,6 @@ function createHostSettingsController(deps = {}) {
             onNativeSettingChange(key, value, meta);
           }
         },
-        onColorChange: (colorKey, hex) => {
-          if (typeof onNativeColorChange === 'function') {
-            onNativeColorChange(colorKey, hex);
-          }
-        },
-        onResetColors: () => {
-          if (typeof onNativeResetColors === 'function') {
-            onNativeResetColors();
-          }
-        },
         onAction: (actionName, payload) => {
           if (typeof onNativeAction === 'function') {
             onNativeAction(actionName, payload);
@@ -774,7 +754,6 @@ function createHostSettingsController(deps = {}) {
           else if (actionName === 'restartHost') void onRestartHost();
           else if (actionName === 'verifyRuntime') void onVerifyRuntime();
           else if (actionName === 'openReleasePage') void onOpenReleasePage();
-          else if (actionName === 'openAccountsTab') void onOpenPluginPanel('accounts');
           else if (actionName === 'openQuotaBoard') void onOpenPluginPanel('quota');
           else if (actionName === 'openTokensBoard') void onOpenPluginPanel('tokens');
           else if (actionName === 'copyDiag' && typeof onCopyDiagnostics === 'function') void onCopyDiagnostics();
@@ -812,7 +791,6 @@ function createHostSettingsController(deps = {}) {
     }
 
     setText('ag-ns-subtitle', t('hostSettings.subtitle'));
-    setText('ag-hs-btn-open-accounts', t('tab.accounts'));
     setText('ag-hs-btn-open-quota', t('hostSettings.btn.quota'));
     setText('ag-hs-btn-open-tokens', t('hostSettings.btn.tokens'));
     setText('ag-hs-sec-version', t('hostSettings.sec.version'));
@@ -893,16 +871,6 @@ function createHostSettingsController(deps = {}) {
     ].filter(Boolean);
     setText('ag-hs-diag-summary', diagLines.join(' · '));
 
-    const toggleColorsBtn = findElInPage('ag-ns-toggle-colors');
-    const toggleColorsLabel = findElInPage('ag-ns-toggle-colors-label');
-    const colorsBody = findElInPage('ag-ns-colors-body');
-    if (toggleColorsBtn) {
-      toggleColorsBtn.setAttribute('data-label-expand', t('ns.colors.expand'));
-      toggleColorsBtn.setAttribute('data-label-collapse', t('ns.colors.collapse'));
-      if (toggleColorsLabel && colorsBody) {
-        toggleColorsLabel.textContent = colorsBody.hidden ? t('ns.colors.expand') : t('ns.colors.collapse');
-      }
-    }
   }
 
   function bindNavSwitchHandler(container) {
@@ -1218,14 +1186,6 @@ function createHostSettingsController(deps = {}) {
     activeContentPane = null;
   }
 
-  function openColorsDrawer() {
-    const colorsBody = findElInPage('ag-ns-colors-body');
-    const colorsBtn = findElInPage('ag-ns-toggle-colors');
-    const colorsLbl = findElInPage('ag-ns-toggle-colors-label');
-    if (colorsBody) colorsBody.hidden = false;
-    if (colorsBtn) colorsBtn.setAttribute?.('aria-expanded', 'true');
-    if (colorsLbl) colorsLbl.textContent = t('ns.colors.collapse');
-  }
 
   return {
     start,
@@ -1237,7 +1197,6 @@ function createHostSettingsController(deps = {}) {
     deactivateHostPage,
     openHostSettingsPage,
     scrollToSection,
-    openColorsDrawer,
     findElementById: findElInPage,
     getPageRoot: () => pageShadow || pageEl || null,
     getPageHost: () => pageEl || null,

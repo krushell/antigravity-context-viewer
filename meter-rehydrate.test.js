@@ -674,15 +674,10 @@ test('4. 测试模式强制路径隔离守卫：绝不解析到真实用户 ~/.g
   }
 });
 
-test('5. 渲染层界面控制、推荐配置联动、白名单链接与三语完整性校验', async () => {
+test('5. 渲染层界面控制、白名单链接与文案完整性校验', async () => {
   assert.equal(core.isValidExternalUrl('https://agy-rehydrate.pages.dev/'), true);
   assert.equal(core.isValidExternalUrl('https://agy-rehydrate.pages.dev/rehydrate_after_compact.py'), false);
   assert.equal(core.isValidExternalUrl('https://evil.example.com/agy-rehydrate.pages.dev'), false);
-
-  const templateHtml = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
-  const recRehydrateTag = templateHtml.match(/<input\b[^>]*\bid="chk-rec-rehydrate"[^>]*>/);
-  assert.ok(recRehydrateTag, 'template.html 必须包含 chk-rec-rehydrate 复选框');
-  assert.equal(/\bchecked\b/i.test(recRehydrateTag[0]), false, 'chk-rec-rehydrate 在推荐配置中默认必须未勾选');
 
   const h = createRendererHarness();
   try {
@@ -705,13 +700,7 @@ test('5. 渲染层界面控制、推荐配置联动、白名单链接与三语�
 
     h.sandbox.window.contextMeterAPI = {
       ...h.sandbox.window.contextMeterAPI,
-      getEnhanceStatus: async () => ({ ok: true, data: { supported: true, summary: { promptTier: 0, chineseTitleMode: 'en' } } }),
-      applyEnhancePatch: async () => ({ ok: true, needsRestart: false }),
-      restoreAllEnhance: async () => ({ ok: true, needsRestart: false }),
-      getModulesStatus: async () => ({ ok: true, data: { modules: { chinese: { enabled: false, brandTitle: 'english' }, proxy: { enabled: false } } }, disk: {} }),
-      toggleModule: async () => ({ ok: true, restartRequired: false }),
-      applyContextUnlock: async () => ({ ok: true, needsRestart: false }),
-      restoreContextUnlock: async () => ({ ok: true, needsRestart: false }),
+      getModulesStatus: async () => ({ ok: true, data: { modules: { meter: { enabled: true }, rehydrate: { enabled: false } } }, disk: {} }),
       getRehydrateStatus: async () => ({ ok: true, data: mockStatus }),
       applyRehydrate: async () => {
         calls.apply++;
@@ -758,7 +747,7 @@ test('5. 渲染层界面控制、推荐配置联动、白名单链接与三语�
     assert.equal(h.elements.get('btn-rehydrate-remove').textContent, '确认卸载？');
     assert.match(h.elements.get('rehydrate-result-text').textContent, /确认卸载/);
 
-    // 刷新状态或切换语言应自动解除二次确认态
+    // 刷新状态应自动解除二次确认态
     h.elements.get('btn-rehydrate-refresh').click();
     await h.flush();
     assert.equal(h.elements.get('btn-rehydrate-remove').textContent, '卸载移除');
@@ -773,23 +762,6 @@ test('5. 渲染层界面控制、推荐配置联动、白名单链接与三语�
     assert.deepEqual(restorePayloads[0], { force: true });
     assert.equal(h.elements.get('rehydrate-badge').textContent, '未开启');
 
-    // 推荐配置勾选框联动启用与「全部恢复官方默认」（默认恢复不得传 force: true）
-    h.elements.get('chk-rec-prompt').checked = false;
-    h.elements.get('chk-rec-title').checked = false;
-    h.elements.get('chk-rec-lang').checked = false;
-    h.elements.get('chk-rec-ctx').checked = false;
-    h.elements.get('chk-rec-rehydrate').checked = true;
-    h.elements.get('btn-enhance-preset-apply').click();
-    h.elements.get('btn-enhance-confirm-go').click();
-    await h.flush();
-    assert.equal(calls.apply, 2);
-
-    h.elements.get('btn-enhance-restore-all').click();
-    h.elements.get('btn-enhance-confirm-go').click();
-    await h.flush();
-    assert.equal(calls.restore, 2);
-    assert.deepEqual(restorePayloads[1], {});
-
     // 点击参考方案外链时应显示「参考方案页面」提示，而非「原作者帖子」
     h.sandbox.window.contextMeterAPI.openExternal = async () => ({ ok: true });
     h.elements.get('link-rehydrate-author').trigger('click', { preventDefault() {}, stopPropagation() {} });
@@ -797,9 +769,8 @@ test('5. 渲染层界面控制、推荐配置联动、白名单链接与三语�
     assert.match(h.elements.get('rehydrate-link-toast').textContent, /参考方案页面/);
     assert.doesNotMatch(h.elements.get('rehydrate-link-toast').textContent, /原作者帖子/);
 
-    // 三语言检查，且英文模式绝无中文残留
+    // 简体中文文案完整性检查
     const keysToCheck = [
-      'enhance.preset.itemRehydrate',
       'rehydrate.card.title',
       'rehydrate.stat.hook',
       'rehydrate.btn.enable',
@@ -815,15 +786,9 @@ test('5. 渲染层界面控制、推荐配置联动、白名单链接与三语�
       'rehydrate.err.corruptModulesJson',
       'rehydrate.err.missingBackup'
     ];
-    for (const lang of ['zh-CN', 'zh-TW', 'en']) {
-      await h.api.setPanelLanguage(lang, { persist: false });
-      for (const k of keysToCheck) {
-        const val = h.api.translateForTest(k, { path: '~/.gemini/config/hooks.json' });
-        assert.ok(val && val !== k, `缺少译文: ${lang}:${k}`);
-        if (lang === 'en') {
-          assert.equal(/[\u4e00-\u9fa5]/.test(val), false, `EN 文案不得包含汉字 (${k}): ${val}`);
-        }
-      }
+    for (const k of keysToCheck) {
+      const val = h.api.translateForTest(k, { path: '~/.gemini/config/hooks.json' });
+      assert.ok(val && val !== k, `缺少译文: zh-CN:${k}`);
     }
   } finally {
     h.api.dispose();

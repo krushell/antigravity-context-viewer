@@ -326,21 +326,18 @@ test('v0.9.1 模块二 / B: 刷新按钮三态微交互与主进度条单次轻�
     '失败态绝不触发扫光');
 });
 
-test('v0.9.1 模块二 / C: 原始 i18n 键泄漏修复，session.ov.cacheHitLabel 与 costLabel 三语齐全', () => {
+test('v0.9.1 模块二 / C: 原始 i18n 键泄漏修复，session.ov.cacheHitLabel 与 costLabel 词条齐全', () => {
   const bracketRegex = /[（）\(\)]/;
   for (const key of ['session.ov.cacheHitLabel', 'session.ov.costLabel']) {
-    const line = I18N_SOURCE.match(new RegExp(`'${key.replace(/\./g, '\\.')}':\\s*\\{[^}]*\\}`))?.[0] || '';
-    assert.ok(line, `必须补齐三语词条: ${key}`);
-    for (const langTag of ["'zh-CN'", "'zh-TW'", 'en']) {
-      assert.ok(line.includes(langTag), `${key} 缺少 ${langTag} 语种`);
-    }
-    assert.doesNotMatch(line, bracketRegex, `${key} 三语词条严禁含中英文括号`);
+    const line = I18N_SOURCE.match(new RegExp(`['"]${key.replace(/\./g, '\\.')}['"]:\\s*(?:'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*")`))?.[0] || '';
+    assert.ok(line, `必须补齐简体中文词条: ${key}`);
+    assert.doesNotMatch(line, bracketRegex, `${key} 词条严禁含中英文括号`);
   }
 
   // 所有渲染层引用的 i18n 键必须真实存在，杜绝再次泄漏原始键名
   const dir = path.join(__dirname, 'src', 'renderer');
   const defined = new Set();
-  for (const m of I18N_SOURCE.matchAll(/'([A-Za-z0-9_.]+)':\s*\{\s*'zh-CN'/g)) defined.add(m[1]);
+  for (const m of I18N_SOURCE.matchAll(/['"]([A-Za-z0-9_.]+)['"]:\s*['"]/g)) defined.add(m[1]);
   const namespace = /^(session|settings|composer|radial|tokens|speed|quota|enhance|models|reqLog|heat|status|key|turnFooter|header|msg|overlay|cli|update|unlock|audit|trace|trend|insight|collab)\b/;
   const missing = [];
   for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js') && f !== 'i18n.js')) {

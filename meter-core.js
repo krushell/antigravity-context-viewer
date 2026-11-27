@@ -2441,192 +2441,6 @@
     ]
   };
 
-  // 运行时动态价格目录（由 models.dev / LiteLLM 自动同步填充）与用户自定义覆写表
-  let DYNAMIC_PRICING_TABLE = Object.create(null);
-  let CUSTOM_PRICING_TABLE = Object.create(null);
-  let DYNAMIC_PRICING_META = {
-    updatedAt: null,
-    fetchedAtMs: 0,
-    sources: [],
-    modelCount: 0,
-    customCount: 0
-  };
-
-  function roundPricingNum(val) {
-    const n = Number(val);
-    if (!Number.isFinite(n) || n < 0) return null;
-    return Number(n.toFixed(6));
-  }
-
-  function normalizePricingRuleList(rawRules) {
-    const list = Array.isArray(rawRules) ? rawRules : (rawRules && typeof rawRules === 'object' ? [rawRules] : []);
-    const out = [];
-    for (const r of list) {
-      if (!r || typeof r !== 'object') continue;
-      const inp = roundPricingNum(r.inputPerMillion ?? r.input);
-      const outp = roundPricingNum(r.outputPerMillion ?? r.output);
-      if (inp === null || outp === null) continue;
-      const rawCache = r.cacheReadPerMillion ?? r.cacheRead ?? r.cache_read;
-      const cacheRead = rawCache != null ? roundPricingNum(rawCache) : 0;
-      const rule = {
-        inputPerMillion: inp,
-        outputPerMillion: outp,
-        cacheReadPerMillion: cacheRead !== null ? cacheRead : 0
-      };
-      if (rawCache == null) rule._cacheMissing = true;
-      if (Number.isFinite(Number(r.minPromptTokens)) && Number(r.minPromptTokens) > 0) {
-        rule.minPromptTokens = Number(r.minPromptTokens);
-      }
-      if (Number.isFinite(Number(r.maxPromptTokens)) && Number(r.maxPromptTokens) > 0) {
-        rule.maxPromptTokens = Number(r.maxPromptTokens);
-      }
-      if (typeof r.effectiveFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.effectiveFrom)) {
-        rule.effectiveFrom = r.effectiveFrom;
-      }
-      if (typeof r.effectiveTo === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.effectiveTo)) {
-        rule.effectiveTo = r.effectiveTo;
-      }
-      out.push(rule);
-    }
-    return out;
-  }
-
-  function sanitizeDynamicCatalogKey(rawKey) {
-    if (!rawKey || typeof rawKey !== 'string') return '';
-    let s = rawKey.trim().toLowerCase();
-    // 剥离尾部括号档位/思考标记，例如 "Gemini 4 Neon (XHigh)" -> "gemini 4 neon"
-    s = s.replace(/\s*\((?:low|medium|high|xhigh|minimal|thinking|extended|preview)\)\s*$/i, '').trim();
-    // 剥离常见厂商/路由前缀
-    s = s.replace(/^(?:models|google|gemini|vertex_ai|vertex|google-vertex|anthropic|openai|xai|deepseek|mistral|alibaba|qwen|zhipu|moonshotai)\//i, '');
-    s = s.replace(/^model_/, '');
-    s = s.replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-    if (!s || s.length > 120 || s.startsWith('placeholder-') || s.includes(':')) return '';
-    return s;
-  }
-
-  function parseModelsDevPricingCatalog(rawJson) {
-    const models = Object.create(null);
-    if (!rawJson || typeof rawJson !== 'object') return models;
-    const providerOrder = ['google', 'anthropic', 'openai', 'xai', 'deepseek', 'mistral', 'qwen', 'alibaba', 'moonshotai', 'zhipu', 'google-vertex'];
-    for (const provKey of providerOrder) {
-      const prov = rawJson[provKey];
-      const provModels = prov && typeof prov === 'object' ? prov.models : null;
-      if (!provModels || typeof provModels !== 'object') continue;
-      for (const [mId, item] of Object.entries(provModels)) {
-        if (!item || typeof item !== 'object' || !item.cost || typeof item.cost !== 'object') continue;
-        const key = sanitizeDynamicCatalogKey(item.id || mId);
-        if (!key) continue;
-        const baseIn = roundPricingNum(item.cost.input);
-        const baseOut = roundPricingNum(item.cost.output);
-        if (baseIn === null || baseOut === null) continue;
-        const hasCache = item.cost.cache_read != null && roundPricingNum(item.cost.cache_read) !== null;
-        const baseCache = hasCache ? roundPricingNum(item.cost.cache_read) : 0;
-        const rules = [];
-        const over200 = item.cost.context_over_200k;
-        if (over200 && typeof over200 === 'object' && roundPricingNum(over200.input) !== null && roundPricingNum(over200.output) !== null) {
-          rules.push({
-            maxPromptTokens: 200000,
-            inputPerMillion: baseIn,
-            outputPerMillion: baseOut,
-            cacheReadPerMillion: baseCache,
-            ...(hasCache ? {} : { _cacheMissing: true })
-          });
-          const hiCache = over200.cache_read != null ? roundPricingNum(over200.cache_read) : baseCache;
-          rules.push({
-            minPromptTokens: 200001,
-            inputPerMillion: roundPricingNum(over200.input),
-            outputPerMillion: roundPricingNum(over200.output),
-            cacheReadPerMillion: hiCache !== null ? hiCache : 0
-          });
-        } else {
-          rules.push({
-            inputPerMillion: baseIn,
-            outputPerMillion: baseOut,
-            cacheReadPerMillion: baseCache,
-            ...(hasCache ? {} : { _cacheMissing: true })
-          });
-        }
-        if (!models[key]) {
-          models[key] = rules;
-        } else if (models[key][0]?._cacheMissing && hasCache) {
-          models[key] = rules;
-        }
-      }
-    }
-    return models;
-  }
-
-  function parseLiteLlmPricingCatalog(rawJson) {
-    const models = Object.create(null);
-    if (!rawJson || typeof rawJson !== 'object') return models;
-    const providerRank = (prov, rawKey) => {
-      const p = String(prov || '').toLowerCase();
-      if (p === 'gemini' || rawKey.startsWith('gemini/')) return 1;
-      if (p === 'anthropic' || rawKey.startsWith('anthropic/')) return 2;
-      if (p === 'openai' || rawKey.startsWith('openai/')) return 3;
-      if (p === 'xai' || p === 'deepseek' || p === 'mistral') return 4;
-      if (p === 'vertex_ai-language-models' || p === 'vertex_ai' || rawKey.startsWith('vertex_ai/')) return 5;
-      return 99;
-    };
-    const chosenRank = Object.create(null);
-    for (const [rawKey, item] of Object.entries(rawJson)) {
-      if (!item || typeof item !== 'object' || rawKey === 'sample_spec') continue;
-      if (item.mode && item.mode !== 'chat' && item.mode !== 'completion' && item.mode !== 'responses') continue;
-      if (/(?:^ft:|:batch|:flex|:priority|\/batch$|\/flex$)/i.test(rawKey)) continue;
-      const rank = providerRank(item.litellm_provider, rawKey);
-      if (rank >= 99) continue;
-      const key = sanitizeDynamicCatalogKey(rawKey);
-      if (!key) continue;
-      const inpTok = Number(item.input_cost_per_token);
-      const outTok = Number(item.output_cost_per_token);
-      if (!Number.isFinite(inpTok) || inpTok < 0 || !Number.isFinite(outTok) || outTok < 0) continue;
-      const inpM = roundPricingNum(inpTok * 1e6);
-      const outM = roundPricingNum(outTok * 1e6);
-      const rawCacheTok = item.cache_read_input_token_cost;
-      const hasCache = rawCacheTok != null && Number.isFinite(Number(rawCacheTok)) && Number(rawCacheTok) >= 0;
-      const cacheM = hasCache ? roundPricingNum(Number(rawCacheTok) * 1e6) : 0;
-
-      const hiInTok = Number(item.input_cost_per_token_above_200k_tokens);
-      const hiOutTok = Number(item.output_cost_per_token_above_200k_tokens);
-      const hasOver200 = Number.isFinite(hiInTok) && hiInTok >= 0 && Number.isFinite(hiOutTok) && hiOutTok >= 0;
-      const rules = [];
-      if (hasOver200) {
-        const hiCacheTok = Number(item.cache_read_input_token_cost_above_200k_tokens);
-        const hiCacheM = (Number.isFinite(hiCacheTok) && hiCacheTok >= 0) ? roundPricingNum(hiCacheTok * 1e6) : cacheM;
-        rules.push({
-          maxPromptTokens: 200000,
-          inputPerMillion: inpM,
-          outputPerMillion: outM,
-          cacheReadPerMillion: cacheM,
-          ...(hasCache ? {} : { _cacheMissing: true })
-        });
-        rules.push({
-          minPromptTokens: 200001,
-          inputPerMillion: roundPricingNum(hiInTok * 1e6),
-          outputPerMillion: roundPricingNum(hiOutTok * 1e6),
-          cacheReadPerMillion: hiCacheM
-        });
-      } else {
-        rules.push({
-          inputPerMillion: inpM,
-          outputPerMillion: outM,
-          cacheReadPerMillion: cacheM,
-          ...(hasCache ? {} : { _cacheMissing: true })
-        });
-      }
-      const prevRank = chosenRank[key];
-      const shouldReplace = prevRank === undefined
-        || rank < prevRank
-        || (rank === prevRank && models[key]?.[0]?._cacheMissing && hasCache)
-        || (rank === prevRank && rules.length > (models[key]?.length || 0));
-      if (shouldReplace) {
-        chosenRank[key] = rank;
-        models[key] = rules;
-      }
-    }
-    return models;
-  }
-
   function parseTimestampMs(val) {
     if (val === undefined || val === null || val === '') return null;
     if (typeof val === 'number') return Number.isFinite(val) && val > 0 ? val : null;
@@ -3018,137 +2832,9 @@
     };
   }
 
-  function mergePricingCatalogs(...catalogs) {
-    const merged = Object.create(null);
-    for (const cat of catalogs) {
-      if (!cat || typeof cat !== 'object') continue;
-      const map = (cat.models && typeof cat.models === 'object') ? cat.models : cat;
-      for (const [rawKey, rawRules] of Object.entries(map)) {
-        const key = sanitizeDynamicCatalogKey(rawKey);
-        if (!key) continue;
-        const rules = normalizePricingRuleList(rawRules);
-        if (!rules.length) continue;
-        if (!merged[key]) {
-          merged[key] = rules;
-        } else {
-          // 若主源缺 cache_read 或缺 200K 阶梯而备源更完整，则定向补齐
-          const existing = merged[key];
-          if (existing[0]?._cacheMissing && !rules[0]?._cacheMissing) {
-            merged[key] = existing.map((er, idx) => {
-              const fb = rules[idx] || rules[0];
-              if (!er._cacheMissing || !fb) return er;
-              const copy = { ...er, cacheReadPerMillion: fb.cacheReadPerMillion };
-              delete copy._cacheMissing;
-              return copy;
-            });
-          } else if (existing.length === 1 && rules.length > 1 && existing[0].inputPerMillion === rules[0].inputPerMillion) {
-            merged[key] = rules;
-          }
-        }
-      }
-    }
-    // 清理内部临时标记
-    const clean = Object.create(null);
-    for (const [k, list] of Object.entries(merged)) {
-      clean[k] = list.map((r) => {
-        const { _cacheMissing, ...rest } = r;
-        return rest;
-      });
-    }
-    return clean;
-  }
-
-  function setDynamicPricingCatalog(catalog) {
-    const next = Object.create(null);
-    let count = 0;
-    const rawModels = catalog && typeof catalog === 'object'
-      ? (catalog.models && typeof catalog.models === 'object' ? catalog.models : (!Array.isArray(catalog) && !catalog.updatedAt && !catalog.sources ? catalog : {}))
-      : {};
-    for (const [rawKey, rawRules] of Object.entries(rawModels)) {
-      const key = sanitizeDynamicCatalogKey(rawKey);
-      if (!key) continue;
-      const rules = normalizePricingRuleList(rawRules).map(({ _cacheMissing, ...rest }) => rest);
-      if (!rules.length) continue;
-      next[key] = rules;
-      count++;
-    }
-    DYNAMIC_PRICING_TABLE = next;
-    DYNAMIC_PRICING_META = {
-      updatedAt: catalog?.updatedAt || null,
-      fetchedAtMs: Number(catalog?.fetchedAtMs) || 0,
-      sources: Array.isArray(catalog?.sources) ? catalog.sources.filter(Boolean).map(String) : [],
-      modelCount: count,
-      customCount: Object.keys(CUSTOM_PRICING_TABLE).length
-    };
-    if (typeof clearDailyCostCache === 'function') clearDailyCostCache();
-    return { ...DYNAMIC_PRICING_META };
-  }
-
-  function setCustomPricingCatalog(customMap) {
-    const next = Object.create(null);
-    let count = 0;
-    const rawModels = customMap && typeof customMap === 'object'
-      ? (customMap.models && typeof customMap.models === 'object' ? customMap.models : customMap)
-      : {};
-    for (const [rawKey, rawRules] of Object.entries(rawModels)) {
-      const key = sanitizeDynamicCatalogKey(rawKey);
-      if (!key) continue;
-      const rules = normalizePricingRuleList(rawRules).map(({ _cacheMissing, ...rest }) => rest);
-      if (!rules.length) continue;
-      next[key] = rules;
-      count++;
-    }
-    CUSTOM_PRICING_TABLE = next;
-    DYNAMIC_PRICING_META.customCount = count;
-    if (typeof clearDailyCostCache === 'function') clearDailyCostCache();
-    return count;
-  }
-
-  function getDynamicPricingCatalog() {
-    const models = {};
-    for (const [k, v] of Object.entries(DYNAMIC_PRICING_TABLE)) {
-      models[k] = v.map(r => ({ ...r }));
-    }
-    const customModels = {};
-    for (const [k, v] of Object.entries(CUSTOM_PRICING_TABLE)) {
-      customModels[k] = v.map(r => ({ ...r }));
-    }
-    return {
-      ...DYNAMIC_PRICING_META,
-      models,
-      customModels
-    };
-  }
-
-  function lookupDynamicModelKey(raw) {
-    const hasCustom = Object.keys(CUSTOM_PRICING_TABLE).length > 0;
-    const hasDynamic = Object.keys(DYNAMIC_PRICING_TABLE).length > 0;
-    if (!hasCustom && !hasDynamic) return null;
-    const base = sanitizeDynamicCatalogKey(raw);
-    if (!base) return null;
-    const candidates = [base];
-    const pushUnique = (v) => { if (v && !candidates.includes(v)) candidates.push(v); };
-    // 尝试点号与连字符互换（如 claude-sonnet-4.6 <-> claude-sonnet-4-6）
-    if (base.includes('.')) pushUnique(base.replace(/\./g, '-'));
-    if (/(?:^|-)(\d+)-(\d+)(?=-|$)/.test(base)) pushUnique(base.replace(/(\d+)-(\d+)/g, '$1.$2'));
-    // 尝试剥离尾部档位词或 8 位日期后缀 / -latest / -preview（绝不剥离独立补丁版本号如 -5-5-1）
-    for (const c of [...candidates]) {
-      pushUnique(c.replace(/-(?:low|medium|high|xhigh|minimal|thinking)$/i, ''));
-      pushUnique(c.replace(/-\d{8}$/, ''));
-      pushUnique(c.replace(/-(?:latest|preview)$/i, ''));
-    }
-    for (const cand of candidates) {
-      if (CUSTOM_PRICING_TABLE[cand]) return cand;
-    }
-    for (const cand of candidates) {
-      if (DYNAMIC_PRICING_TABLE[cand]) return cand;
-    }
-    return null;
-  }
-
   function getEffectivePricingRules(modelKey) {
     if (!modelKey) return null;
-    return CUSTOM_PRICING_TABLE[modelKey] || GEMINI_PRICING_TABLE[modelKey] || DYNAMIC_PRICING_TABLE[modelKey] || null;
+    return GEMINI_PRICING_TABLE[modelKey] || null;
   }
 
 
@@ -3176,12 +2862,6 @@
   function normalizeModelId(raw) {
     if (!raw || typeof raw !== 'string') return null;
     const str = raw.trim().toLowerCase();
-    // 优先命中自定义覆写表中的精确模型名
-    const customHit = Object.keys(CUSTOM_PRICING_TABLE).length > 0 ? (() => {
-      const cleaned = sanitizeDynamicCatalogKey(raw);
-      return cleaned && CUSTOM_PRICING_TABLE[cleaned] ? cleaned : null;
-    })() : null;
-    if (customHit) return customHit;
     if (str.includes('3.8-flash') || str.includes('3.8 flash') || str.includes('flash-n') || /(?:^|[^a-z0-9])(?:(?:model_)?placeholder[_-]?)?m(?:318|319|320|322)(?=$|[^a-z0-9])/.test(str)) return 'gemini-3.8-flash';
     if (str.includes('4-hydrogen') || str.includes('4 hydrogen') || str.includes('hydrogen') || str.includes('worker-agy') || /(?:^|[^a-z0-9])(?:(?:model_)?placeholder[_-]?)?m(?:525|526|527|528|530|531|578|669)(?=$|[^a-z0-9])/.test(str)) return 'gemini-4-hydrogen';
     if (str.includes('4-neon') || str.includes('4 neon') || /\bneon\b/.test(str) || /(?:^|[^a-z0-9])(?:(?:model_)?placeholder[_-]?)?m(?:532|533|534|535|537)(?=$|[^a-z0-9])/.test(str)) return 'gemini-4-neon';
@@ -3193,7 +2873,7 @@
     if (str.includes('2.5-pro') || str.includes('2.5 pro')) return 'gemini-2.5-pro';
     if (/(?:opus[-_ ]5[._-]5(?![0-9]|\.[0-9]|[-_](?!20\d{6}(?![0-9]))[0-9])|5[._-]5(?![0-9]|\.[0-9]|[-_](?!20\d{6}(?![0-9]))[0-9])[-_ ]opus)/.test(str) || /(?:^|[^a-z0-9])(?:(?:model_)?placeholder[_-]?)?m(?:400|401|402)(?=$|[^a-z0-9])/.test(str)) return 'claude-opus-5-5';
     if (/(?:sonnet[-_ ]5[._-]5(?![0-9]|\.[0-9]|[-_](?!20\d{6}(?![0-9]))[0-9])|5[._-]5(?![0-9]|\.[0-9]|[-_](?!20\d{6}(?![0-9]))[0-9])[-_ ]sonnet)/.test(str) || /(?:^|[^a-z0-9])(?:(?:model_)?placeholder[_-]?)?m(?:403|404|405)(?=$|[^a-z0-9])/.test(str)) return 'claude-sonnet-5-5';
-    return lookupDynamicModelKey(raw);
+    return null;
   }
 
   /**
@@ -3301,14 +2981,6 @@
   const EFFORT_PAREN_RE = new RegExp(`^(.+?)\\s*[\\(（](${EFFORT_REGEX_PARTS})[\\)）]\\s*$`, 'i');
   const EFFORT_SUFFIX_RE = new RegExp(`^(.+?)\\s+(${EFFORT_REGEX_PARTS})\\s*$`, 'i');
   const EFFORT_LABEL_ZH = {
-    Low: '低（Low）',
-    Medium: '中（Medium）',
-    High: '高（High）',
-    XHigh: '超高（XHigh）',
-    Extra: '超高（Extra）',
-    'Extra High': '超高（Extra High）'
-  };
-  const EFFORT_LABEL_TW = {
     Low: '低（Low）',
     Medium: '中（Medium）',
     High: '高（High）',
@@ -3500,9 +3172,9 @@
   }
 
   /**
-   * 档位展示映射：默认/英文返回标准英文名（如 Extra High），中文面板按繁简返回对照标签
+   * 档位展示映射：默认/英文返回标准英文名（如 Extra High），中文返回简体中文对照标签
    * @param {string} effort 原始力度值
-   * @param {string} [lang='en'] 语言代码（'en' | 'zh-CN' | 'zh-TW'）
+   * @param {string} [lang='en'] 语言代码（'en' | 'zh-CN'）
    */
   function formatEffortLabel(effort, lang = 'en') {
     if (!effort) return '';
@@ -3511,9 +3183,6 @@
     const l = typeof lang === 'string' ? lang.trim().toLowerCase() : 'en';
     if (l === 'zh-cn' || l === 'zh-hans' || l === 'zh') {
       return EFFORT_LABEL_ZH[norm] || norm;
-    }
-    if (l === 'zh-tw' || l === 'zh-hant' || l === 'tw') {
-      return EFFORT_LABEL_TW[norm] || norm;
     }
     return norm;
   }
@@ -3834,159 +3503,6 @@
   }
 
   const MAX_SPEED_SAMPLES_PER_MODEL = 200;
-
-  function parseSpeedDateRange(raw) {
-    const parse = value => {
-      const hit = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
-      if (!hit) return null;
-      const [, y, m, d] = hit.map(Number);
-      const date = new Date(y, m - 1, d);
-      return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d ? date : null;
-    };
-    const first = parse(raw?.start);
-    const last = parse(raw?.end);
-    if (!first || !last || +first > +last) return null;
-    return { startMs: +first, endMs: +new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1) };
-  }
-
-  /**
-   * 按准确模型 ID（含档位）汇总速度对比统计（中位数、样本数、时间范围与折线序列）
-   */
-  function summarizeSpeedByModel(calls, options = {}) {
-    const days = options.days;
-    const originFilter = options.origin || 'all';
-    const metric = options.metric || 'tps';
-    const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
-    const rangeDays = Number(days);
-    let cutoffMs = Number.isFinite(options.startMs) ? options.startMs : null;
-    const endMs = Number.isFinite(options.endMs) ? options.endMs : null;
-    if (cutoffMs === null && [1, 3, 5, 7, 30].includes(rangeDays)) {
-      if (options.calendarDays) {
-        const now = new Date(nowMs);
-        cutoffMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() - rangeDays + 1).getTime();
-      } else cutoffMs = nowMs - rangeDays * 86400000;
-    }
-    const cascadeConfigs = Array.isArray(options.cascadeModelConfigs) ? options.cascadeModelConfigs : [];
-
-    const groups = new Map();
-    for (const c of (Array.isArray(calls) ? calls : [])) {
-      if (!isValidSpeedSample(c)) continue;
-      if (originFilter !== 'all') {
-        const recOrigin = c.origin === 'speed-test' ? 'speed-test' : 'chat';
-        if (recOrigin !== originFilter) continue;
-      }
-      const ts = Number(c.timestamp) || (c.created_at ? Date.parse(c.created_at) : 0) || (c.date ? Date.parse(c.date) : 0) || 0;
-      if (cutoffMs !== null && (!ts || ts < cutoffMs)) continue;
-      if (endMs !== null && (!ts || ts >= endMs)) continue;
-
-      const exactId = String(c.modelExactId || resolveStableModelId(c, cascadeConfigs) || c.model || '').trim().toLowerCase();
-      if (!exactId) continue;
-
-      const rawLabel = String(c.modelLabel || c.model || exactId).trim();
-      const prod = groupModelProduct({ modelId: exactId, label: rawLabel, effort: c.effort });
-      const outputTokens = Number(c.outputTokens);
-      const durationSec = Number(c.durationSec);
-      const tpsVal = Number.isFinite(Number(c.tps)) && Number(c.tps) > 0
-        ? Number(c.tps)
-        : Number((outputTokens / durationSec).toFixed(1));
-      const ttftVal = (c.ttftSec !== undefined && c.ttftSec !== null && Number.isFinite(Number(c.ttftSec)) && Number(c.ttftSec) >= 0)
-        ? Number(c.ttftSec)
-        : null;
-      const streamingVal = (c.streamingSec !== undefined && c.streamingSec !== null && Number.isFinite(Number(c.streamingSec)) && Number(c.streamingSec) >= 0)
-        ? Number(c.streamingSec)
-        : null;
-      const inVal = (c.inputTokens != null || c.cacheReadTokens != null || c.cacheTokens != null)
-        ? (Number(c.inputTokens) || 0) + (Number(c.cacheReadTokens ?? c.cacheTokens) || 0)
-        : null;
-
-      if (!groups.has(exactId)) {
-        groups.set(exactId, {
-          modelExactId: exactId,
-          modelLabel: rawLabel,
-          productKey: prod.productKey,
-          productLabel: prod.productLabel,
-          vendor: prod.vendor,
-          effort: c.effort || prod.effort || null,
-          records: []
-        });
-      }
-      const g = groups.get(exactId);
-      g.records.push({
-        callId: c.callId || null,
-        ts,
-        tps: tpsVal,
-        ttftSec: ttftVal,
-        streamingSec: streamingVal,
-        durationSec,
-        outputTokens,
-        inputTokens: inVal,
-        origin: c.origin === 'speed-test' ? 'speed-test' : 'chat'
-      });
-    }
-
-    const result = [];
-    for (const g of groups.values()) {
-      // 按时间降序截断保留最近 200 条
-      g.records.sort((a, b) => b.ts - a.ts);
-      const recent = options.fullHistory === true ? g.records : g.records.slice(0, MAX_SPEED_SAMPLES_PER_MODEL);
-      if (!recent.length) continue;
-
-      const medTps = computeMedian(recent.map(r => r.tps));
-      const ttftList = recent.map(r => r.ttftSec).filter(v => v !== null);
-      const medTtft = ttftList.length ? computeMedian(ttftList) : null;
-      const medDur = computeMedian(recent.map(r => r.durationSec));
-      const medOut = computeMedian(recent.map(r => r.outputTokens));
-      const inList = recent.map(r => r.inputTokens).filter(v => v !== null && v > 0);
-      const medIn = inList.length ? computeMedian(inList) : null;
-
-      const tsList = recent.map(r => r.ts).filter(t => t > 0);
-      const minTs = tsList.length ? Math.min(...tsList) : null;
-      const maxTs = tsList.length ? Math.max(...tsList) : null;
-
-      // 折线图使用时间升序排列
-      const samples = recent.slice().sort((a, b) => a.ts - b.ts);
-
-      result.push({
-        modelExactId: g.modelExactId,
-        modelLabel: g.modelLabel,
-        productKey: g.productKey,
-        productLabel: g.productLabel,
-        vendor: g.vendor,
-        effort: g.effort,
-        count: recent.length,
-        lowSample: recent.length < 3,
-        medianTps: medTps !== null ? Number(medTps.toFixed(1)) : null,
-        medianTtft: medTtft !== null ? Number(medTtft.toFixed(2)) : null,
-        medianDuration: medDur !== null ? Number(medDur.toFixed(2)) : null,
-        medianOutputTokens: medOut !== null ? Math.round(medOut) : null,
-        medianInputTokens: medIn !== null ? Math.round(medIn) : null,
-        minTs,
-        maxTs,
-        samples
-      });
-    }
-
-    result.sort((a, b) => {
-      if (metric === 'ttft') {
-        if (a.medianTtft == null && b.medianTtft == null) return 0;
-        if (a.medianTtft == null) return 1;
-        if (b.medianTtft == null) return -1;
-        return a.medianTtft - b.medianTtft;
-      }
-      if (metric === 'duration') {
-        if (a.medianDuration == null && b.medianDuration == null) return 0;
-        if (a.medianDuration == null) return 1;
-        if (b.medianDuration == null) return -1;
-        return a.medianDuration - b.medianDuration;
-      }
-      if (a.medianTps == null && b.medianTps == null) return 0;
-      if (a.medianTps == null) return 1;
-      if (b.medianTps == null) return -1;
-      return b.medianTps - a.medianTps;
-    });
-
-    return result;
-  }
 
   function calculateRequestApiCost(req) {
     if (!req) return { costUSD: null, isPriced: false, reason: '缺失请求数据' };
@@ -4725,268 +4241,6 @@
     };
   }
 
-  // 官方依据订阅获取方式预设表 · 2026-11 口径
-  const SUBSCRIPTION_ACQUISITION_PRESETS = [
-    {
-      id: 'normal_paid',
-      name: '正常付费订阅',
-      category: 'paid',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: 'https://one.google.com/about/plans',
-      defaultPaid: 19.99,
-      note: '按月或按年常规全额付费订阅'
-    },
-    {
-      id: 'student_offer',
-      name: '学生认证优惠 · Google One AI Student',
-      category: 'discount',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: 'https://support.google.com/googleone/thread/460703251/updates-to-google-one-ai-student-offers-for-2026',
-      defaultPaid: 0,
-      note: '学生资格验证试用或专享折扣 · 按地区提供 Plus 与 Pro'
-    },
-    {
-      id: 'pixel_bundle',
-      name: 'Google Pixel 设备赠送',
-      category: 'bundle_free',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: 'https://support.google.com/pixelphone/answer/13529884',
-      defaultPaid: 0,
-      note: '购买指定 Pixel 机型附赠权益 · 如 Pixel 11 Pro 系列赠送 6 个月'
-    },
-    {
-      id: 'chromebook_bundle',
-      name: 'Chromebook Plus 设备赠送',
-      category: 'bundle_free',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: 'https://www.google.com/chromebook/chromebookplus/',
-      defaultPaid: 0,
-      note: '符合资格的 Chromebook Plus 设备赠送 Google AI Pro 权益'
-    },
-    {
-      id: 'samsung_galaxy',
-      name: 'Samsung Galaxy 设备指定活动',
-      category: 'bundle_free',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: 'https://www.samsung.com/hk_en/offer/content-services-offer/tnc/',
-      defaultPaid: 0,
-      note: '指定 Galaxy 机型区域专享 Google AI Pro 活动 · 需在有效领取期内'
-    },
-    {
-      id: 'jio_offer',
-      name: 'Jio 运营商套餐权益',
-      category: 'partner',
-      status: 'expired_claim_active_use',
-      verifiedDate: '2026-11',
-      sourceUrl: 'https://www.jio.com/help/faq/mobile/offers/google-gemini-offer/',
-      defaultPaid: 0,
-      note: '历史活动 · 新领取已截止 · 已兑换者享有最长 18 个月权益'
-    },
-    {
-      id: 'partner_carrier',
-      name: '其他运营商 / 合作伙伴权益',
-      category: 'partner',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: '',
-      defaultPaid: 0,
-      note: '宽带、通信套餐或第三方平台绑定的 AI 订阅权益'
-    },
-    {
-      id: 'family_sharing',
-      name: '家庭组共享 / 他人赠送',
-      category: 'sharing',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: '',
-      defaultPaid: 0,
-      note: '加入家庭组成员车位或受赠权益 · 非公开促销'
-    },
-    {
-      id: 'official_promo',
-      name: 'Google 官方限时试用 / 促销活动',
-      category: 'promo',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: '',
-      defaultPaid: 0,
-      note: '新用户首月免费或其他官方优惠码兑换'
-    },
-    {
-      id: 'custom_source',
-      name: '其他 / 自由自定义来源',
-      category: 'custom',
-      status: 'active',
-      verifiedDate: '2026-11',
-      sourceUrl: '',
-      defaultPaid: null,
-      note: '用户自定义填写的特定渠道或活动'
-    }
-  ];
-
-  // 2026-11 各档位规格、倍率、云存储、Prompt/Flow 额度池基准及 Cloud Credits 参考
-  const SUBSCRIPTION_TIER_SPECS = {
-    free: {
-      key: 'free',
-      tierKey: 'free',
-      name: 'Free',
-      nameZh: '免费版',
-      nameTw: '免費版',
-      nameEn: 'Free',
-      officialPriceUSD: 0,
-      multiplier: null,
-      windowDescZh: '每周基础刷新',
-      windowDescTw: '每週基礎重新整理',
-      windowDescEn: 'Weekly baseline refresh',
-      storage: '15 GB',
-      promptMonthly: null,
-      flowPoolMonthly: null,
-      flowOfficialZh: 'Flow 50/天',
-      flowOfficialTw: 'Flow 50/天',
-      flowOfficialEn: 'Flow 50/day',
-      cloudCreditsZh: null,
-      cloudCreditsTw: null,
-      cloudCreditsEn: null
-    },
-    plus: {
-      key: 'plus',
-      tierKey: 'plus',
-      name: 'Google AI Plus',
-      nameZh: 'Google AI Plus',
-      nameTw: 'Google AI Plus',
-      nameEn: 'Google AI Plus',
-      officialPriceUSD: 4.99,
-      multiplier: null,
-      windowDescZh: '基础提升窗口',
-      windowDescTw: '基礎提升視窗',
-      windowDescEn: 'Enhanced tier window',
-      storage: '400 GB / 2 TB',
-      promptMonthly: null,
-      flowPoolMonthly: null,
-      flowOfficialZh: 'Flow 50/天 + 200/月',
-      flowOfficialTw: 'Flow 50/天 + 200/月',
-      flowOfficialEn: 'Flow 50/day + 200/mo',
-      cloudCreditsZh: null,
-      cloudCreditsTw: null,
-      cloudCreditsEn: null
-    },
-    pro: {
-      key: 'pro',
-      tierKey: 'pro',
-      name: 'Google AI Pro',
-      nameZh: 'Google AI Pro',
-      nameTw: 'Google AI Pro',
-      nameEn: 'Google AI Pro',
-      officialPriceUSD: 19.99,
-      multiplier: 1,
-      windowDescZh: '1x · 5h+7d 窗口',
-      windowDescTw: '1x · 5h+7d 視窗',
-      windowDescEn: '1x · 5h+7d window',
-      storage: '5 TB',
-      promptMonthly: 50000,
-      flowPoolMonthly: 150000,
-      flowOfficialZh: '官方 +1,000/月',
-      flowOfficialTw: '官方 +1,000/月',
-      flowOfficialEn: 'Official +1,000/mo',
-      cloudCreditsZh: '$10/月 Cloud Credits',
-      cloudCreditsTw: '$10/月 Cloud Credits',
-      cloudCreditsEn: '$10/mo Cloud Credits'
-    },
-    ultra_5x: {
-      key: 'ultra_5x',
-      tierKey: 'ultra',
-      name: 'Google AI Ultra 5x',
-      nameZh: 'Google AI Ultra 5x',
-      nameTw: 'Google AI Ultra 5x',
-      nameEn: 'Google AI Ultra 5x',
-      officialPriceUSD: 99.99,
-      multiplier: 5,
-      windowDescZh: '5x Pro 窗口',
-      windowDescTw: '5x Pro 視窗',
-      windowDescEn: '5x Pro window',
-      storage: '20 TB',
-      promptMonthly: 250000,
-      flowPoolMonthly: 750000,
-      flowOfficialZh: '官方 +10,000/月',
-      flowOfficialTw: '官方 +10,000/月',
-      flowOfficialEn: 'Official +10,000/mo',
-      cloudCreditsZh: '$40/月 Cloud Credits',
-      cloudCreditsTw: '$40/月 Cloud Credits',
-      cloudCreditsEn: '$40/mo Cloud Credits'
-    },
-    ultra_20x: {
-      key: 'ultra_20x',
-      tierKey: 'ultra',
-      name: 'Google AI Ultra 20x',
-      nameZh: 'Google AI Ultra 20x',
-      nameTw: 'Google AI Ultra 20x',
-      nameEn: 'Google AI Ultra 20x',
-      officialPriceUSD: 199.99,
-      multiplier: 20,
-      windowDescZh: '20x Pro 窗口',
-      windowDescTw: '20x Pro 視窗',
-      windowDescEn: '20x Pro window',
-      storage: '30 TB',
-      promptMonthly: 1000000,
-      flowPoolMonthly: 3000000,
-      flowOfficialZh: '官方 +25,000/月',
-      flowOfficialTw: '官方 +25,000/月',
-      flowOfficialEn: 'Official +25,000/mo',
-      cloudCreditsZh: '$100/月 Cloud Credits',
-      cloudCreditsTw: '$100/月 Cloud Credits',
-      cloudCreditsEn: '$100/mo Cloud Credits'
-    },
-    ultra: {
-      key: 'ultra',
-      tierKey: 'ultra',
-      name: 'Google AI Ultra',
-      nameZh: 'Google AI Ultra',
-      nameTw: 'Google AI Ultra',
-      nameEn: 'Google AI Ultra',
-      officialPriceUSD: null,
-      priceRangeUSD: [99.99, 199.99],
-      priceRangeTextZh: '$99.99–$199.99/月',
-      priceRangeTextTw: '$99.99–$199.99/月',
-      priceRangeTextEn: '$99.99–$199.99/mo',
-      multiplier: null,
-      windowDescZh: '5x–20x Pro 窗口',
-      windowDescTw: '5x–20x Pro 視窗',
-      windowDescEn: '5x–20x Pro window',
-      storage: '20–30 TB',
-      promptMonthly: null,
-      flowPoolMonthly: null,
-      flowOfficialZh: '官方 +10,000–25,000/月',
-      flowOfficialTw: '官方 +10,000–25,000/月',
-      flowOfficialEn: 'Official +10,000–25,000/mo',
-      cloudCreditsZh: '$40–$100/月 Cloud Credits',
-      cloudCreditsTw: '$40–$100/月 Cloud Credits',
-      cloudCreditsEn: '$40–$100/mo Cloud Credits'
-    }
-  };
-
-  // 分套餐 × 分地区官方月付参考价二维矩阵 · 2026-11 校准
-  const SUBSCRIPTION_TIER_REGION_PRICES = {
-    US: { currency: 'USD', symbol: '$', plus: 4.99, pro: 19.99, ultra_5x: 99.99, ultra_20x: 199.99 },
-    JP: { currency: 'JPY', symbol: '¥', plus: 750, pro: 2900, ultra_5x: 14500, ultra_20x: 32000 },
-    KR: { currency: 'KRW', symbol: '₩', plus: 7000, pro: 29000, ultra_5x: 119000, ultra_20x: 300000 },
-    TW: { currency: 'TWD', symbol: 'NT$', plus: 160, pro: 650, ultra_5x: 3250, ultra_20x: 6500 },
-    HK: { currency: 'HKD', symbol: 'HK$', plus: 38, pro: 158, ultra_5x: 799, ultra_20x: 1588 },
-    EU: { currency: 'EUR', symbol: '€', plus: 5.49, pro: 21.99, ultra_5x: 99.99, ultra_20x: 219.99 },
-    GB: { currency: 'GBP', symbol: '£', plus: 4.99, pro: 18.99, ultra_5x: 94.99, ultra_20x: 189.99 },
-    AU: { currency: 'AUD', symbol: 'AU$', plus: 7.99, pro: 32.99, ultra_5x: 164.99, ultra_20x: 329.99 },
-    SG: { currency: 'SGD', symbol: 'S$', plus: 6.99, pro: 28.99, ultra_5x: 139.99, ultra_20x: 279.99 },
-    CA: { currency: 'CAD', symbol: 'CA$', plus: 6.99, pro: 26.99, ultra_5x: 139.99, ultra_20x: 279.99 },
-    IN: { currency: 'INR', symbol: '₹', plus: 499, pro: 1950, ultra_5x: 6500, ultra_20x: 19500 },
-    TR: { currency: 'TRY', symbol: '₺', plus: 199.99, pro: 869.99, ultra_5x: 4749.99, ultra_20x: 8999.99 },
-    BR: { currency: 'BRL', symbol: 'R$', plus: 24.90, pro: 96.90, ultra_5x: 499.90, ultra_20x: 999.90 },
-    EG: { currency: 'EGP', symbol: 'EGP ', plus: 239.99, pro: 939.99, ultra_5x: 4399.99, ultra_20x: 8799.99 }
-  };
-
   const CURRENCY_SYMBOLS = {
     USD: '$',
     CNY: '¥',
@@ -4994,247 +4248,13 @@
     HKD: 'HK$',
     EUR: '€',
     GBP: '£',
-    SGD: 'S$',
-    TRY: '₺',
-    NGN: '₦',
-    TWD: 'NT$',
-    PHP: '₱',
-    INR: '₹',
-    BRL: 'R$',
-    CAD: 'CA$',
-    AUD: 'AU$',
-    MYR: 'RM ',
-    KRW: '₩',
-    NZD: 'NZ$',
-    THB: '฿',
-    VND: '₫',
-    IDR: 'Rp ',
-    PKR: '₨ ',
-    MXN: '$',
-    ARS: '$',
-    CLP: '$',
-    COP: '$',
-    PEN: 'S/ ',
-    CHF: 'CHF ',
-    UAH: '₴',
-    PLN: 'zł ',
-    SEK: 'kr ',
-    NOK: 'kr ',
-    DKK: 'kr ',
-    CZK: 'Kč ',
-    HUF: 'Ft ',
-    RON: 'lei ',
-    ZAR: 'R ',
-    EGP: 'EGP ',
-    KES: 'KSh ',
-    AED: 'AED ',
-    SAR: 'SAR ',
-    ILS: '₪ '
+    TWD: 'NT$'
   };
 
-  // 订阅地区参考价与静态汇率，供本地估算使用 · 基准货币 CNY · 2026-11
-  const SUBSCRIPTION_REGIONS_PRESET = [
-    // 亚太与大洋洲
-    { id: 'TW', name: '中国台湾', nameTw: '中國台灣', nameEn: 'Taiwan', flag: '🇹🇼', currency: 'TWD', symbol: 'NT$', monthlyPrice: 650, rateToCNY: 0.21, aliases: ['tw', 'ntd', 'twd', 'taiwan', '台湾', '台灣', '中国台湾', '中國台灣', '台区', '台區'] },
-    { id: 'HK', name: '中国香港', nameTw: '中國香港', nameEn: 'Hong Kong', flag: '🇭🇰', currency: 'HKD', symbol: 'HK$', monthlyPrice: 158.00, rateToCNY: 0.857, aliases: ['hk', 'hong kong', '香港', '中国香港', '中國香港', '港区', '港區'] },
-    { id: 'JP', name: '日本', nameTw: '日本', nameEn: 'Japan', flag: '🇯🇵', currency: 'JPY', symbol: '¥', monthlyPrice: 2900, rateToCNY: 0.0425, aliases: ['jp', 'japan', '日本', '日区', '日區'] },
-    { id: 'KR', name: '韩国', nameTw: '韓國', nameEn: 'South Korea', flag: '🇰🇷', currency: 'KRW', symbol: '₩', monthlyPrice: 29000, rateToCNY: 0.0051, aliases: ['kr', 'korea', 'south korea', '韩国', '韓國', '韩区', '韓區'] },
-    { id: 'AU', name: '澳大利亚', nameTw: '澳洲', nameEn: 'Australia', flag: '🇦🇺', currency: 'AUD', symbol: 'AU$', monthlyPrice: 32.99, rateToCNY: 4.45, aliases: ['au', 'aud', 'australia', '澳大利亚', '澳洲', '澳大利亞', '澳区', '澳區', '澳大利亚 (澳区)', '澳洲 (澳區)'] },
-    { id: 'NZ', name: '新西兰', nameTw: '紐西蘭', nameEn: 'New Zealand', flag: '🇳🇿', currency: 'NZD', symbol: 'NZ$', monthlyPrice: 34.99, rateToCNY: 4.05, aliases: ['nz', 'nzd', 'new zealand', '新西兰', '紐西蘭'] },
-    { id: 'SG', name: '新加坡', nameTw: '新加坡', nameEn: 'Singapore', flag: '🇸🇬', currency: 'SGD', symbol: 'S$', monthlyPrice: 28.99, rateToCNY: 5.12, aliases: ['sg', 'singapore', '新加坡', '星洲'] },
-    { id: 'MY', name: '马来西亚', nameTw: '馬來西亞', nameEn: 'Malaysia', flag: '🇲🇾', currency: 'MYR', symbol: 'RM ', monthlyPrice: 97.99, rateToCNY: 1.55, aliases: ['my', 'myr', 'malaysia', '马来西亚', '馬來西亞', '大马', '大馬'] },
-    { id: 'TH', name: '泰国', nameTw: '泰國', nameEn: 'Thailand', flag: '🇹🇭', currency: 'THB', symbol: '฿', monthlyPrice: 750, rateToCNY: 0.20, aliases: ['th', 'thb', 'thailand', '泰国', '泰國'] },
-    { id: 'VN', name: '越南', nameTw: '越南', nameEn: 'Vietnam', flag: '🇻🇳', currency: 'VND', symbol: '₫', monthlyPrice: 489000, rateToCNY: 0.00028, aliases: ['vn', 'vnd', 'vietnam', '越南'] },
-    { id: 'ID', name: '印度尼西亚', nameTw: '印度尼西亞', nameEn: 'Indonesia', flag: '🇮🇩', currency: 'IDR', symbol: 'Rp ', monthlyPrice: 309000, rateToCNY: 0.00044, aliases: ['id', 'idr', 'indonesia', '印度尼西亚', '印度尼西亞', '印尼'] },
-    { id: 'PH', name: '菲律宾', nameTw: '菲律賓', nameEn: 'Philippines', flag: '🇵🇭', currency: 'PHP', symbol: '₱', monthlyPrice: 1100, rateToCNY: 0.117, aliases: ['ph', 'php', 'philippines', '菲律宾', '菲律賓'] },
-    { id: 'IN', name: '印度', nameTw: '印度', nameEn: 'India', flag: '🇮🇳', currency: 'INR', symbol: '₹', monthlyPrice: 1950, rateToCNY: 0.076, aliases: ['in', 'inr', 'india', '印度', '印区', '印區'] },
-    { id: 'PK', name: '巴基斯坦', nameTw: '巴基斯坦', nameEn: 'Pakistan', flag: '🇵🇰', currency: 'PKR', symbol: '₨ ', monthlyPrice: 5600, rateToCNY: 0.024, aliases: ['pk', 'pkr', 'pakistan', '巴基斯坦'] },
-
-    // 北美与拉美
-    { id: 'US', name: '美国', nameTw: '美國', nameEn: 'United States', flag: '🇺🇸', currency: 'USD', symbol: '$', monthlyPrice: 19.99, rateToCNY: 6.72, aliases: ['us', 'usa', 'united states', '美国', '美國', '美区', '美區'] },
-    { id: 'CA', name: '加拿大', nameTw: '加拿大', nameEn: 'Canada', flag: '🇨🇦', currency: 'CAD', symbol: 'CA$', monthlyPrice: 26.99, rateToCNY: 4.88, aliases: ['ca', 'cad', 'canada', '加拿大'] },
-    { id: 'MX', name: '墨西哥', nameTw: '墨西哥', nameEn: 'Mexico', flag: '🇲🇽', currency: 'MXN', symbol: '$', monthlyPrice: 395, rateToCNY: 0.36, aliases: ['mx', 'mxn', 'mexico', '墨西哥'] },
-    { id: 'BR', name: '巴西', nameTw: '巴西', nameEn: 'Brazil', flag: '🇧🇷', currency: 'BRL', symbol: 'R$', monthlyPrice: 96.90, rateToCNY: 1.18, aliases: ['br', 'brl', 'brazil', '巴西'] },
-    { id: 'TR', name: '土耳其', nameTw: '土耳其', nameEn: 'Turkey', flag: '🇹🇷', currency: 'TRY', symbol: '₺', monthlyPrice: 869.99, rateToCNY: 0.133, aliases: ['tr', 'try', 'turkey', '土耳其', '土区', '土區'] },
-    { id: 'AR', name: '阿根廷', nameTw: '阿根廷', nameEn: 'Argentina', flag: '🇦🇷', currency: 'ARS', symbol: '$', monthlyPrice: 19999, rateToCNY: 0.0065, aliases: ['ar', 'ars', 'argentina', '阿根廷'] },
-    { id: 'CL', name: '智利', nameTw: '智利', nameEn: 'Chile', flag: '🇨🇱', currency: 'CLP', symbol: '$', monthlyPrice: 18990, rateToCNY: 0.0072, aliases: ['cl', 'clp', 'chile', '智利'] },
-    { id: 'CO', name: '哥伦比亚', nameTw: '哥倫比亞', nameEn: 'Colombia', flag: '🇨🇴', currency: 'COP', symbol: '$', monthlyPrice: 84900, rateToCNY: 0.0016, aliases: ['co', 'cop', 'colombia', '哥伦比亚', '哥倫比亞'] },
-    { id: 'PE', name: '秘鲁', nameTw: '秘魯', nameEn: 'Peru', flag: '🇵🇪', currency: 'PEN', symbol: 'S/ ', monthlyPrice: 76.90, rateToCNY: 1.82, aliases: ['pe', 'pen', 'peru', '秘鲁', '秘魯'] },
-
-    // 欧洲与欧亚
-    { id: 'GB', name: '英国', nameTw: '英國', nameEn: 'United Kingdom', flag: '🇬🇧', currency: 'GBP', symbol: '£', monthlyPrice: 18.99, rateToCNY: 8.75, aliases: ['gb', 'uk', 'gbp', 'united kingdom', '英国', '英國', '英区', '英區'] },
-    { id: 'EU', name: '欧洲', nameTw: '歐洲', nameEn: 'Europe', flag: '🇪🇺', currency: 'EUR', symbol: '€', monthlyPrice: 21.99, rateToCNY: 7.52, aliases: ['eu', 'eur', 'euro', 'europe', 'europe / eu', '欧洲', '歐洲', '欧盟', '歐盟', '欧洲/欧盟', '德國', '德国', '法国', '法國', '意大利', '義大利', '西班牙', '荷兰', '荷蘭', '欧洲/欧盟 (德法意西荷等)', '歐洲/歐盟 (德法義西荷等)'] },
-    { id: 'CH', name: '瑞士', nameTw: '瑞士', nameEn: 'Switzerland', flag: '🇨🇭', currency: 'CHF', symbol: 'CHF ', monthlyPrice: 17.00, rateToCNY: 7.85, aliases: ['ch', 'chf', 'switzerland', '瑞士'] },
-    { id: 'UA', name: '乌克兰', nameTw: '烏克蘭', nameEn: 'Ukraine', flag: '🇺🇦', currency: 'UAH', symbol: '₴', monthlyPrice: 900, rateToCNY: 0.162, aliases: ['ua', 'uah', 'ukraine', '乌克兰', '烏克蘭'] },
-    { id: 'PL', name: '波兰', nameTw: '波蘭', nameEn: 'Poland', flag: '🇵🇱', currency: 'PLN', symbol: 'zł ', monthlyPrice: 97.99, rateToCNY: 1.72, aliases: ['pl', 'pln', 'poland', '波兰', '波蘭'] },
-    { id: 'SE', name: '瑞典', nameTw: '瑞典', nameEn: 'Sweden', flag: '🇸🇪', currency: 'SEK', symbol: 'kr ', monthlyPrice: 239, rateToCNY: 0.65, aliases: ['se', 'sek', 'sweden', '瑞典'] },
-    { id: 'NO', name: '挪威', nameTw: '挪威', nameEn: 'Norway', flag: '🇳🇴', currency: 'NOK', symbol: 'kr ', monthlyPrice: 239, rateToCNY: 0.63, aliases: ['no', 'nok', 'norway', '挪威'] },
-    { id: 'DK', name: '丹麦', nameTw: '丹麥', nameEn: 'Denmark', flag: '🇩🇰', currency: 'DKK', symbol: 'kr ', monthlyPrice: 169, rateToCNY: 1.01, aliases: ['dk', 'dkk', 'denmark', '丹麦', '丹麥'] },
-    { id: 'CZ', name: '捷克', nameTw: '捷克', nameEn: 'Czechia', flag: '🇨🇿', currency: 'CZK', symbol: 'Kč ', monthlyPrice: 529, rateToCNY: 0.30, aliases: ['cz', 'czk', 'czech', 'czechia', '捷克'] },
-    { id: 'HU', name: '匈牙利', nameTw: '匈牙利', nameEn: 'Hungary', flag: '🇭🇺', currency: 'HUF', symbol: 'Ft ', monthlyPrice: 8990, rateToCNY: 0.0185, aliases: ['hu', 'huf', 'hungary', '匈牙利'] },
-    { id: 'RO', name: '罗马尼亚', nameTw: '羅馬尼亞', nameEn: 'Romania', flag: '🇷🇴', currency: 'RON', symbol: 'lei ', monthlyPrice: 109.99, rateToCNY: 1.51, aliases: ['ro', 'ron', 'romania', '罗马尼亚', '羅馬尼亞'] },
-
-    // 中东与非洲
-    { id: 'NG', name: '尼日利亚', nameTw: '奈及利亞', nameEn: 'Nigeria', flag: '🇳🇬', currency: 'NGN', symbol: '₦', monthlyPrice: 28500, rateToCNY: 0.0042, aliases: ['ng', 'ngn', 'nigeria', '尼日利亚', '奈及利亞', '尼区', '尼區'] },
-    { id: 'ZA', name: '南非', nameTw: '南非', nameEn: 'South Africa', flag: '🇿🇦', currency: 'ZAR', symbol: 'R ', monthlyPrice: 429.99, rateToCNY: 0.38, aliases: ['za', 'zar', 'south africa', '南非'] },
-    { id: 'EG', name: '埃及', nameTw: '埃及', nameEn: 'Egypt', flag: '🇪🇬', currency: 'EGP', symbol: 'EGP ', monthlyPrice: 939.99, rateToCNY: 0.136, aliases: ['eg', 'egp', 'egypt', '埃及'] },
-    { id: 'KE', name: '肯尼亚', nameTw: '肯亞', nameEn: 'Kenya', flag: '🇰🇪', currency: 'KES', symbol: 'KSh ', monthlyPrice: 2800, rateToCNY: 0.052, aliases: ['ke', 'kes', 'kenya', '肯尼亚', '肯亞'] },
-    { id: 'AE', name: '阿联酋', nameTw: '阿聯酋', nameEn: 'United Arab Emirates', flag: '🇦🇪', currency: 'AED', symbol: 'AED ', monthlyPrice: 76.99, rateToCNY: 1.83, aliases: ['ae', 'aed', 'uae', 'emirates', 'united arab emirates', '阿联酋', '阿聯酋', '迪拜', '杜拜'] },
-    { id: 'SA', name: '沙特阿拉伯', nameTw: '沙烏地阿拉伯', nameEn: 'Saudi Arabia', flag: '🇸🇦', currency: 'SAR', symbol: 'SAR ', monthlyPrice: 85.99, rateToCNY: 1.79, aliases: ['sa', 'sar', 'saudi', 'saudi arabia', '沙特', '沙特阿拉伯', '沙烏地阿拉伯'] },
-    { id: 'IL', name: '以色列', nameTw: '以色列', nameEn: 'Israel', flag: '🇮🇱', currency: 'ILS', symbol: '₪ ', monthlyPrice: 79.90, rateToCNY: 1.85, aliases: ['il', 'ils', 'israel', '以色列'] },
-
-    // 大中华区/人民币与自定义
-    { id: 'CN', name: '中国大陆', nameTw: '中國大陸', nameEn: 'China Mainland', flag: '🇨🇳', currency: 'CNY', symbol: '¥', monthlyPrice: 140.00, rateToCNY: 1.0, aliases: ['cn', 'cny', 'china', 'china mainland', '中国', '中國', '中国大陆', '中國大陸', '中国大陆 (CNY)', '中國大陸 (CNY)', '人民币', '人民幣', '国内', '國內'] }
-  ];
-
-  function resolvePlanSpecKey(tierKey = null, multiplier = null, override = null) {
-    const ov = typeof override === 'string' ? override.trim().toLowerCase() : '';
-    if (ov === 'free' || ov === 'teams_tier_free') return 'free';
-    if (ov === 'plus' || ov === 'teams_tier_plus') return 'plus';
-    if (ov === 'pro' || ov === 'teams_tier_pro') return 'pro';
-    if (ov === 'ultra_5x' || ov === 'ultra 5x' || ov === 'ultra-5x' || ov === '5x') return 'ultra_5x';
-    if (ov === 'ultra_20x' || ov === 'ultra 20x' || ov === 'ultra-20x' || ov === '20x') return 'ultra_20x';
-    if (ov === 'ultra' || ov === 'google ai ultra') return 'ultra';
-    const tk = typeof tierKey === 'string' ? tierKey.trim().toLowerCase() : '';
-    const mult = Number(multiplier);
-    if (tk === 'free') return 'free';
-    if (tk === 'plus') return 'plus';
-    if (tk === 'pro') return 'pro';
-    if (tk === 'ultra_5x' || tk === 'ultra 5x' || tk === 'ultra-5x') return 'ultra_5x';
-    if (tk === 'ultra_20x' || tk === 'ultra 20x' || tk === 'ultra-20x') return 'ultra_20x';
-    if (tk === 'ultra') {
-      if (mult === 5) return 'ultra_5x';
-      if (mult === 20) return 'ultra_20x';
-      return 'ultra';
-    }
-    return 'unknown';
-  }
-
-  function getPlanTierSpec(specKey) {
-    return SUBSCRIPTION_TIER_SPECS[specKey] || null;
-  }
-
-  /**
-   * 查询指定地区 + 指定套餐的官方参考月价（2026-11 二维矩阵优先，其余地区按 USD 参考价换算）
-   */
-  function getRegionPlanReferencePrice(regionOrPreset, specKey = 'pro') {
-    const preset = (typeof regionOrPreset === 'string')
-      ? findRegionPreset(regionOrPreset)
-      : (regionOrPreset && typeof regionOrPreset === 'object' ? regionOrPreset : null);
-    const sk = (specKey && SUBSCRIPTION_TIER_SPECS[specKey]) ? specKey : 'pro';
-    if (sk === 'free') {
-      return {
-        available: true,
-        isRange: false,
-        monthlyPrice: 0,
-        currency: preset?.currency || 'USD',
-        symbol: preset?.symbol || '$',
-        source: 'preset_region'
-      };
-    }
-    if (sk === 'ultra') {
-      return {
-        available: false,
-        isRange: true,
-        monthlyPrice: null,
-        minUsd: 99.99,
-        maxUsd: 199.99,
-        currency: preset?.currency || 'USD',
-        symbol: preset?.symbol || '$',
-        source: 'unknown'
-      };
-    }
-    if (!preset) {
-      const spec = SUBSCRIPTION_TIER_SPECS[sk];
-      return {
-        available: spec && spec.officialPriceUSD !== null && spec.officialPriceUSD !== undefined,
-        isRange: false,
-        monthlyPrice: spec?.officialPriceUSD ?? null,
-        currency: 'USD',
-        symbol: '$',
-        source: 'official_reference'
-      };
-    }
-    const matrixRow = SUBSCRIPTION_TIER_REGION_PRICES[preset.id];
-    if (matrixRow && matrixRow[sk] !== undefined) {
-      return {
-        available: true,
-        isRange: false,
-        monthlyPrice: Number(matrixRow[sk]),
-        currency: matrixRow.currency,
-        symbol: matrixRow.symbol || preset.symbol || (CURRENCY_SYMBOLS[matrixRow.currency] || '$'),
-        source: 'preset_region'
-      };
-    }
-    if (sk === 'pro' && Number.isFinite(Number(preset.monthlyPrice))) {
-      return {
-        available: true,
-        isRange: false,
-        monthlyPrice: Number(preset.monthlyPrice),
-        currency: preset.currency,
-        symbol: preset.symbol || (CURRENCY_SYMBOLS[preset.currency] || '$'),
-        source: 'preset_region'
-      };
-    }
-    const spec = SUBSCRIPTION_TIER_SPECS[sk];
-    if (spec && Number.isFinite(Number(spec.officialPriceUSD))) {
-      const usdRef = Number(spec.officialPriceUSD);
-      const converted = preset.currency === 'USD'
-        ? usdRef
-        : convertCurrency(usdRef, 'USD', preset.currency, preset.id);
-      if (converted !== null && Number.isFinite(converted)) {
-        const rounded = (preset.currency === 'JPY' || preset.currency === 'KRW' || preset.currency === 'VND' || preset.currency === 'IDR' || preset.currency === 'CLP' || preset.currency === 'COP' || preset.currency === 'HUF' || preset.currency === 'TWD' || preset.currency === 'INR' || preset.currency === 'NGN')
-          ? Math.round(converted)
-          : Number(converted.toFixed(2));
-        return {
-          available: true,
-          isRange: false,
-          monthlyPrice: rounded,
-          currency: preset.currency,
-          symbol: preset.symbol || (CURRENCY_SYMBOLS[preset.currency] || '$'),
-          source: 'preset_converted'
-        };
-      }
-    }
-    return {
-      available: false,
-      isRange: false,
-      monthlyPrice: null,
-      currency: preset.currency || 'USD',
-      symbol: preset.symbol || '$',
-      source: 'unknown'
-    };
-  }
-
-  function findRegionPreset(regionQuery) {
-    if (!regionQuery || typeof regionQuery !== 'string') return null;
-    const raw = regionQuery.trim();
-    if (!raw) return null;
-    const q = raw.toLowerCase();
-    const stripped = raw.replace(/\s*\([A-Za-z]{2,4}\)\s*$/i, '').trim().toLowerCase();
-    return SUBSCRIPTION_REGIONS_PRESET.find(r =>
-      r.id.toLowerCase() === q ||
-      r.name.toLowerCase() === q ||
-      (r.nameTw && r.nameTw.toLowerCase() === q) ||
-      (r.nameEn && r.nameEn.toLowerCase() === q) ||
-      (stripped && (
-        r.name.toLowerCase() === stripped ||
-        (r.nameTw && r.nameTw.toLowerCase() === stripped) ||
-        (r.nameEn && r.nameEn.toLowerCase() === stripped)
-      )) ||
-      r.aliases.some(a => a.toLowerCase() === q || q.includes(a.toLowerCase()))
-    ) || null;
-  }
-
-  function resolveCurrencyRateToCNY(currency, regionQuery = null) {
+  function resolveCurrencyRateToCNY(currency) {
     let cur = String(currency || '').toUpperCase();
     if (cur === 'NTD') cur = 'TWD';
     if (cur === 'CNY') return 1.0;
-    let preset = findRegionPreset(regionQuery);
-    if (!preset || (cur && preset.currency !== cur)) {
-      preset = SUBSCRIPTION_REGIONS_PRESET.find(r => r.currency === cur);
-    }
-    if (preset && preset.rateToCNY) return preset.rateToCNY;
     if (cur === 'USD') return 6.72;
     if (cur === 'HKD') return 0.857;
     if (cur === 'TWD') return 0.21;
@@ -5244,19 +4264,16 @@
     return null;
   }
 
-  function convertToCNY(amount, currency, regionQuery = null) {
+  function convertToCNY(amount, currency) {
     if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return null;
     const num = Number(amount);
     if (num === 0) return 0;
-    const rate = resolveCurrencyRateToCNY(currency, regionQuery);
+    const rate = resolveCurrencyRateToCNY(currency);
     if (!rate) return null;
     return Number((num * rate).toFixed(2));
   }
 
-  /**
-   * 跨币种通用换算（依托 CNY 基准静态汇率，支持 USD / HKD / TWD / CNY 及全部预设地区币种）。
-   */
-  function convertCurrency(amount, fromCurrency, toCurrency, regionQuery = null) {
+  function convertCurrency(amount, fromCurrency, toCurrency) {
     if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return null;
     const num = Number(amount);
     if (num === 0) return 0;
@@ -5265,454 +4282,10 @@
     if (from === 'NTD') from = 'TWD';
     if (to === 'NTD') to = 'TWD';
     if (from === to) return Number(num.toFixed(2));
-    const fromRate = resolveCurrencyRateToCNY(from, regionQuery);
-    const toRate = resolveCurrencyRateToCNY(to, null);
+    const fromRate = resolveCurrencyRateToCNY(from);
+    const toRate = resolveCurrencyRateToCNY(to);
     if (!fromRate || !toRate) return null;
     return Number(((num * fromRate) / toRate).toFixed(2));
-  }
-
-  function resolveEffectivePlanStatus(livePlanStatus, customSettings, options = {}) {
-    const rawLive = livePlanStatus && typeof livePlanStatus === 'object' ? livePlanStatus : null;
-    const rawCustom = customSettings && typeof customSettings === 'object' ? customSettings : null;
-    const cachedLive = options.cachedLivePlan && typeof options.cachedLivePlan === 'object' ? options.cachedLivePlan : null;
-
-    // 当前账号标识
-    const currentEmail = rawLive?.email || options.currentEmail || cachedLive?.email || null;
-    const customAccount = rawCustom?.email || rawCustom?.account || null;
-
-    // 账号隔离验证：若自定义设置声明了具体账号（非 default），且与当前账号（非 default）不匹配，则不得套用
-    const normCustomAcc = customAccount ? String(customAccount).trim().toLowerCase() : '';
-    const normCurrentEmail = currentEmail ? String(currentEmail).trim().toLowerCase() : '';
-    const isCustomAccountMatched = !normCustomAcc || normCustomAcc === 'default' || !normCurrentEmail || normCurrentEmail === 'default' || normCustomAcc === normCurrentEmail;
-    const effectiveCustom = isCustomAccountMatched ? rawCustom : null;
-
-    // 1. 套餐名称与识别状态
-    let status = 'unidentified';
-    let tierKey = 'unknown';
-    let tierName = '未知';
-    let tierId = null;
-    let teamsTier = null;
-    let planName = '未知';
-    let tierSource = 'unknown';
-    let multiplier = rawLive?.multiplier || cachedLive?.multiplier || null;
-
-    const rawTierOverride = effectiveCustom?.planTierOverride || effectiveCustom?.tierOverride || effectiveCustom?.planTier || null;
-    const normTierOverride = (typeof rawTierOverride === 'string' && rawTierOverride.trim() && rawTierOverride.trim().toLowerCase() !== 'auto')
-      ? rawTierOverride.trim()
-      : null;
-
-    const sanitizeTierDisplayName = (rawName) => String(rawName || '')
-      .replace(/\s*[（(]([^）)]+)[）)]/g, (_, inner) => (/^\s*\d+x\s*$/i.test(inner) ? ` ${inner.trim().toLowerCase()}` : ''))
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (normTierOverride) {
-      status = (rawLive && rawLive.status === 'identified') ? 'identified' : 'custom';
-      tierSource = 'custom';
-      tierId = rawLive?.tierId || cachedLive?.tierId || null;
-      teamsTier = rawLive?.teamsTier || cachedLive?.teamsTier || null;
-      const lowerOverride = normTierOverride.toLowerCase();
-
-      if (lowerOverride === 'free' || lowerOverride === 'teams_tier_free') {
-        tierKey = 'free';
-        tierName = 'Free';
-        planName = 'Free';
-        multiplier = null;
-      } else if (lowerOverride === 'pro' || lowerOverride === 'teams_tier_pro') {
-        tierKey = 'pro';
-        tierName = 'Google AI Pro';
-        planName = 'Google AI Pro';
-        multiplier = 1;
-      } else if (lowerOverride === 'plus' || lowerOverride === 'teams_tier_plus') {
-        tierKey = 'plus';
-        tierName = 'Google AI Plus';
-        planName = 'Google AI Plus';
-        multiplier = null;
-      } else if (lowerOverride === 'ultra_5x' || lowerOverride === 'ultra 5x' || lowerOverride === 'ultra-5x' || lowerOverride === '5x') {
-        tierKey = 'ultra';
-        tierName = 'Google AI Ultra 5x';
-        planName = 'Google AI Ultra 5x';
-        multiplier = 5;
-      } else if (lowerOverride === 'ultra_20x' || lowerOverride === 'ultra 20x' || lowerOverride === 'ultra-20x' || lowerOverride === '20x') {
-        tierKey = 'ultra';
-        tierName = 'Google AI Ultra 20x';
-        planName = 'Google AI Ultra 20x';
-        multiplier = 20;
-      } else if (lowerOverride === 'ultra' || lowerOverride === 'google ai ultra') {
-        tierKey = 'ultra';
-        tierName = 'Google AI Ultra';
-        planName = 'Google AI Ultra';
-        multiplier = null;
-      } else {
-        const multMatch = normTierOverride.match(/(\d+x)/i);
-        if (/ultra/i.test(normTierOverride)) {
-          tierKey = 'ultra';
-          if (multMatch) {
-            multiplier = parseInt(multMatch[1], 10);
-            tierName = `Google AI Ultra ${multMatch[1].toLowerCase()}`;
-          } else {
-            tierName = sanitizeTierDisplayName(normTierOverride);
-          }
-        } else {
-          tierKey = 'custom';
-          tierName = normTierOverride;
-        }
-        planName = tierName;
-      }
-    } else if (rawLive && rawLive.status === 'identified' && rawLive.tierKey !== 'unknown') {
-      status = 'identified';
-      tierKey = rawLive.tierKey;
-      tierName = sanitizeTierDisplayName(rawLive.tierName) || rawLive.tierName;
-      tierId = rawLive.tierId;
-      teamsTier = rawLive.teamsTier || null;
-      planName = rawLive.planName || tierName;
-      tierSource = 'live';
-      multiplier = rawLive.multiplier || multiplier;
-    } else if (effectiveCustom && effectiveCustom.tierName) {
-      status = 'custom';
-      tierKey = effectiveCustom.tierKey || 'custom';
-      tierName = sanitizeTierDisplayName(effectiveCustom.tierName);
-      tierId = effectiveCustom.tierId || rawLive?.tierId || cachedLive?.tierId || null;
-      teamsTier = effectiveCustom.teamsTier || rawLive?.teamsTier || cachedLive?.teamsTier || null;
-      planName = tierName;
-      tierSource = 'custom';
-    } else if (cachedLive && cachedLive.status === 'identified' && cachedLive.tierKey !== 'unknown') {
-      status = 'identified';
-      tierKey = cachedLive.tierKey;
-      tierName = sanitizeTierDisplayName(cachedLive.tierName) || cachedLive.tierName;
-      tierId = cachedLive.tierId;
-      teamsTier = cachedLive.teamsTier || null;
-      planName = cachedLive.planName || tierName;
-      tierSource = 'cached_live';
-      multiplier = cachedLive.multiplier || multiplier;
-    }
-    const tierSpecKey = resolvePlanSpecKey(tierKey, multiplier, normTierOverride || tierName);
-    const tierSpec = getPlanTierSpec(tierSpecKey);
-    const liveTierSpecKey = (rawLive && rawLive.status === 'identified' && rawLive.tierKey !== 'unknown')
-      ? resolvePlanSpecKey(rawLive.tierKey, rawLive.multiplier, rawLive.tierName)
-      : ((cachedLive && cachedLive.status === 'identified' && cachedLive.tierKey !== 'unknown')
-        ? resolvePlanSpecKey(cachedLive.tierKey, cachedLive.multiplier, cachedLive.tierName)
-        : 'unknown');
-
-    // 2A. 账号所在地区 (accountRegion / country) 独立取值：仅表示本地记录，不影响订阅国家与币种
-    let country = '未知';
-    let countrySource = 'unknown';
-    const customAccVal = effectiveCustom?.accountRegion || effectiveCustom?.country;
-    const isLiveCountryValid = rawLive?.country && rawLive.countrySource !== 'custom' && !String(rawLive.country).includes('未知');
-    const isCachedCountryValid = cachedLive?.country && !String(cachedLive.country).includes('未知');
-    if (isLiveCountryValid) {
-      country = String(rawLive.country).trim();
-      countrySource = 'live';
-    } else if (customAccVal && typeof customAccVal === 'string' && customAccVal.trim() && !customAccVal.includes('未知')) {
-      country = customAccVal.trim();
-      countrySource = 'custom';
-    } else if (isCachedCountryValid) {
-      country = String(cachedLive.country).trim();
-      countrySource = 'cached_live';
-    }
-
-    // 2B. 订阅国家 (subscriptionCountry / subscriptionRegion / region) 独立取值：购买/结算所在地区，允许与账号所在地区不同
-    let region = '未知';
-    let regionSource = 'unknown';
-    const liveRegVal = rawLive?.subscriptionCountry || rawLive?.subscriptionRegion || rawLive?.region;
-    const customRegVal = effectiveCustom?.subscriptionCountry || effectiveCustom?.subscriptionRegion || effectiveCustom?.region;
-    const cachedRegVal = cachedLive?.subscriptionCountry || cachedLive?.subscriptionRegion || cachedLive?.region;
-    const isLiveRegionValid = liveRegVal && rawLive?.regionSource !== 'custom' && rawLive?.regionSource !== 'preset_region' && !String(liveRegVal).includes('未知');
-    const isCachedRegionValid = cachedRegVal && !String(cachedRegVal).includes('未知');
-
-    if (isLiveRegionValid) {
-      region = String(liveRegVal).trim();
-      regionSource = 'live';
-    } else if (customRegVal && typeof customRegVal === 'string' && customRegVal.trim() && !customRegVal.includes('未知')) {
-      region = customRegVal.trim();
-      regionSource = 'custom';
-    } else if (isCachedRegionValid) {
-      region = String(cachedRegVal).trim();
-      regionSource = 'cached_live';
-    }
-    const subscriptionRegion = region;
-    const subscriptionCountry = region;
-
-    // 3. 订阅获取方式与活动有效期
-    const customAcqId = effectiveCustom?.acquisitionSource || 'normal_paid';
-    const presetAcq = SUBSCRIPTION_ACQUISITION_PRESETS.find(p => p.id === customAcqId) || null;
-    const acquisitionSource = customAcqId;
-    const acquisitionSourceName = effectiveCustom?.acquisitionSourceName || presetAcq?.name || '正常付费订阅';
-    const acquisitionCategory = effectiveCustom?.acquisitionCategory || presetAcq?.category || 'paid';
-    const validStartDate = effectiveCustom?.validStartDate || null;
-    const validEndDate = effectiveCustom?.validEndDate || null;
-
-    let isExpired = false;
-    if (validEndDate && /^\d{4}-\d{2}-\d{2}$/.test(String(validEndDate))) {
-      const today = new Date().toISOString().slice(0, 10);
-      if (String(validEndDate) < today) {
-        isExpired = true;
-      }
-    }
-
-    // 4. 订阅币种 (subscriptionCurrency / currency)、价格模式与实付价格解析
-    // 明确区分两种价格模式：
-    // 'preset': 跟随订阅国家参考价 (按所选国家实时派生参考定价与币种，不固定用户实付)
-    // 'custom': 自定义实付金额 (尊重用户手动填写的金额，含 0 元，切换国家不覆盖)
-    let priceMode = effectiveCustom?.priceMode;
-    if (priceMode !== 'preset' && priceMode !== 'custom') {
-      const hasCustomPaid = Boolean(effectiveCustom && (effectiveCustom.isZeroExtraCost || (effectiveCustom.actualPricePaid !== null && effectiveCustom.actualPricePaid !== undefined && effectiveCustom.actualPricePaid !== '')));
-      if (effectiveCustom?.priceSource === 'preset_region') {
-        priceMode = 'preset';
-      } else if (hasCustomPaid && (effectiveCustom?.priceSource === 'custom' || !findRegionPreset(region) || effectiveCustom?.actualPricePaid !== findRegionPreset(region)?.monthlyPrice)) {
-        priceMode = 'custom';
-      } else {
-        priceMode = 'preset';
-      }
-    }
-
-    let actualPricePaid = null;
-    let officialPriceMonthly = tierSpec?.officialPriceUSD ?? rawLive?.officialPriceMonthly ?? cachedLive?.officialPriceMonthly ?? null;
-    const matchedRegionPreset = findRegionPreset(region);
-    let rawCur = (effectiveCustom?.subscriptionCurrency || effectiveCustom?.currency) ? String(effectiveCustom.subscriptionCurrency || effectiveCustom.currency).trim().toUpperCase() : '';
-    if (rawCur === 'NTD') rawCur = 'TWD';
-    const isValidCustomCurrency = Boolean(rawCur && (CURRENCY_SYMBOLS[rawCur] || SUBSCRIPTION_REGIONS_PRESET.some(p => p.currency === rawCur)));
-    // 显式锁定币种：明确声明为 custom 来源，或自定义模式下指定了币种，或币种与当前地区预设不一致且明确传入
-    const isManualCurrency = isValidCustomCurrency && (
-      effectiveCustom?.currencySource === 'custom' ||
-      priceMode === 'custom' ||
-      (matchedRegionPreset && rawCur !== matchedRegionPreset.currency && effectiveCustom?.currencySource !== 'preset_region')
-    );
-
-    let currency = 'USD';
-    let currencySource = 'default';
-    if (isManualCurrency) {
-      currency = rawCur;
-      currencySource = 'custom';
-    } else if (matchedRegionPreset) {
-      currency = matchedRegionPreset.currency;
-      currencySource = 'preset_region';
-    } else if (rawLive?.currency) {
-      currency = rawLive.currency;
-      currencySource = 'live';
-    } else if (isValidCustomCurrency) {
-      currency = rawCur;
-      currencySource = 'custom';
-    } else {
-      currency = 'USD';
-      currencySource = 'default';
-    }
-    if (currency === 'NTD') currency = 'TWD';
-    if (!CURRENCY_SYMBOLS[currency]) currency = matchedRegionPreset?.currency || 'USD';
-
-    const matchedCurrencyPreset = SUBSCRIPTION_REGIONS_PRESET.find(p => p.currency === currency);
-    const curSymbol = CURRENCY_SYMBOLS[currency]
-      || (matchedRegionPreset && matchedRegionPreset.currency === currency ? matchedRegionPreset.symbol : null)
-      || (matchedCurrencyPreset ? matchedCurrencyPreset.symbol : null)
-      || (currency + ' ');
-    let billingCycle = '未知';
-    let priceRangeNote = '未知';
-    let isPriceEstimated = true;
-    let priceSource = 'unknown';
-
-    const isLivePaidValid = rawLive && rawLive.priceSource !== 'custom' && rawLive.priceSource !== 'preset_region' && rawLive.actualPricePaid !== null && rawLive.actualPricePaid !== undefined && Number.isFinite(Number(rawLive.actualPricePaid)) && Number(rawLive.actualPricePaid) >= 0;
-
-    if (isLivePaidValid && !normTierOverride) {
-      priceMode = 'live';
-      actualPricePaid = Number(rawLive.actualPricePaid);
-      isPriceEstimated = false;
-      priceSource = 'live';
-      billingCycle = rawLive.billingCycle || '月付';
-      priceRangeNote = `${acquisitionSourceName} · 实际结算 ${curSymbol}${actualPricePaid} · ${billingCycle}`;
-    } else if (priceMode === 'custom') {
-      const isCustomZeroConfirmed = Boolean(effectiveCustom && (effectiveCustom.isZeroExtraCost || effectiveCustom.actualPricePaid === 0 || effectiveCustom.actualPricePaid === '0'));
-      const isCustomPaidValid = Boolean(effectiveCustom && effectiveCustom.actualPricePaid !== null && effectiveCustom.actualPricePaid !== undefined && effectiveCustom.actualPricePaid !== '' && Number.isFinite(Number(effectiveCustom.actualPricePaid)) && Number(effectiveCustom.actualPricePaid) >= 0);
-
-      if (isCustomZeroConfirmed) {
-        actualPricePaid = 0;
-        isPriceEstimated = false;
-        priceSource = 'custom';
-        billingCycle = effectiveCustom?.billingCycle || '随套餐赠送/免费';
-        priceRangeNote = isExpired
-          ? `${acquisitionSourceName} · 权益已到期`
-          : `${acquisitionSourceName} · 订阅额外实付 ${curSymbol}0 · 用户确认`;
-      } else if (isCustomPaidValid) {
-        actualPricePaid = Number(effectiveCustom.actualPricePaid);
-        isPriceEstimated = false;
-        priceSource = 'custom';
-        billingCycle = effectiveCustom.billingCycle || '月付';
-        priceRangeNote = isExpired
-          ? `${acquisitionSourceName} · 权益已到期`
-          : `${acquisitionSourceName} · 用户实付 ${curSymbol}${actualPricePaid} · ${billingCycle}`;
-      } else {
-        actualPricePaid = null;
-        isPriceEstimated = false;
-        priceSource = 'custom';
-        billingCycle = effectiveCustom?.billingCycle || '月付';
-        priceRangeNote = `${acquisitionSourceName} · 待设置实付金额`;
-      }
-    } else {
-      // priceMode === 'preset' 跟随订阅国家参考价，严格按二维矩阵派生；未指定子档的 Ultra 保持范围而不回退 Pro $19.99
-      priceMode = 'preset';
-      const effLookupSpecKey = (tierSpecKey === 'unknown' || tierSpecKey === 'custom') ? 'pro' : tierSpecKey;
-      const isUnsplitUltra = effLookupSpecKey === 'ultra';
-      if (effLookupSpecKey === 'free') {
-        actualPricePaid = 0;
-        officialPriceMonthly = 0;
-        isPriceEstimated = false;
-        priceSource = matchedRegionPreset ? 'preset_region' : 'official_reference';
-        billingCycle = effectiveCustom?.billingCycle || '免费版';
-        priceRangeNote = `${acquisitionSourceName} · ${curSymbol}0 · ${billingCycle}`;
-      } else if (isUnsplitUltra) {
-        actualPricePaid = null;
-        officialPriceMonthly = null;
-        isPriceEstimated = false;
-        priceSource = 'unknown';
-        billingCycle = effectiveCustom?.billingCycle || '月付';
-        priceRangeNote = `${acquisitionSourceName} · $99.99–$199.99/月 · 待选择档位`;
-      } else if (matchedRegionPreset && effLookupSpecKey !== 'unknown') {
-        const refObj = getRegionPlanReferencePrice(matchedRegionPreset, effLookupSpecKey);
-        if (refObj.available && refObj.monthlyPrice !== null) {
-          actualPricePaid = Number(refObj.monthlyPrice);
-          isPriceEstimated = true;
-          priceSource = 'preset_region';
-          billingCycle = effectiveCustom?.billingCycle || '月付';
-          priceRangeNote = `${acquisitionSourceName} · 地区参考价 ${curSymbol}${actualPricePaid} · ${billingCycle}`;
-        } else {
-          actualPricePaid = null;
-          isPriceEstimated = false;
-          priceSource = 'unknown';
-          billingCycle = effectiveCustom?.billingCycle || '月付';
-          priceRangeNote = `${acquisitionSourceName} · 待设置订阅国家与价格`;
-        }
-      } else if (officialPriceMonthly !== null) {
-        actualPricePaid = null;
-        isPriceEstimated = true;
-        priceSource = 'official_reference';
-        billingCycle = '月付';
-        priceRangeNote = `${acquisitionSourceName} · 官方参考价 $${officialPriceMonthly}/月`;
-      } else {
-        actualPricePaid = null;
-        isPriceEstimated = false;
-        priceSource = 'unknown';
-        billingCycle = '未知';
-        priceRangeNote = `${acquisitionSourceName} · 待设置订阅国家与价格`;
-      }
-    }
-
-    // 5. 用户自定义备注（仅展示，不参与计算）
-    const customNote = effectiveCustom?.customNote ? String(effectiveCustom.customNote).trim() : null;
-
-    // 6. 额度池（自动识别/同档展示宿主实报；手动切换为其他套餐时切换至估算/基准并保留宿主实报副注）
-    const promptCredits = rawLive?.promptCredits || cachedLive?.promptCredits || null;
-    const flowCredits = rawLive?.flowCredits || cachedLive?.flowCredits || null;
-    const hasHostLiveCredits = Boolean(
-      (promptCredits && (promptCredits.available != null || promptCredits.monthly != null)) ||
-      (flowCredits && (flowCredits.available != null || flowCredits.monthly != null))
-    );
-    const isManualTierOverride = Boolean(normTierOverride);
-    const isDifferentFromHostTier = Boolean(
-      isManualTierOverride && (!liveTierSpecKey || liveTierSpecKey === 'unknown' || liveTierSpecKey !== tierSpecKey)
-    );
-    const creditDisplayBasis = (isDifferentFromHostTier || (!hasHostLiveCredits && tierSpec))
-      ? (tierSpecKey === 'pro' ? 'official_baseline' : 'plan_estimate')
-      : 'host_live';
-    const effectivePromptCredits = creditDisplayBasis === 'host_live'
-      ? {
-        available: promptCredits?.available ?? null,
-        monthly: promptCredits?.monthly ?? tierSpec?.promptMonthly ?? null,
-        basis: 'host_live',
-        hostLive: promptCredits
-      }
-      : {
-        available: null,
-        monthly: tierSpec?.promptMonthly ?? null,
-        basis: creditDisplayBasis,
-        hostLive: hasHostLiveCredits ? promptCredits : null
-      };
-    const effectiveFlowCredits = creditDisplayBasis === 'host_live'
-      ? {
-        available: flowCredits?.available ?? null,
-        monthly: flowCredits?.monthly ?? tierSpec?.flowPoolMonthly ?? null,
-        officialText: tierSpec?.flowOfficialZh || null,
-        basis: 'host_live',
-        hostLive: flowCredits
-      }
-      : {
-        available: null,
-        monthly: tierSpec?.flowPoolMonthly ?? null,
-        officialText: tierSpec?.flowOfficialZh || null,
-        basis: creditDisplayBasis,
-        hostLive: hasHostLiveCredits ? flowCredits : null
-      };
-
-    // 根据地区与币种自动折合人民币 CNY
-    const rateRegion = (matchedRegionPreset && matchedRegionPreset.currency === currency) ? region : null;
-    const effectiveRate = (matchedRegionPreset && matchedRegionPreset.currency === currency)
-      ? matchedRegionPreset.rateToCNY
-      : (matchedCurrencyPreset ? matchedCurrencyPreset.rateToCNY : (currency === 'USD' ? 6.72 : (currency === 'HKD' ? 0.857 : (currency === 'JPY' ? 0.0425 : (currency === 'CNY' ? 1.0 : null)))));
-    const actualPricePaidCNY = actualPricePaid !== null ? convertToCNY(actualPricePaid, currency, rateRegion) : null;
-    const actualPricePaidUSD = actualPricePaid !== null ? convertCurrency(actualPricePaid, currency, 'USD', rateRegion) : null;
-    const cnyFormatted = actualPricePaidCNY !== null ? (currency === 'CNY' ? ('¥' + actualPricePaidCNY) : ('折合 ≈ ¥' + actualPricePaidCNY.toFixed(1) + ' CNY')) : null;
-
-    if (actualPricePaidCNY !== null && actualPricePaid > 0 && currency !== 'CNY') {
-      priceRangeNote += ' · ' + cnyFormatted;
-    }
-
-    return {
-      status,
-      tierKey,
-      tierSpecKey,
-      tierName,
-      tierId,
-      teamsTier,
-      planName,
-      planTierOverride: normTierOverride || 'auto',
-      multiplier: multiplier || tierSpec?.multiplier || null,
-      planSpec: tierSpec || null,
-      email: currentEmail,
-      accountRegion: country,
-      country,
-      countrySource,
-      subscriptionCountry: region,
-      subscriptionRegion,
-      region,
-      regionSource,
-      regionPreset: matchedRegionPreset,
-      subscriptionCurrency: currency,
-      currency,
-      currencySource,
-      currencySymbol: curSymbol,
-      actualPricePaidUSD,
-      actualPricePaidCNY,
-      cnyFormatted,
-      exchangeRateToCNY: effectiveRate,
-      billingCycle,
-      acquisitionSource,
-      acquisitionSourceName,
-      acquisitionCategory,
-      isZeroExtraCost: actualPricePaid === 0,
-      validStartDate,
-      validEndDate,
-      isExpired,
-      officialPriceMonthly,
-      priceRangeNote,
-      priceMode,
-      actualPricePaid,
-      isPriceEstimated,
-      priceSource,
-      customNote,
-      promptCredits,
-      flowCredits,
-      creditDisplayBasis,
-      effectivePromptCredits,
-      effectiveFlowCredits,
-      sources: {
-        tier: tierSource,
-        country: countrySource,
-        region: regionSource,
-        currency: currencySource,
-        price: priceSource,
-        acquisition: effectiveCustom?.acquisitionSource ? 'custom' : 'default'
-      },
-      hasCustomSettings: Boolean(effectiveCustom && (normTierOverride || effectiveCustom.country || effectiveCustom.region || effectiveCustom.subscriptionRegion || effectiveCustom.currency || effectiveCustom.actualPricePaid !== undefined || effectiveCustom.customNote || effectiveCustom.acquisitionSource)),
-      pricingTableVerifiedDate: '2026-11',
-      updatedAt: effectiveCustom?.updatedAt || rawLive?.updatedAt || new Date().toISOString()
-    };
   }
 
   function normalizeTokenHistoryPayload(payload, options = {}) {
@@ -5898,7 +4471,6 @@
       },
       planStatus: payload.planStatus || null,
       rawPlanStatus: payload.rawPlanStatus || payload.planStatus || null,
-      customPlanSettings: payload.customPlanSettings || null,
       costEstimate: payload.costEstimate || null,
       costEstimateCurrentMonth: payload.costEstimateCurrentMonth || null,
       costEstimateBySource: payload.costEstimateBySource || null,
@@ -11028,17 +9600,15 @@
    * 格式化人性化耗时（<60s 用秒；>=60s 进位分秒；>=3600s 进位时分）
    * 示例：138.65s -> 2 分 19 秒；4200s -> 1 小时 10 分；3599.6s -> 1 小时 0 分。
    */
-  function formatHumanDuration(sec, lang = 'zh-CN') {
+  function formatHumanDuration(sec) {
     if (sec === null || sec === undefined || sec === '') return '—';
     const n = Number(sec);
     if (!Number.isFinite(n) || n < 0) return '—';
-    const isEn = lang === 'en';
-    const isTw = lang === 'zh-TW';
     if (n >= 3600) {
       const totalMin = Math.round(n / 60);
       const hrs = Math.floor(totalMin / 60);
       const mins = totalMin % 60;
-      return isEn ? `${hrs}h ${mins}m` : (isTw ? `${hrs} 小時 ${mins} 分` : `${hrs} 小时 ${mins} 分`);
+      return `${hrs} 小时 ${mins} 分`;
     }
     if (n >= 59.95) {
       const roundedSec = Math.round(n);
@@ -11046,22 +9616,15 @@
         const totalMin = Math.round(roundedSec / 60);
         const hrs = Math.floor(totalMin / 60);
         const mins = totalMin % 60;
-        return isEn ? `${hrs}h ${mins}m` : (isTw ? `${hrs} 小時 ${mins} 分` : `${hrs} 小时 ${mins} 分`);
+        return `${hrs} 小时 ${mins} 分`;
       }
       const mins = Math.floor(roundedSec / 60);
       const remSec = roundedSec % 60;
-      return isEn ? `${mins}m ${remSec}s` : `${mins} 分 ${remSec} 秒`;
+      return `${mins} 分 ${remSec} 秒`;
     }
     const fixedStr = n >= 10 ? n.toFixed(1) : n.toFixed(2);
     const trimmed = fixedStr.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
     return `${trimmed}s`;
-  }
-
-  function pickI18nText(obj, lang) {
-    if (!obj || typeof obj !== 'object') return String(obj || '');
-    if (lang === 'en') return obj.en ?? obj['zh-CN'] ?? '';
-    if (lang === 'zh-TW') return obj['zh-TW'] ?? obj['zh-CN'] ?? '';
-    return obj['zh-CN'] ?? '';
   }
 
   const ELV91_STREAM_SPEED_TIERS = [
@@ -11071,12 +9634,8 @@
       color: '#DC2626',
       severity: 'critical',
       glyph: '✕',
-      title: { 'zh-CN': '彻底停滞', 'zh-TW': '徹底停滯', en: 'Stalled' },
-      comment: {
-        'zh-CN': '按帧播放. 每秒连 1 个字都憋不出来. 别耽误干活了. 这边建议先去隔壁开个 Claude、Codex 或豆包救救急吧.',
-        'zh-TW': '逐幀播放. 每秒連 1 個字都憋不出來. 別耽誤工作了. 這邊建議先去隔壁開個 Claude、Codex 或豆包應急吧.',
-        en: 'Frame-by-frame crawl (< 1 tok/s). Consider switching to Claude, Codex, or Doubao if urgent.'
-      }
+      title: '彻底停滞',
+      comment: '按帧播放. 每秒连 1 个字都憋不出来. 别耽误干活了. 这边建议先去隔壁开个 Claude、Codex 或豆包救救急吧.'
     },
     {
       id: 'crawling',
@@ -11084,12 +9643,8 @@
       color: '#EF4444',
       severity: 'danger',
       glyph: '!',
-      title: { 'zh-CN': '濒临卡死', 'zh-TW': '瀕臨卡死', en: 'Near-Stall' },
-      comment: {
-        'zh-CN': '慢得批爆. 基本处于不可用状态. 一个字往外蹦看得人血压飙升.',
-        'zh-TW': '慢得要命. 基本處於不可用狀態. 一個字往外蹦看得人血壓飆升.',
-        en: 'Painfully slow trickle; virtually unusable for interactive reading.'
-      }
+      title: '濒临卡死',
+      comment: '慢得批爆. 基本处于不可用状态. 一个字往外蹦看得人血压飙升.'
     },
     {
       id: 'slow',
@@ -11097,12 +9652,8 @@
       color: '#F59E0B',
       severity: 'warn',
       glyph: '⚡',
-      title: { 'zh-CN': '慢于阅读', 'zh-TW': '慢於閱讀', en: 'Below Reading Pace' },
-      comment: {
-        'zh-CN': '挤牙膏中. 勉强能看但确实磨叽. 急性子可能有点难熬.',
-        'zh-TW': '擠牙膏中. 勉強能看但確實磨蹭. 急性子可能有點難熬.',
-        en: 'Squeezing out tokens slower than reading pace; long answers will test patience.'
-      }
+      title: '慢于阅读',
+      comment: '挤牙膏中. 勉强能看但确实磨叽. 急性子可能有点难熬.'
     },
     {
       id: 'smooth',
@@ -11110,12 +9661,8 @@
       color: '#10B981',
       severity: 'good',
       glyph: '⚡',
-      title: { 'zh-CN': '流畅跟读', 'zh-TW': '流暢跟讀', en: 'Smooth Pace' },
-      comment: {
-        'zh-CN': '丝滑够用. 刚好跑赢你的眼睛. 属于比较舒服的节奏.',
-        'zh-TW': '絲滑夠用. 剛好跑贏你的眼睛. 屬於比較舒服的節奏.',
-        en: 'Silky and comfortable; easily keeps ahead of reading speed.'
-      }
+      title: '流畅跟读',
+      comment: '丝滑够用. 刚好跑赢你的眼睛. 属于比较舒服的节奏.'
     },
     {
       id: 'fast',
@@ -11123,12 +9670,8 @@
       color: '#3B82F6',
       severity: 'fast',
       glyph: '⚡',
-      title: { 'zh-CN': '高速输出', 'zh-TW': '高速輸出', en: 'High Throughput' },
-      comment: {
-        'zh-CN': '火力全开. 字数蹭蹭往上涨. 几乎不用干等.',
-        'zh-TW': '火力全開. 字數飛快往上漲. 幾乎不用乾等.',
-        en: 'Full throttle; output flies in with minimal waiting.'
-      }
+      title: '高速输出',
+      comment: '火力全开. 字数蹭蹭往上涨. 几乎不用干等.'
     },
     {
       id: 'rapid',
@@ -11136,12 +9679,8 @@
       color: '#06B6D4',
       severity: 'rapid',
       glyph: '⚡',
-      title: { 'zh-CN': '疾速刷屏', 'zh-TW': '疾速刷屏', en: 'Blazing Stream' },
-      comment: {
-        'zh-CN': '手速冒烟. 屏幕直接刷出残影. 眼睛快跟不上了.',
-        'zh-TW': '手速冒煙. 螢幕直接刷出殘影. 眼睛快跟不上了.',
-        en: 'Screen-blurring token speed; faster than visual tracking.'
-      }
+      title: '疾速刷屏',
+      comment: '手速冒烟. 屏幕直接刷出残影. 眼睛快跟不上了.'
     },
     {
       id: 'burst',
@@ -11149,12 +9688,8 @@
       color: '#8B5CF6',
       severity: 'epic',
       glyph: '⚡',
-      title: { 'zh-CN': '瞬时爆发', 'zh-TW': '瞬時爆發', en: 'Instant Burst' },
-      comment: {
-        'zh-CN': '光速交卷. 刚回车就写完了. 甚至没看清过程.',
-        'zh-TW': '光速交卷. 剛按完 Enter 就寫完了. 甚至沒看清過程.',
-        en: 'Burst throughput (>= 300 tok/s); streaming finishes almost instantaneously.'
-      }
+      title: '瞬时爆发',
+      comment: '光速交卷. 刚回车就写完了. 甚至没看清过程.'
     }
   ];
 
@@ -11165,12 +9700,8 @@
       color: '#10B981',
       severity: 'good',
       glyph: '⚡',
-      title: { 'zh-CN': '秒回响应', 'zh-TW': '秒回回應', en: 'Instant First Token' },
-      comment: {
-        'zh-CN': '几乎零延迟. 回车刚按下去就开始往外蹦字了.',
-        'zh-TW': '幾乎零延遲. 剛送出就開始往外蹦字了.',
-        en: 'Near-zero startup latency; tokens begin immediately.'
-      }
+      title: '秒回响应',
+      comment: '几乎零延迟. 回车刚按下去就开始往外蹦字了.'
     },
     {
       id: 'normal',
@@ -11178,12 +9709,8 @@
       color: '#10B981',
       severity: 'good',
       glyph: '⏳',
-      title: { 'zh-CN': '正常等待', 'zh-TW': '正常等待', en: 'Normal Wait' },
-      comment: {
-        'zh-CN': '属于常规反应时间. 稍微喘口气就来了.',
-        'zh-TW': '屬於常規反應時間. 稍微喘口氣就來了.',
-        en: 'Standard startup latency; brief breath before output begins.'
-      }
+      title: '正常等待',
+      comment: '属于常规反应时间. 稍微喘口气就来了.'
     },
     {
       id: 'thinking',
@@ -11191,12 +9718,8 @@
       color: '#F59E0B',
       severity: 'warn',
       glyph: '⏳',
-      title: { 'zh-CN': '思考较久', 'zh-TW': '思考較久', en: 'Extended Thinking' },
-      comment: {
-        'zh-CN': '正在酝酿情绪. 遇到长上下文或深度思考时挺常见的.',
-        'zh-TW': '正在醞釀情緒. 遇到長上下文或深度思考時挺常見的.',
-        en: 'Warming up; common with long context prefill or deep reasoning.'
-      }
+      title: '思考较久',
+      comment: '正在酝酿情绪. 遇到长上下文或深度思考时挺常见的.'
     },
     {
       id: 'sluggish',
@@ -11204,12 +9727,8 @@
       color: '#F59E0B',
       severity: 'warn',
       glyph: '!',
-      title: { 'zh-CN': '明显迟缓', 'zh-TW': '明顯遲緩', en: 'Noticeably Slow' },
-      comment: {
-        'zh-CN': '半分钟过去了还没动静. 手指已经开始忍不住想点取消了.',
-        'zh-TW': '半分鐘過去了還沒動靜. 手指已經開始忍不住想點取消了.',
-        en: 'Over 30 seconds without output; finger hovering over Cancel.'
-      }
+      title: '明显迟缓',
+      comment: '半分钟过去了还没动静. 手指已经开始忍不住想点取消了.'
     },
     {
       id: 'agonizing',
@@ -11217,12 +9736,8 @@
       color: '#EF4444',
       severity: 'danger',
       glyph: '!',
-      title: { 'zh-CN': '漫长煎熬', 'zh-TW': '漫長煎熬', en: 'Minute-Scale Wait' },
-      comment: {
-        'zh-CN': '等待时间正式跨入分钟级. 等得花都谢了. 别干盯着屏幕看了.',
-        'zh-TW': '等待時間正式跨入分鐘級. 等得花都謝了. 別乾盯著螢幕看了.',
-        en: 'Waiting has crossed into minutes; stop staring at the cursor.'
-      }
+      title: '漫长煎熬',
+      comment: '等待时间正式跨入分钟级. 等得花都谢了. 别干盯着屏幕看了.'
     },
     {
       id: 'extreme',
@@ -11230,12 +9745,8 @@
       color: '#DC2626',
       severity: 'critical',
       glyph: '✕',
-      title: { 'zh-CN': '极度漫长', 'zh-TW': '極度漫長', en: 'Extreme Wait' },
-      comment: {
-        'zh-CN': '已经等了 {elapsed}. 进度条仿佛静止. 活还得干. 这边建议先去隔壁开个 Claude、Codex 或豆包救救急吧.',
-        'zh-TW': '已經等了 {elapsed}. 進度條彷彿靜止. 工作還得進行. 這邊建議先去隔壁開個 Claude、Codex 或豆包應急吧.',
-        en: 'Waited {elapsed} with a frozen progress bar; consider switching to Claude, Codex, or Doubao if work cannot wait.'
-      }
+      title: '极度漫长',
+      comment: '已经等了 {elapsed}. 进度条仿佛静止. 活还得干. 这边建议先去隔壁开个 Claude、Codex 或豆包救救急吧.'
     },
     {
       id: 'century',
@@ -11243,12 +9754,8 @@
       color: '#DC2626',
       severity: 'critical',
       glyph: '✕',
-      title: { 'zh-CN': '世纪等待', 'zh-TW': '世紀等待', en: 'Over 10 Minutes' },
-      comment: {
-        'zh-CN': '突破十分钟大关. 已经分不清是在推理还是在挂机. 别耽误干活了. 赶紧去用 Claude、Codex 或豆包吧.',
-        'zh-TW': '突破十分鐘大關. 已經分不清是在推理還是在掛機. 別耽誤工作了. 趕緊去用 Claude、Codex 或豆包吧.',
-        en: 'Over 10 minutes without a first token; unclear if reasoning or idling. Consider using Claude, Codex, or Doubao.'
-      }
+      title: '世纪等待',
+      comment: '突破十分钟大关. 已经分不清是在推理还是在挂机. 别耽误干活了. 赶紧去用 Claude、Codex 或豆包吧.'
     }
   ];
 
@@ -11258,84 +9765,56 @@
       maxExclusive: 5,
       color: '#10B981',
       severity: 'good',
-      title: { 'zh-CN': '瞬时完成', 'zh-TW': '瞬時完成', en: 'Instant Finish' },
-      comment: {
-        'zh-CN': '刚眨眼就搞定了. 适合轻量化问答或小片段补全.',
-        'zh-TW': '剛眨眼就搞定了. 適合輕量化問答或小片段補全.',
-        en: 'Finished in a blink; well-suited for quick Q&A or short edits.'
-      }
+      title: '瞬时完成',
+      comment: '刚眨眼就搞定了. 适合轻量化问答或小片段补全.'
     },
     {
       id: 'routine',
       maxExclusive: 30,
       color: '#10B981',
       severity: 'good',
-      title: { 'zh-CN': '常规耗时', 'zh-TW': '常規耗時', en: 'Routine Turn' },
-      comment: {
-        'zh-CN': '喝口水的功夫. 日常写段代码或改个 Bug 的正常节奏.',
-        'zh-TW': '喝口水的工夫. 日常寫段程式碼或修個 Bug 的正常節奏.',
-        en: 'Time for a sip of water; normal cadence for daily coding or bug fixes.'
-      }
+      title: '常规耗时',
+      comment: '喝口水的功夫. 日常写段代码或改个 Bug 的正常节奏.'
     },
     {
       id: 'deep',
       maxExclusive: 120,
       color: '#3B82F6',
       severity: 'fast',
-      title: { 'zh-CN': '深度处理', 'zh-TW': '深度處理', en: 'Deep Work' },
-      comment: {
-        'zh-CN': '开始动真格了. 通常是在做长文输出或复杂逻辑推理.',
-        'zh-TW': '開始動真格了. 通常是在做長文輸出或複雜邏輯推理.',
-        en: 'Substantial turn duration; typical of long outputs or multi-step reasoning.'
-      }
+      title: '深度处理',
+      comment: '开始动真格了. 通常是在做长文输出或复杂逻辑推理.'
     },
     {
       id: 'long_run',
       maxExclusive: 600,
       color: '#F59E0B',
       severity: 'warn',
-      title: { 'zh-CN': '长程运行', 'zh-TW': '長程運行', en: 'Long Run' },
-      comment: {
-        'zh-CN': '进入长线作战. 如果是大体量任务还算合理. 要是简单输出就有点磨叽了.',
-        'zh-TW': '進入長線作戰. 如果是大體量任務還算合理. 要是簡單輸出就有點磨蹭了.',
-        en: 'Multi-minute turn; reasonable for heavy tasks, sluggish if output was tiny.'
-      }
+      title: '长程运行',
+      comment: '进入长线作战. 如果是大体量任务还算合理. 要是简单输出就有点磨叽了.'
     },
     {
       id: 'heavy',
       maxExclusive: 1800,
       color: '#F59E0B',
       severity: 'warn',
-      title: { 'zh-CN': '重度攻坚', 'zh-TW': '重度攻堅', en: 'Heavy Grind' },
-      comment: {
-        'zh-CN': '跑了十几分钟大工程. 希望最终产出对得起这度电和耐心.',
-        'zh-TW': '跑了十幾分鐘大工程. 希望最終產出對得起這度電和耐心.',
-        en: '10–30 minute marathon; hopefully the result justifies the patience.'
-      }
+      title: '重度攻坚',
+      comment: '跑了十几分钟大工程. 希望最终产出对得起这度电和耐心.'
     },
     {
       id: 'marathon',
       maxExclusive: 3600,
       color: '#EF4444',
       severity: 'danger',
-      title: { 'zh-CN': '超长耐久', 'zh-TW': '超長耐久', en: 'Ultra-Long' },
-      comment: {
-        'zh-CN': '半小时起步的持久战. 这已经不是在聊天. 是在跑批处理任务了.',
-        'zh-TW': '半小時起步的持久戰. 這已經不是在聊天. 是在跑批次處理任務了.',
-        en: 'Over 30 minutes; feels more like a batch pipeline than chat.'
-      }
+      title: '超长耐久',
+      comment: '半小时起步的持久战. 这已经不是在聊天. 是在跑批处理任务了.'
     },
     {
       id: 'overtime',
       maxExclusive: Infinity,
       color: '#DC2626',
       severity: 'critical',
-      title: { 'zh-CN': '跨时鏖战', 'zh-TW': '跨時鏖戰', en: 'Over an Hour' },
-      comment: {
-        'zh-CN': '干了一个多小时. 建议结合真实进度与产出检查是否出现无意义空转.',
-        'zh-TW': '跑了一個多小時. 建議結合真實進度與產出檢查是否出現無意義空轉.',
-        en: 'Exceeded 60 minutes; worth checking actual progress vs idle stalls.'
-      }
+      title: '跨时鏖战',
+      comment: '干了一个多小时. 建议结合真实进度与产出检查是否出现无意义空转.'
     }
   ];
 
@@ -11346,12 +9825,8 @@
       minInclusive: 90,
       color: '#8B5CF6',
       severity: 'epic',
-      title: { 'zh-CN': 'S 级 · 帕累托最优', 'zh-TW': 'S 級 · 柏拉圖最優', en: 'Grade S · Optimal' },
-      comment: {
-        'zh-CN': '响应、吞吐、体量全线拉满. 几乎零摩擦的高效生产力状态.',
-        'zh-TW': '回應、吞吐、體量全線拉滿. 幾乎零摩擦的高效生產力狀態.',
-        en: 'Top response speed, throughput, and scale efficiency with minimal friction.'
-      }
+      title: 'S 级 · 帕累托最优',
+      comment: '响应、吞吐、体量全线拉满. 几乎零摩擦的高效生产力状态.'
     },
     {
       grade: 'A',
@@ -11359,12 +9834,8 @@
       minInclusive: 75,
       color: '#3B82F6',
       severity: 'fast',
-      title: { 'zh-CN': 'A 级 · 高效稳健', 'zh-TW': 'A 級 · 高效穩健', en: 'Grade A · High Efficiency' },
-      comment: {
-        'zh-CN': '发挥非常扎实. 时间和算力都花在了刀刃上. 干活很顺手.',
-        'zh-TW': '發揮非常紮實. 時間和算力都花在了刀刃上. 做事很順手.',
-        en: 'Solid responsiveness and throughput; compute well spent.'
-      }
+      title: 'A 级 · 高效稳健',
+      comment: '发挥非常扎实. 时间和算力都花在了刀刃上. 干活很顺手.'
     },
     {
       grade: 'B',
@@ -11372,12 +9843,8 @@
       minInclusive: 60,
       color: '#10B981',
       severity: 'good',
-      title: { 'zh-CN': 'B 级 · 均衡达标', 'zh-TW': 'B 級 · 均衡達標', en: 'Grade B · Balanced' },
-      comment: {
-        'zh-CN': '整体表现中规中矩. 如果任务本身很重. 这个耗时完全在情理之中.',
-        'zh-TW': '整體表現中規中矩. 如果任務本身很重. 這個耗時完全在情理之中.',
-        en: 'Balanced overall; reasonable turnaround given task size.'
-      }
+      title: 'B 级 · 均衡达标',
+      comment: '整体表现中规中矩. 如果任务本身很重. 这个耗时完全在情理之中.'
     },
     {
       grade: 'C',
@@ -11385,12 +9852,8 @@
       minInclusive: 40,
       color: '#F59E0B',
       severity: 'warn',
-      title: { 'zh-CN': 'C 级 · 边际递减', 'zh-TW': 'C 級 · 邊際遞減', en: 'Grade C · Mediocre' },
-      comment: {
-        'zh-CN': '效率开始打折了. 要么是任务确实吃重. 要么是前期思考等待磨蹭了半天.',
-        'zh-TW': '效率開始打折了. 要麼是任務確實吃重. 要麼是前期思考等待磨蹭了半天.',
-        en: 'Noticeable friction from either heavy workload or long initial waiting.'
-      }
+      title: 'C 级 · 边际递减',
+      comment: '效率开始打折了. 要么是任务确实吃重. 要么是前期思考等待磨蹭了半天.'
     },
     {
       grade: 'D',
@@ -11398,12 +9861,8 @@
       minInclusive: 20,
       color: '#EF4444',
       severity: 'danger',
-      title: { 'zh-CN': 'D 级 · 低效失衡', 'zh-TW': 'D 級 · 低效失衡', en: 'Grade D · Inefficient' },
-      comment: {
-        'zh-CN': '投入产出比偏低. 明显感觉在空转等进度. 体感已经开始烦躁了.',
-        'zh-TW': '投入產出比偏低. 明顯感覺在空轉等進度. 體感已經開始煩躁了.',
-        en: 'Low efficiency relative to wait time; frustrating idle ratio.'
-      }
+      title: 'D 级 · 低效失衡',
+      comment: '投入产出比偏低. 明显感觉在空转等进度. 体感已经开始烦躁了.'
     },
     {
       grade: 'F',
@@ -11411,16 +9870,12 @@
       minInclusive: 0,
       color: '#DC2626',
       severity: 'critical',
-      title: { 'zh-CN': 'F 级 · 效能崩盘', 'zh-TW': 'F 級 · 效能崩盤', en: 'Grade F · Collapsed' },
-      comment: {
-        'zh-CN': '极其抽象的表现——活没干多少. 时间全耗在干等上了. 这边建议直接打开 Claude、Codex 或豆包救救急吧.',
-        'zh-TW': '極其抽象的表現——事沒幹多少. 時間全耗在乾等上了. 這邊建議直接打開 Claude、Codex 或豆包應急吧.',
-        en: 'Severe wait-to-output imbalance; consider using Claude, Codex, or Doubao if stalled.'
-      }
+      title: 'F 级 · 效能崩盘',
+      comment: '极其抽象的表现——活没干多少. 时间全耗在干等上了. 这边建议直接打开 Claude、Codex 或豆包救救急吧.'
     }
   ];
 
-  function pickLeftClosedTier(tiers, value, lang = 'zh-CN') {
+  function pickLeftClosedTier(tiers, value) {
     const v = Number(value);
     if (!Number.isFinite(v) || v < 0) return null;
     for (const tier of tiers) {
@@ -11430,8 +9885,8 @@
           color: tier.color,
           severity: tier.severity,
           glyph: tier.glyph || '⚡',
-          title: pickI18nText(tier.title, lang),
-          comment: pickI18nText(tier.comment, lang)
+          title: tier.title,
+          comment: tier.comment
         };
       }
     }
@@ -11441,24 +9896,24 @@
       color: last.color,
       severity: last.severity,
       glyph: last.glyph || '⚡',
-      title: pickI18nText(last.title, lang),
-      comment: pickI18nText(last.comment, lang)
+      title: last.title,
+      comment: last.comment
     };
   }
 
-  function classifyStreamSpeedTier(streamSpeed, lang = 'zh-CN') {
-    return pickLeftClosedTier(ELV91_STREAM_SPEED_TIERS, streamSpeed, lang);
+  function classifyStreamSpeedTier(streamSpeed) {
+    return pickLeftClosedTier(ELV91_STREAM_SPEED_TIERS, streamSpeed);
   }
 
-  function classifyTtftTier(ttftSec, lang = 'zh-CN') {
-    return pickLeftClosedTier(ELV91_TTFT_TIERS, ttftSec, lang);
+  function classifyTtftTier(ttftSec) {
+    return pickLeftClosedTier(ELV91_TTFT_TIERS, ttftSec);
   }
 
-  function classifyDurationTier(durationSec, lang = 'zh-CN') {
-    return pickLeftClosedTier(ELV91_DURATION_TIERS, durationSec, lang);
+  function classifyDurationTier(durationSec) {
+    return pickLeftClosedTier(ELV91_DURATION_TIERS, durationSec);
   }
 
-  function classifyEfficiencyGrade(score, lang = 'zh-CN') {
+  function classifyEfficiencyGrade(score) {
     const s = Number(score);
     if (!Number.isFinite(s) || s < 0) return null;
     for (const g of ELV91_EFFICIENCY_GRADES) {
@@ -11468,8 +9923,8 @@
           color: g.color,
           severity: g.severity,
           glyph: g.glyph || '⚡',
-          title: pickI18nText(g.title, lang),
-          comment: pickI18nText(g.comment, lang)
+          title: g.title,
+          comment: g.comment
         };
       }
     }
@@ -11479,8 +9934,8 @@
       color: last.color,
       severity: last.severity,
       glyph: last.glyph || '✕',
-      title: pickI18nText(last.title, lang),
-      comment: pickI18nText(last.comment, lang)
+      title: last.title,
+      comment: last.comment
     };
   }
 
@@ -11559,7 +10014,7 @@
    * 计算 ELV-91 综合体验指数 E ∈ [0, 100]（Weber-Fechner + Hill Log-Logistic + Cobb-Douglas）。
    * 若缺少必需指标或满足极端小样本门槛（outputTokens < 15 && totalDurationSec < 2），不强行补造分数。
    */
-  function calculateExperienceScore(input = {}, lang = 'zh-CN') {
+  function calculateExperienceScore(input = {}) {
     const outRaw = input.outputTokens;
     const outputTokens = (outRaw !== undefined && outRaw !== null && Number.isFinite(Number(outRaw))) ? Number(outRaw) : null;
     const inRaw = input.totalInputTokens ?? input.inputTokens;
@@ -11620,7 +10075,7 @@
     const w3 = 1 - w1 - w2;
     const score = Math.round(100 * Math.pow(S_resp, w1) * Math.pow(S_speed, w2) * Math.pow(S_dur, w3) * 10) / 10;
     const clampedScore = Math.max(0, Math.min(100, score));
-    const tier = classifyEfficiencyGrade(clampedScore, lang);
+    const tier = classifyEfficiencyGrade(clampedScore);
 
     return {
       available: true,
@@ -11650,9 +10105,7 @@
    * 覆盖：等待首字(waiting) / 流式生成中(streaming) / 已完成(final) / 异常(canceled, failed, exceeded, network, idle)。
    * 严格执行：左闭右开区间、TTFT > 30s 木桶优先警示、样本不足与缺失兜底、真实间隔方差平稳判定、防错因/重连承诺。
    */
-  function evaluateGenerationExperience(rawInput = {}, lang = 'zh-CN') {
-    const isEn = lang === 'en';
-    const isTw = lang === 'zh-TW';
+  function evaluateGenerationExperience(rawInput = {}) {
     const input = rawInput && typeof rawInput === 'object' ? rawInput : {};
     const outcome = String(input.outcomeStatus || input.status || '').toLowerCase();
 
@@ -11686,9 +10139,9 @@
       ? Number((Math.min(100, Math.max(0, (ttftSec / totalDurationSec) * 100))).toFixed(1))
       : null;
 
-    const ttftFormatted = ttftSec !== null ? formatHumanDuration(ttftSec, lang) : '—';
-    const durationFormatted = totalDurationSec !== null ? formatHumanDuration(totalDurationSec, lang) : '—';
-    const elapsedFormatted = elapsedSec !== null ? formatHumanDuration(elapsedSec, lang) : '—';
+    const ttftFormatted = ttftSec !== null ? formatHumanDuration(ttftSec) : '—';
+    const durationFormatted = totalDurationSec !== null ? formatHumanDuration(totalDurationSec) : '—';
+    const elapsedFormatted = elapsedSec !== null ? formatHumanDuration(elapsedSec) : '—';
 
     let phase = input.phase || '';
     if (!phase) {
@@ -11708,16 +10161,14 @@
         phase: 'queued',
         scoreRuleVersion: ELV91_SCORE_RULE_VERSION,
         badge: {
-          text: isEn ? 'Queued' : (isTw ? '排隊中' : '排队中'),
+          text: '排队中',
           color: '#9CA3AF',
           severity: 'neutral',
           glyph: '⏳'
         },
-        shortTitle: isEn ? 'Queued' : (isTw ? '排隊中' : '排队中'),
-        comment: isEn
-          ? 'Message queued behind active turn; TTFT clock will start only after dispatch.'
-          : (isTw ? '訊息排隊等待前序生成結束，尚未計入首字延遲.' : '消息排队等待前序生成结束，尚未计入首字延迟.'),
-        subLabel: isEn ? 'Queued before dispatch' : (isTw ? '排隊等待調度' : '排队等待调度'),
+        shortTitle: '排队中',
+        comment: '消息排队等待前序生成结束，尚未计入首字延迟.',
+        subLabel: '排队等待调度',
         elapsedFormatted: '—',
         ttftFormatted: '—',
         durationFormatted: '—',
@@ -11738,16 +10189,14 @@
         phase: 'remote_unavailable',
         scoreRuleVersion: ELV91_SCORE_RULE_VERSION,
         badge: {
-          text: isEn ? 'Remote' : (isTw ? '遠端對話' : '远程对话'),
+          text: '远程对话',
           color: '#9CA3AF',
           severity: 'neutral',
           glyph: '☁'
         },
-        shortTitle: isEn ? 'Remote Session' : (isTw ? '遠端對話無法測速' : '远程对话无法测速'),
-        comment: isEn
-          ? 'Remote/cloud conversation; no local trace is written, so latency and throughput cannot be measured.'
-          : (isTw ? '目前為遠端/雲端對話，本機無寫入紀錄，無法取得耗時與輸出速度資料.' : '当前为远程/云端对话，本地无写入记录，无法获取耗时与输出速度数据.'),
-        subLabel: isEn ? 'No local metrics available' : (isTw ? '本機無計量依據' : '本地无计量依据'),
+        shortTitle: '远程对话无法测速',
+        comment: '当前为远程/云端对话，本地无写入记录，无法获取耗时与输出速度数据.',
+        subLabel: '本地无计量依据',
         elapsedFormatted: '—',
         ttftFormatted: '—',
         durationFormatted: '—',
@@ -11768,16 +10217,14 @@
         phase: 'idle',
         scoreRuleVersion: ELV91_SCORE_RULE_VERSION,
         badge: {
-          text: isEn ? 'Standby' : (isTw ? '待生成' : '待生成'),
+          text: '待生成',
           color: '#9CA3AF',
           severity: 'neutral',
           glyph: '⚡'
         },
-        shortTitle: isEn ? 'Standby' : '待生成',
-        comment: isEn
-          ? 'Waiting for model output to evaluate first-token wait and streaming throughput.'
-          : (isTw ? '等待首次模型輸出產生首字延遲與純流式速度評估.' : '等待首次模型输出产生首字延迟与纯流式速度评估.'),
-        subLabel: isEn ? 'No data yet' : (isTw ? '暫無即時生成資料' : '暂无本次生成数据'),
+        shortTitle: '待生成',
+        comment: '等待首次模型输出产生首字延迟与纯流式速度评估.',
+        subLabel: '暂无本次生成数据',
         elapsedFormatted: '—',
         ttftFormatted: '—',
         durationFormatted: '—',
@@ -11795,9 +10242,7 @@
     if (phase === 'canceled' || phase === 'failed') {
       const isCanc = phase === 'canceled';
       const baseColor = isCanc ? '#9CA3AF' : '#EF4444';
-      const titleTxt = isCanc
-        ? (isEn ? 'Interrupted' : (isTw ? '已中斷' : '已中断'))
-        : (isEn ? 'Request Failed' : (isTw ? '請求失敗' : '请求失败'));
+      const titleTxt = isCanc ? '已中断' : '请求失败';
       const reasonTxt = input.error ? String(input.error).slice(0, 120) : '';
       return {
         phase,
@@ -11805,20 +10250,20 @@
         badge: { text: titleTxt, color: baseColor, severity: isCanc ? 'neutral' : 'danger', glyph: isCanc ? '⏸' : '✕' },
         shortTitle: titleTxt,
         comment: isCanc
-          ? (isEn ? 'The request was canceled before normal completion; efficiency score is omitted.' : (isTw ? '本次請求未正常完成即中斷. 略過綜合評分.' : '本次请求未正常完成即中断. 跳过综合效率评分.'))
-          : (reasonTxt || (isEn ? 'Request failed; throughput and efficiency score are omitted.' : (isTw ? '本次請求異常結束. 略過速度與綜合評分.' : '本次请求异常结束. 跳过速度与综合评分.'))),
+          ? '本次请求未正常完成即中断. 跳过综合效率评分.'
+          : (reasonTxt || '本次请求异常结束. 跳过速度与综合评分.'),
         subLabel: ttftSec !== null
-          ? (isEn ? `TTFT ${ttftFormatted} · Score omitted` : (isTw ? `首字 ${ttftFormatted} · 略過評分` : `首字 ${ttftFormatted} · 跳过综合评分`))
-          : (isEn ? 'Score omitted' : (isTw ? '略過綜合評分' : '跳过综合评分')),
+          ? `首字 ${ttftFormatted} · 跳过综合评分`
+          : '跳过综合评分',
         elapsedFormatted,
         ttftFormatted,
         durationFormatted,
         ttftRatioPct,
         streamSpeed,
         overallTps,
-        ttftTier: ttftSec !== null ? classifyTtftTier(ttftSec, lang) : null,
+        ttftTier: ttftSec !== null ? classifyTtftTier(ttftSec) : null,
         speedTier: null,
-        durationTier: totalDurationSec !== null ? classifyDurationTier(totalDurationSec, lang) : null,
+        durationTier: totalDurationSec !== null ? classifyDurationTier(totalDurationSec) : null,
         stability: computeStreamStability({}),
         efficiency: { available: false, skippedReason: phase, score: null, grade: null, tier: null, ruleVersion: ELV91_SCORE_RULE_VERSION }
       };
@@ -11827,23 +10272,20 @@
     // 阶段 1：仍在等待首字 (waiting)
     if (phase === 'waiting') {
       const waitSec = elapsedSec ?? 0;
-      const waitFmt = formatHumanDuration(waitSec, lang);
-      const tTier = classifyTtftTier(waitSec, lang);
+      const waitFmt = formatHumanDuration(waitSec);
+      const tTier = classifyTtftTier(waitSec);
       let color = '#9CA3AF';
       let severity = 'neutral';
       let glyph = '⏳';
-      let shortTitle = isEn ? 'Awaiting First Token' : '等待首字';
-      let comment = isEn
-        ? `Waiting for response (${waitSec.toFixed(1)}s elapsed); rate evaluation paused.`
-        : (isTw ? `正在等待回應. 已等待 ${waitSec.toFixed(1)}s. 尚未收到首個字元. 暫不評估速率.` : `正在等待响应. 已等待 ${waitSec.toFixed(1)}s. 尚未收到首个字符. 暂不评估速率.`);
+      let shortTitle = '等待首字';
+      let comment = `正在等待响应. 已等待 ${waitSec.toFixed(1)}s. 尚未收到首个字符. 暂不评估速率.`;
       if (waitSec >= 10 && tTier) {
         color = tTier.color;
         severity = tTier.severity;
         glyph = tTier.glyph;
         shortTitle = tTier.title;
         const tplComment = tTier.comment.replace('{elapsed}', waitFmt);
-        const suffix = isEn ? ` (${waitFmt} elapsed).` : (isTw ? ` 已累計等待 ${waitFmt}.` : ` 已累计等待 ${waitFmt}.`);
-        comment = `${tplComment}${suffix}`;
+        comment = `${tplComment} 已累计等待 ${waitFmt}.`;
       }
       return {
         phase: 'waiting',
@@ -11851,7 +10293,7 @@
         badge: { text: shortTitle, color, severity, glyph },
         shortTitle,
         comment,
-        subLabel: isEn ? 'First token pending · Timing' : (isTw ? '首字未達 · 計時中' : '首字未达 · 计时中'),
+        subLabel: '首字未达 · 计时中',
         elapsedFormatted: waitFmt,
         ttftFormatted: waitFmt,
         durationFormatted: '—',
@@ -11867,9 +10309,9 @@
     }
 
     // 已拿到首字之后（streaming 或 final）先算核心组件
-    const ttftTier = ttftSec !== null ? classifyTtftTier(ttftSec, lang) : null;
-    const speedTier = streamSpeed !== null ? classifyStreamSpeedTier(streamSpeed, lang) : null;
-    const durationTier = totalDurationSec !== null ? classifyDurationTier(totalDurationSec, lang) : null;
+    const ttftTier = ttftSec !== null ? classifyTtftTier(ttftSec) : null;
+    const speedTier = streamSpeed !== null ? classifyStreamSpeedTier(streamSpeed) : null;
+    const durationTier = totalDurationSec !== null ? classifyDurationTier(totalDurationSec) : null;
     const stability = computeStreamStability({
       chunkCount: input.chunkCount ?? input.chunks,
       chunkIntervalsMs: input.chunkIntervalsMs,
@@ -11886,7 +10328,7 @@
         streamingSec,
         totalDurationSec,
         streamSpeed
-      }, lang)
+      })
       : { available: false, skippedReason: 'streaming', score: null, grade: null, tier: null, ruleVersion: ELV91_SCORE_RULE_VERSION };
 
     // 按规则 2 / 3 / 4 判断实时速度与首字等待展示评价
@@ -11906,12 +10348,8 @@
     let evalComment = '';
     let subLabel = '';
 
-    const ratioSuffix = ttftRatioPct !== null
-      ? (isEn ? ` (${ttftRatioPct}% of turn)` : (isTw ? `佔總耗時 ${ttftRatioPct}%` : `占用了 ${ttftRatioPct}% 的时间`))
-      : '';
-    const stableSuffix = stability.isStable
-      ? (isEn ? ' · Steady output' : (isTw ? ' · 輸出平穩' : ' · 输出平稳'))
-      : '';
+    const ratioSuffix = ttftRatioPct !== null ? `占用了 ${ttftRatioPct}% 的时间` : '';
+    const stableSuffix = stability.isStable ? ' · 输出平稳' : '';
 
     if (isLongTtft) {
       // 规则 2：首字 > 30s 木桶优先警示规则（若流式样本过短或无有效速率，不把短窗口突发换算当作后续极快）
@@ -11922,65 +10360,41 @@
       if (hasMissingSpeed || isSampleSparse) {
         evalTitle = ttftTier.title;
         if (isShortStreamOnly && shortWindowEstimateSpeed !== null) {
-          evalComment = isEn
-            ? `${baseWaitComment} First token took ${ttftFormatted}${ratioSuffix ? ` (${ratioSuffix})` : ''}; streaming window too short (${streamingSec.toFixed(2)}s across ${outputTokens} tokens), short-window speed omitted.`
-            : (isTw ? `${baseWaitComment} 首字苦等 ${ttftFormatted}${ratioSuffix ? `（${ratioSuffix}）` : ''}. 流式持續時間過短（僅 ${streamingSec.toFixed(2)}s，共輸出 ${outputTokens} tokens），不作高速評級.` : `${baseWaitComment} 首字苦等 ${ttftFormatted}${ratioSuffix ? `（${ratioSuffix}）` : ''}. 流式持续时间过短（仅 ${streamingSec.toFixed(2)}s，共输出 ${outputTokens} tokens），不作高速评级.`);
-          subLabel = isEn
-            ? `TTFT ${ttftFormatted} · Short stream (${streamingSec.toFixed(2)}s)`
-            : (isTw ? `首字 ${ttftFormatted} · 短時窗樣本 (${streamingSec.toFixed(2)}s)` : `首字 ${ttftFormatted} · 短窗口样本 (${streamingSec.toFixed(2)}s)`);
+          evalComment = `${baseWaitComment} 首字苦等 ${ttftFormatted}${ratioSuffix ? `（${ratioSuffix}）` : ''}. 流式持续时间过短（仅 ${streamingSec.toFixed(2)}s，共输出 ${outputTokens} tokens），不作高速评级.`;
+          subLabel = `首字 ${ttftFormatted} · 短窗口样本 (${streamingSec.toFixed(2)}s)`;
         } else {
-          evalComment = isEn
-            ? `${baseWaitComment} First token took ${ttftFormatted}${ratioSuffix ? ` (${ratioSuffix})` : ''}; streaming throughput unavailable.`
-            : (isTw ? `${baseWaitComment} 首字苦等 ${ttftFormatted}${ratioSuffix ? `（${ratioSuffix}）` : ''}. 暫無有效後續流速資料.` : `${baseWaitComment} 首字苦等 ${ttftFormatted}${ratioSuffix ? `（${ratioSuffix}）` : ''}. 暂无有效后续流速数据.`);
-          subLabel = isEn
-            ? `TTFT ${ttftFormatted} · Rate unavailable`
-            : (isTw ? `首字 ${ttftFormatted} · 暫無有效流速` : `首字 ${ttftFormatted} · 暂无有效流速`);
+          evalComment = `${baseWaitComment} 首字苦等 ${ttftFormatted}${ratioSuffix ? `（${ratioSuffix}）` : ''}. 暂无有效后续流速数据.`;
+          subLabel = `首字 ${ttftFormatted} · 暂无有效流速`;
         }
       } else if (streamSpeed >= 30) {
-        const fastPhrase = streamSpeed >= 80
-          ? (isEn ? 'Fast Stream' : (isTw ? '後續極快' : '后续极快'))
-          : (isEn ? 'Steady Stream' : (isTw ? '後續流暢' : '后续流畅'));
+        const fastPhrase = streamSpeed >= 80 ? '后续极快' : '后续流畅';
         evalTitle = `${ttftTier.title} · ${fastPhrase}`;
-        evalComment = isEn
-          ? `${baseWaitComment} Though streaming reached ${streamSpeed} tok/s, waiting ${ttftFormatted} took ${ttftRatioPct != null ? ttftRatioPct + '%' : 'most'} of total time.`
-          : (isTw ? `${baseWaitComment} 雖然開始吐字後速率達 ${streamSpeed} tok/s. 但首字苦等 ${ttftFormatted}${ratioSuffix ? ` ${ratioSuffix}` : ''}.` : `${baseWaitComment} 虽然开始吐字后速率达 ${streamSpeed} tok/s. 但首字苦等 ${ttftFormatted}${ratioSuffix ? ` ${ratioSuffix}` : ''}.`);
-        subLabel = (isEn ? `TTFT ${ttftFormatted} · Stream ${streamSpeed} tok/s` : `首字 ${ttftFormatted} · 流式 ${streamSpeed} tok/s`) + stableSuffix;
+        evalComment = `${baseWaitComment} 虽然开始吐字后速率达 ${streamSpeed} tok/s. 但首字苦等 ${ttftFormatted}${ratioSuffix ? ` ${ratioSuffix}` : ''}.`;
+        subLabel = `首字 ${ttftFormatted} · 流式 ${streamSpeed} tok/s${stableSuffix}`;
       } else {
-        const worseTitle = streamSpeed < 1 && speedTier ? speedTier.title : `${ttftTier.title} · ${isEn ? 'Slow Stream' : (isTw ? '後續也慢' : '后续也慢')}`;
+        const worseTitle = streamSpeed < 1 && speedTier ? speedTier.title : `${ttftTier.title} · 后续也慢`;
         evalTitle = worseTitle;
-        evalComment = isEn
-          ? `${baseWaitComment} Subsequent streaming also crawled at ${streamSpeed} tok/s.`
-          : (isTw ? `${baseWaitComment} 開始吐字後速率也僅有 ${streamSpeed} tok/s.` : `${baseWaitComment} 开始吐字后速率也仅有 ${streamSpeed} tok/s.`);
-        subLabel = (isEn ? `TTFT ${ttftFormatted} · Stream ${streamSpeed} tok/s` : `首字 ${ttftFormatted} · 流式 ${streamSpeed} tok/s`) + stableSuffix;
+        evalComment = `${baseWaitComment} 开始吐字后速率也仅有 ${streamSpeed} tok/s.`;
+        subLabel = `首字 ${ttftFormatted} · 流式 ${streamSpeed} tok/s${stableSuffix}`;
       }
     } else if (isSampleSparse || hasMissingSpeed) {
       // 规则 3：样本/数据不足兜底（严格区分“仅输出字少”与“流式持续时间过短”）
       evalColor = '#9CA3AF';
       evalSeverity = 'neutral';
       evalGlyph = '⏳';
-      evalTitle = isShortStreamOnly
-        ? (isEn ? 'Short Stream Sample' : (isTw ? '流式時長過短' : '流式时长过短'))
-        : (isEn ? 'Insufficient Sample' : (isTw ? '樣本過少' : '样本过少'));
+      evalTitle = isShortStreamOnly ? '流式时长过短' : '样本过少';
       if (hasMissingSpeed) {
-        evalComment = isEn
-          ? `TTFT was ${ttftFormatted}; missing effective streaming window or token count to compute throughput.`
-          : (isTw ? `本次首字耗時 ${ttftFormatted}. 缺少有效流式階段耗時或輸出量. 暫不計算流式速率.` : `本次首字耗时 ${ttftFormatted}. 缺少有效流式阶段耗时或输出量. 暂不计算流式速率.`);
+        evalComment = `本次首字耗时 ${ttftFormatted}. 缺少有效流式阶段耗时或输出量. 暂不计算流式速率.`;
       } else if (isShortStreamOnly) {
-        evalComment = isEn
-          ? `Streaming duration too short (${streamingSec.toFixed(2)}s across ${outputTokens} tokens); short-window speed is omitted from main display.`
-          : (isTw ? `流式持續時間過短（僅 ${streamingSec.toFixed(2)}s，共輸出 ${outputTokens} tokens），短視窗速率易偏高，不作為主指標展示.` : `流式持续时间过短（仅 ${streamingSec.toFixed(2)}s，共输出 ${outputTokens} tokens），短窗口速率易偏高，不作为主指标展示.`);
+        evalComment = `流式持续时间过短（仅 ${streamingSec.toFixed(2)}s，共输出 ${outputTokens} tokens），短窗口速率易偏高，不作为主指标展示.`;
       } else if (lowStreamTokens && !shortStreamTime) {
-        evalComment = isEn
-          ? `Too few output tokens (only ${outputTokens} tokens); speed metric is not representative.`
-          : (isTw ? `字太少測不準. 本次僅輸出 ${outputTokens} tokens. 速率指標不具備參考價值.` : `字太少测不出. 本次仅输出 ${outputTokens} tokens. 速率指标不具备参考价值.`);
+        evalComment = `字太少测不出. 本次仅输出 ${outputTokens} tokens. 速率指标不具备参考价值.`;
       } else {
-        evalComment = isEn
-          ? `Insufficient sample (only ${outputTokens} tokens & short ${streamingSec.toFixed(2)}s window); speed metric is not representative.`
-          : (isTw ? `樣本過少測不準. 本次僅輸出 ${outputTokens} tokens 且流式耗時極短 (${streamingSec.toFixed(2)}s). 速率指標不具備參考價值.` : `样本不足测不出. 本次仅输出 ${outputTokens} tokens 且流式耗时极短 (${streamingSec.toFixed(2)}s). 速率指标不具备参考价值.`);
+        evalComment = `样本不足测不出. 本次仅输出 ${outputTokens} tokens 且流式耗时极短 (${streamingSec.toFixed(2)}s). 速率指标不具备参考价值.`;
       }
       subLabel = ttftSec !== null
-        ? (isEn ? `TTFT ${ttftFormatted} · Stability skipped` : (isTw ? `首字 ${ttftFormatted} · 略過穩定性評估` : `首字 ${ttftFormatted} · 跳过稳定性评估`))
-        : (isEn ? 'Stability skipped' : (isTw ? '略過穩定性評估' : '跳过稳定性评估'));
+        ? `首字 ${ttftFormatted} · 跳过稳定性评估`
+        : '跳过稳定性评估';
     } else {
       // 规则 4：常规组合（TTFT <= 30s 且样本充足）
       evalColor = speedTier.color;
@@ -11988,11 +10402,11 @@
       evalGlyph = speedTier.glyph;
       evalTitle = speedTier.title;
       const ttftExtra = (ttftSec !== null && ttftSec >= 10)
-        ? (isEn ? ` (First token waited ${ttftFormatted}.)` : (isTw ? ` (首字等待了 ${ttftFormatted}.)` : ` (首字等待了 ${ttftFormatted}.)`))
+        ? ` (首字等待了 ${ttftFormatted}.)`
         : '';
       evalComment = `${speedTier.comment}${ttftExtra}`;
-      const ttftPart = ttftSec !== null ? `${isEn ? 'TTFT' : '首字'} ${ttftFormatted} · ` : '';
-      subLabel = `${ttftPart}${isEn ? 'Stream' : '流式'} ${streamSpeed} tok/s${stableSuffix}`;
+      const ttftPart = ttftSec !== null ? `首字 ${ttftFormatted} · ` : '';
+      subLabel = `${ttftPart}流式 ${streamSpeed} tok/s${stableSuffix}`;
     }
 
     // 阶段 3 完成态主徽章：若 E 有效显示 E 分与等级；样本过少或缺失时显式兜底；流式进行中显示实时流速主档位
@@ -12005,16 +10419,14 @@
 
     if (phase === 'final') {
       if (efficiency.available && efficiency.tier) {
-        mainBadgeText = `${efficiency.score} ${isEn ? 'pts' : '分'} · ${efficiency.grade}`;
+        mainBadgeText = `${efficiency.score} 分 · ${efficiency.grade}`;
         mainBadgeColor = efficiency.tier.color;
         mainBadgeSeverity = efficiency.tier.severity;
         mainBadgeGlyph = efficiency.tier.glyph;
-        finalHeadline = `${efficiency.score} ${isEn ? 'pts' : '分'} · ${efficiency.tier.title}`;
+        finalHeadline = `${efficiency.score} 分 · ${efficiency.tier.title}`;
         finalComment = isLongTtft ? evalComment : efficiency.tier.comment;
       } else if (efficiency.skippedReason === 'insufficient_sample') {
-        mainBadgeText = isShortStreamOnly
-          ? (isEn ? 'Short Stream · No Score' : (isTw ? '時長過短 · 略過評分' : '流式过短 · 跳过综合评分'))
-          : (isEn ? 'Sparse · No Score' : (isTw ? '樣本過少 · 略過評分' : '样本过少 · 跳过综合评分'));
+        mainBadgeText = isShortStreamOnly ? '流式过短 · 跳过综合评分' : '样本过少 · 跳过综合评分';
         mainBadgeColor = isLongTtft ? evalColor : '#9CA3AF';
         mainBadgeSeverity = isLongTtft ? evalSeverity : 'neutral';
         mainBadgeGlyph = isLongTtft ? evalGlyph : '⏳';
@@ -12203,22 +10615,8 @@
     formatCompactDurationSec,
     summarizeTurnTiming,
     GEMINI_PRICING_TABLE,
-    setDynamicPricingCatalog,
-    setCustomPricingCatalog,
-    getDynamicPricingCatalog,
-    parseModelsDevPricingCatalog,
-    parseLiteLlmPricingCatalog,
-    mergePricingCatalogs,
     getEffectivePricingRules,
 
-    SUBSCRIPTION_ACQUISITION_PRESETS,
-    SUBSCRIPTION_TIER_SPECS,
-    SUBSCRIPTION_TIER_REGION_PRICES,
-    SUBSCRIPTION_REGIONS_PRESET,
-    resolvePlanSpecKey,
-    getPlanTierSpec,
-    getRegionPlanReferencePrice,
-    findRegionPreset,
     convertToCNY,
     convertCurrency,
     CURRENCY_SYMBOLS,
@@ -12259,15 +10657,12 @@
     resolveRequestRowSpeed,
     summarizeSessionSpeed,
     computeMedian,
-    summarizeSpeedByModel,
-    parseSpeedDateRange,
     MAX_SPEED_SAMPLES_PER_MODEL,
     calculateRequestApiCost,
     summarizeSessionRequestCosts,
     summarizeSessionHybridCost,
     summarizeApiCost,
     calculateReferenceModelCost,
-    resolveEffectivePlanStatus,
     parseUserPlanStatus,
     extractCallId,
     parseGeneratorCall,

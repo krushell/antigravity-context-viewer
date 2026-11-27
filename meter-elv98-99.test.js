@@ -380,7 +380,7 @@ test('ELV-98: meter-core buildContextTrendSeries 支持总量/增量、逐调用
   assert.equal(trunc.points[0].stepIndex, 8);
 });
 
-test('ELV-99: meter-collector defaultViewPrefs 9 字段清洗、磁盘往返与 savedHeatView 互不覆盖', () => {
+test('ELV-99: meter-collector defaultViewPrefs 8 字段清洗、磁盘往返与 savedHeatView 互不覆盖', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-elv99-collector-'));
   try {
     const def = collector.getPluginSettings(dir);
@@ -391,7 +391,6 @@ test('ELV-99: meter-collector defaultViewPrefs 9 字段清洗、磁盘往返与 
       defaultViewPrefs: {
         heatView: 'yearly',
         modelUsagePeriodDays: '30',
-        speedRangeDays: 'all',
         costScope: 'all',
         contextTrendMode: 'delta',
         contextTrendGranularity: 'turn',
@@ -405,7 +404,6 @@ test('ELV-99: meter-collector defaultViewPrefs 9 字段清洗、磁盘往返与 
     assert.deepEqual(loaded1.defaultViewPrefs, {
       heatView: 'yearly',
       modelUsagePeriodDays: 30,
-      speedRangeDays: 'all',
       costScope: 'all',
       contextTrendMode: 'delta',
       contextTrendGranularity: 'turn',
@@ -425,7 +423,6 @@ test('ELV-99: meter-collector defaultViewPrefs 9 字段清洗、磁盘往返与 
     const sanitized = collector.sanitizeDefaultViewPrefs({
       heatView: 'invalid',
       modelUsagePeriodDays: 999,
-      speedRangeDays: '5d',
       costScope: 'x',
       contextTrendMode: 'y',
       contextTrendGranularity: 'z',
@@ -439,7 +436,7 @@ test('ELV-99: meter-collector defaultViewPrefs 9 字段清洗、磁盘往返与 
   }
 });
 
-test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志排序、设为默认保存及模拟冷启动恢复与 en 零 CJK', async () => {
+test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志排序、设为默认保存及模拟冷启动恢复', async () => {
   const tl = core.groupSessionCallsByTurns([
     { stepIndex: 0, text: 'Prompt 1' },
     { stepIndex: 3, text: 'Prompt 2' },
@@ -528,10 +525,9 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
     h1.ensureEl('req-sort-speed').click();
     assert.match(tbody.children[0].children[11].textContent, /180/, '按速度降序后高速请求 r-small-fast 应排第一');
 
-    // 3. 修改全部 9 项默认偏好的特征字段，点击“设为默认”
+    // 3. 修改全部 8 项默认偏好的特征字段，点击“设为默认”
     api1.switchHeatView('monthly');
     h1.ensureEl('model-period-30d').click();
-    h1.ensureEl('speed-range-all').click();
     h1.ensureEl('cost-btn-scope-all').click();
     h1.ensureEl('btn-timeline-delta-mode').click();
     h1.ensureEl('btn-save-default-view-ctx').click();
@@ -541,7 +537,6 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
     assert.ok(savedPayload, '点击设为默认必须触发 saveSettings 保存 defaultViewPrefs');
     assert.equal(savedPayload.defaultViewPrefs.heatView, 'monthly');
     assert.equal(savedPayload.defaultViewPrefs.modelUsagePeriodDays, 30);
-    assert.equal(savedPayload.defaultViewPrefs.speedRangeDays, 'all');
     assert.equal(savedPayload.defaultViewPrefs.costScope, 'all');
     assert.equal(savedPayload.defaultViewPrefs.contextTrendMode, 'delta');
     assert.equal(savedPayload.defaultViewPrefs.contextTrendGranularity, 'turn');
@@ -549,28 +544,27 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
     assert.equal(savedPayload.defaultViewPrefs.timelineSortOrder, 'delta_desc');
     assert.equal(savedPayload.defaultViewPrefs.reqLogSortBy, 'speed_desc');
 
-    // 校验英文模式下新增文案零 CJK 字符
-    await api1.setPanelLanguage('en', { persist: false });
+    // 校验新增简体中文文案全部存在且非空
     api1.applyStaticTranslationsForTest(h1.sandbox.document);
     h1.ensureEl('ctx-trend-svg');
-    const enKeys = [
+    const zhKeys = [
       'session.trend.title', 'session.trend.modeTotal', 'session.trend.modeDelta',
       'session.trend.granStep', 'session.trend.granTurn', 'session.trend.basisServer',
       'session.trend.basisEstimate', 'session.trend.basisMixed', 'session.trend.empty',
       'session.trend.inspectHint', 'session.timeline.sortNewest', 'session.timeline.sortOldest',
       'session.timeline.sortDelta', 'reqLog.sortTime', 'reqLog.sortTokens', 'reqLog.sortCost',
       'reqLog.sortDuration', 'reqLog.sortSpeed', 'prefs.saveDefault', 'prefs.savedFeedback',
-      'settings.dock.auxBack', 'settings.dock.fbCopyUrl', 'settings.dock.openRightOk'
+      'settings.dock.auxBack', 'settings.dock.openRightOk'
     ];
-    for (const k of enKeys) {
-      const txt = api1.translateForTest(k, { role: 'Main', id: 'abcd', copyNote: 'copied', shown: 10, total: 20 });
-      assert.equal(/[\u4e00-\u9fff]/.test(txt), false, `英文键 ${k} 不得包含中文字符: ${txt}`);
+    for (const k of zhKeys) {
+      const txt = api1.translateForTest(k, { role: '主对话', id: 'abcd', shown: 10, total: 20 });
+      assert.ok(txt && txt !== k, `简体中文键 ${k} 缺失译文: ${txt}`);
     }
   } finally {
     h1.sandbox.__AGContextMeter.dispose();
   }
 
-  // 4. 模拟客户端冷启动（全新沙箱实例，仅携带 localStorage 与 persistedSettings），验证全部 9 项恢复
+  // 4. 模拟客户端冷启动（全新沙箱实例，仅携带 localStorage 与 persistedSettings），验证全部 8 项恢复
   const h2 = createElv9899Harness({
     storageMap: sharedStorage,
     settingsResponse: persistedSettings,
@@ -583,7 +577,6 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
     assert.deepEqual(JSON.parse(JSON.stringify(restored.current)), {
       heatView: 'monthly',
       modelUsagePeriodDays: 30,
-      speedRangeDays: 'all',
       costScope: 'all',
       contextTrendMode: 'delta',
       contextTrendGranularity: 'turn',
@@ -592,7 +585,6 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
       reqLogSortBy: 'speed_desc'
     });
     assert.equal(h2.ensureEl('model-period-30d').classList.contains('active'), true);
-    assert.equal(h2.ensureEl('speed-range-all').classList.contains('active'), true);
     assert.equal(h2.ensureEl('cost-btn-scope-all').classList.contains('active'), true);
     assert.equal(h2.ensureEl('ctx-trend-mode-delta').classList.contains('active'), true);
     assert.equal(h2.ensureEl('ctx-trend-gran-turn').classList.contains('active'), true);
@@ -625,7 +617,6 @@ test('ELV-99: 首次恢复完成后打开 Token 面板触发后台 syncTokenHist
     h.ensureEl('ctx-trend-gran-turn').click();
     h.ensureEl('tl-sort-delta').click();
     h.ensureEl('btn-timeline-delta-mode').click();
-    h.ensureEl('speed-range-30d').click();
     h.ensureEl('model-period-30d').click();
     h.ensureEl('cost-btn-scope-all').click();
     h.ensureEl('req-sort-tokens').click();
@@ -646,7 +637,6 @@ test('ELV-99: 首次恢复完成后打开 Token 面板触发后台 syncTokenHist
     assert.deepEqual(JSON.parse(JSON.stringify(cur)), {
       heatView: 'monthly',
       modelUsagePeriodDays: 30,
-      speedRangeDays: '30',
       costScope: 'all',
       contextTrendMode: 'delta',
       contextTrendGranularity: 'turn',

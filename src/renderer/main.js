@@ -5,7 +5,7 @@
   'use strict';
   if ((location.protocol !== 'https:' && location.protocol !== 'http:') || location.hostname !== '127.0.0.1') return;
 
-  const HOT_RELOAD_SCROLL_IDS = ['panel', 'panel-tokens', 'panel-quota', 'ctx-model-list', 'view-quota', 'quota-view-body'];
+  const HOT_RELOAD_SCROLL_IDS = ['panel', 'panel-tokens', 'panel-quota', 'view-quota', 'quota-view-body'];
 
   // 在替换或重载旧实例之前捕获当前打开面板、滚动位置与未保存设置草稿（同时兼容无 captureHotReloadState 的旧版本）
   let inheritedHotReloadState = null;
@@ -23,15 +23,13 @@
       const prevHost = document.getElementById('ag-context-meter');
       const prevRoot = prevHost?.shadowRoot;
       if (prevRoot) {
-        const readVal = id => prevRoot.getElementById(id)?.value;
-        const readChk = id => Boolean(prevRoot.getElementById(id)?.checked);
         const pCtx = prevRoot.getElementById('panel');
         const pTokens = prevRoot.getElementById('panel-tokens');
         const pQuota = prevRoot.getElementById('panel-quota');
         const openPanel = (pQuota && !pQuota.hidden) ? 'quota'
           : ((pTokens && !pTokens.hidden) ? 'tokens'
             : ((pCtx && !pCtx.hidden) ? 'context' : 'none'));
-        const activeTab = ['session', 'speed', 'models', 'accounts', 'settings'].find(
+        const activeTab = ['session', 'settings'].find(
           k => prevRoot.getElementById(`tab-ctx-${k}`)?.classList?.contains('active')
         ) || null;
         const scrollTops = {};
@@ -40,35 +38,22 @@
           if (n && Number(n.scrollTop) > 0) scrollTops[sId] = Number(n.scrollTop);
         }
         const openDrawers = [];
-        for (const btnId of [
-          'btn-toggle-details', 'btn-toggle-card-details', 'btn-toggle-unlock-details',
-          'btn-toggle-enhance-details', 'btn-toggle-rehydrate-details', 'btn-toggle-proxy', 'btn-toggle-colors', 'btn-toggle-token-colors'
-        ]) {
+        for (const btnId of ['btn-toggle-rehydrate-details']) {
           if (prevRoot.getElementById(btnId)?.getAttribute?.('aria-expanded') === 'true') {
             openDrawers.push(btnId);
           }
         }
-        const proxySaveBtn = prevRoot.getElementById('btn-save-proxy-config');
-        const enhanceSaveBtn = prevRoot.getElementById('btn-enhance-preset-apply');
         const prevUpdatePop = prevRoot.getElementById('update-popover');
         inheritedHotReloadState = {
           capturedAt: Date.now(),
           openPanel,
-          activeContextTab: activeTab === 'settings' ? 'accounts' : activeTab,
+          activeContextTab: activeTab === 'settings' ? 'session' : activeTab,
           isContextSettingsView: activeTab === 'settings',
           updatePopoverOpen: Boolean(prevUpdatePop && prevUpdatePop.style && prevUpdatePop.style.display === 'block'),
           updatePopoverTrigger: 'ctx',
           scrollTops,
           openDrawers,
-          drafts: {
-            proxyInputDirty: Boolean(proxySaveBtn && !proxySaveBtn.hidden),
-            proxyUrl: readVal('input-proxy-url'),
-            proxyBypass: readVal('input-proxy-bypass'),
-            ctxDraftDirty: Boolean(readVal('ctx-custom-limit-input')),
-            ctxCustomValue: readVal('ctx-custom-limit-input'),
-            enhanceTitleDirty: Boolean(enhanceSaveBtn && !enhanceSaveBtn.hidden),
-            enhanceTitleDraft: readChk('chk-enhance-chinese-title')
-          }
+          drafts: {}
         };
       }
     }
@@ -117,10 +102,6 @@
     detectContextChangeEvents,
     parseGeneratorCall,
     calculateRequestApiCost,
-    summarizeSessionRequestCosts,
-    setDynamicPricingCatalog,
-    setCustomPricingCatalog,
-    getDynamicPricingCatalog,
     normalizeModelId,
     resolveStableModelId,
     resolveRequestedModelDisplay,
@@ -132,8 +113,6 @@
     resolveRequestRowSpeed,
     summarizeSessionSpeed,
     computeMedian,
-    summarizeSpeedByModel,
-    parseSpeedDateRange,
     computeCacheReadStats,
     summarizeCacheReadStats,
     computeCacheHitSummary,
@@ -149,7 +128,6 @@
     getDailyModelCost,
     calculateIntervalCost,
     convertToCNY,
-    resolveEffectivePlanStatus,
     selectPrimaryQuotaBucket,
     resolveQuotaWindowBucketPair,
     evaluateQuotaPace,
@@ -159,13 +137,7 @@
     sanitizeCompositionPreview,
     evaluateSessionRuntimeStatus,
     computeContextSegments,
-    buildContextTrendSeries,
-    buildExecutionTrace,
-    SUBSCRIPTION_TIER_SPECS,
-    SUBSCRIPTION_TIER_REGION_PRICES,
-    resolvePlanSpecKey,
-    getPlanTierSpec,
-    getRegionPlanReferencePrice
+    buildContextTrendSeries
   } = (globalThis.__AGContextMeterCore || {});
   const VALID_DOCK_POSITIONS = ['flow', 'compact', 'aux', 'page'];
   const VALID_QUOTA_WINDOW_MODES = ['auto', '5h', 'weekly', 'both'];
@@ -180,12 +152,10 @@
   const RADIAL_DRAG_THRESHOLD_PX = 5;
   const RADIAL_EDGE_MARGIN_PX = 84;
   const ORB_RING_CIRCUMFERENCE = 122.52;
-  const ORB_CLI_FEEDBACK_MS = 1200;
   const DEFAULT_VIEW_PREFS_KEY = 'ag_default_view_prefs_v1';
   const DEFAULT_VIEW_PREFS_FALLBACK = Object.freeze({
     heatView: 'daily',
     modelUsagePeriodDays: 7,
-    speedRangeDays: '7',
     costScope: 'period',
     contextTrendMode: 'total',
     contextTrendGranularity: 'step',
@@ -201,12 +171,9 @@
       ? fallbackHeatView
       : DEFAULT_VIEW_PREFS_FALLBACK.heatView;
     const rawPeriod = Number(src.modelUsagePeriodDays);
-    const rawSpeed = src.speedRangeDays != null ? String(src.speedRangeDays) : '';
     return {
       heatView: validHeat.has(src.heatView) ? src.heatView : fbHeat,
       modelUsagePeriodDays: (rawPeriod === 7 || rawPeriod === 30) ? rawPeriod : DEFAULT_VIEW_PREFS_FALLBACK.modelUsagePeriodDays,
-      speedRangeDays: ['1', '3', '5', '7', '30', 'all', 'custom'].includes(rawSpeed) && (rawSpeed !== 'custom' || parseSpeedDateRange?.(src.speedDateRange)) ? rawSpeed : DEFAULT_VIEW_PREFS_FALLBACK.speedRangeDays,
-      ...(parseSpeedDateRange?.(src.speedDateRange) ? { speedDateRange: { start: src.speedDateRange.start, end: src.speedDateRange.end } } : {}),
       costScope: ['period', 'all'].includes(src.costScope) ? src.costScope : DEFAULT_VIEW_PREFS_FALLBACK.costScope,
       contextTrendMode: ['total', 'delta'].includes(src.contextTrendMode) ? src.contextTrendMode : DEFAULT_VIEW_PREFS_FALLBACK.contextTrendMode,
       contextTrendGranularity: ['step', 'turn'].includes(src.contextTrendGranularity) ? src.contextTrendGranularity : DEFAULT_VIEW_PREFS_FALLBACK.contextTrendGranularity,
@@ -226,7 +193,6 @@
     return { ...DEFAULT_VIEW_PREFS_FALLBACK };
   }
   let defaultViewPrefs = readInitialDefaultViewPrefs();
-  let lastPreciseDashboardUrl = '';
   let showTurnFooterStats = (() => {
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_show_turn_footer_stats') : null;
@@ -643,8 +609,6 @@
     return node;
   };
   /* @INSERT_I18N_MODULE */
-  /* @INSERT_BUDGET_ENGINE_MODULE */
-  const budgetEngine = globalThis.__AGContextBudgetEngine || {};
   const fmt = v => v == null ? '—' : Math.round(v).toLocaleString('en-US');
   const short = v => {
     if (v == null) return '—';
@@ -692,14 +656,10 @@
     timingDiagExpanded: false, trendCompressAll: false, trendLatencyOverlay: false,
     inspectorViewMode: 'tree', inspectorSearchQuery: '', inspectorSortBy: 'size',
     inspectorAsstSubFilter: 'all', inspectorPreviewMode: 'raw',
-    traceMode: 'duration', traceCatFilter: 'all', traceSearchQuery: '',
-    eventsTypeFilter: 'all', radarOpFilter: 'all', radarSearchQuery: '',
-    cmdAuditFilter: 'all', cmdAuditQuery: '',
-    collabSelectedAgent: null, collabSelectedReceiptId: null,
     csiSelectedDate: null, csiWorkspaceFilter: 'all', csiSearchQuery: '', csiSortBy: 'recent',
     forcedPanelWidthForTest: null,
     radialMenuOpen: false, radialClosing: false, radialAnchorMode: 'floating', radialCloseTimer: null, radialAlignTimer: null,
-    orbLinkedPanel: null, orbCliFeedbackUntil: 0, orbCliFeedbackTimer: null, orbSwapAnimTimer: null,
+    orbLinkedPanel: null, orbSwapAnimTimer: null,
     orbLastSnapshotKey: '', orbOverrideForTest: null,
     lastTimelineFetchAt: 0, lastTimelineCallSig: '', callRenderTimer: null,
     callEnterAnimTimer: null,
@@ -1248,24 +1208,11 @@
       '/record-calls': 'recordCalls',
       '/get-settings': 'settings',
       '/save-settings': 'settings',
-      '/launch-cli': 'launchCli',
-      '/context-unlock-status': 'contextUnlock',
-      '/context-unlock-apply': 'contextUnlock',
-      '/context-unlock-restore': 'contextUnlock',
-      '/enhance-status': 'enhance',
-      '/enhance-apply': 'enhance',
-      '/enhance-restore': 'enhance',
-      '/restart-language-servers': 'enhance',
       '/rehydrate-status': 'rehydrate',
       '/rehydrate-apply': 'rehydrate',
       '/rehydrate-disable': 'rehydrate',
       '/rehydrate-restore': 'rehydrate',
       '/rehydrate-install-python': 'rehydrate',
-      '/modules-status': 'modules',
-      '/toggle-module': 'modules',
-      '/test-proxy': 'modules',
-      '/accounts-overview': 'accounts',
-      '/accounts-action': 'accounts',
       '/check-update': 'checkUpdate',
       '/apply-update': 'applyUpdate'
     };
@@ -1415,17 +1362,9 @@
   // =========================================================================
   let resizeObserver = null;
   let hostDomObserver = null;
-  let brandObserver = null;
   let observedTitlebar = null;
   let layoutRaf = 0;
   const earlyDisposeHooks = [];
-  const disconnectBrandObserver = () => {
-    try { brandObserver?.disconnect?.(); } catch { }
-    if (brandObserver && globalThis.__AGContextMeterBrandObserver === brandObserver) {
-      globalThis.__AGContextMeterBrandObserver = null;
-    }
-    brandObserver = null;
-  };
   const earlyForceDispose = () => {
     state.disposed = true;
     radialDisposed = true;
@@ -1446,7 +1385,6 @@
     }
     try { resizeObserver?.disconnect?.(); } catch { }
     try { hostDomObserver?.disconnect?.(); } catch { }
-    disconnectBrandObserver();
     if (globalThis.__AGContextMeterActiveHost === host) {
       globalThis.__AGContextMeterActiveHost = null;
     }
@@ -2008,7 +1946,8 @@
     const existing = findAuxSidebarContainer();
     if (existing) return existing;
     const auxToggle = document?.querySelector?.('[data-testid="toggle-aux-sidebar"]');
-    if (auxToggle && !isAuxSidebarExpanded()) {
+    if (!auxToggle) return null;
+    if (!isAuxSidebarExpanded()) {
       try { auxToggle.click(); } catch { }
     }
     const immediate = findAuxSidebarContainer();
@@ -2040,7 +1979,7 @@
   }
 
   function captureAuxPanelScrolls() {
-    for (const sId of ['panel', 'panel-tokens', 'panel-quota', 'view-quota', 'ctx-model-list', 'files']) {
+    for (const sId of ['panel', 'panel-tokens', 'panel-quota', 'view-quota', 'files']) {
       const node = el(sId);
       if (node && typeof node.scrollTop === 'number') {
         auxSavedPanelScrolls.set(sId, node.scrollTop);
@@ -2527,44 +2466,6 @@
         if (fbActions) fbActions.hidden = !showActions;
       }
     }
-    const toast = el('cli-launch-toast');
-    if (toast && cleanMsg) {
-      toast.textContent = cleanMsg;
-      toast.hidden = false;
-      toast.setAttribute('data-tone', isWarn ? 'warn' : 'info');
-      clearTimeout(toast.__hideTimer);
-      toast.__hideTimer = setTimeout(() => { toast.hidden = true; }, 4500);
-    }
-  }
-
-  async function resolvePreciseDashboardUrl({ openExternal = false } = {}) {
-    const focusTarget = resolveFocusedSessionTarget();
-    const payload = {
-      sessionId: focusTarget.sessionId || null,
-      source: focusTarget.source || 'desktop',
-      openExternal: Boolean(openExternal)
-    };
-    if (typeof window?.contextMeterAPI?.openDashboardBrowser === 'function') {
-      try {
-        const res = await window.contextMeterAPI.openDashboardBrowser(payload);
-        if (res && res.ok && res.url) {
-          return { ...res, focusTarget };
-        }
-      } catch { }
-    }
-    if (typeof callBackendWithPriority === 'function') {
-      try {
-        const out = await callBackendWithPriority({
-          liveRoute: '/open-dashboard-browser',
-          liveBody: payload
-        });
-        const res = out?.result || out;
-        if (res && res.ok && res.url) {
-          return { ...res, focusTarget };
-        }
-      } catch { }
-    }
-    return { ok: false, focusTarget, error: '独立看板服务未就绪' };
   }
 
   async function openDashboardInRightPanel() {
@@ -2572,7 +2473,7 @@
       return { ok: false, blocked: 'marketplace', mode: 'blocked' };
     }
     const focusTarget = resolveFocusedSessionTarget();
-    // 1. 仅在辅助栏未展开时触发 toggle，并异步等待 2.34.0 右侧容器动画/挂载就绪后再执行停靠
+    // 仅在辅助栏未展开时触发 toggle，并异步等待右侧容器动画/挂载就绪后再执行停靠
     try {
       await ensureAuxSidebarExpanded({ timeoutMs: 1000 });
       setDockPosition('aux', { persist: true });
@@ -2580,72 +2481,24 @@
       showPanel('context');
     } catch { }
 
-    // 2. 生成当前聚焦会话的精确看板 URL 并尝试复制到剪贴板，明确告知宿主 built-in browser 接口限制与可用动作
-    const srvRes = await resolvePreciseDashboardUrl({ openExternal: false });
-    const targetUrl = srvRes?.url || '';
-    if (targetUrl) lastPreciseDashboardUrl = targetUrl;
-    const copied = await copyTextToClipboardSafe(targetUrl);
     const hasSid = Boolean(focusTarget.sessionId);
-    const copyNote = copied
-      ? t(hasSid ? 'settings.dock.openRightCopiedSession' : 'settings.dock.openRightCopiedList')
-      : t('settings.dock.openRightCopyFail');
     const shortTag = focusTarget.sessionId ? focusTarget.sessionId.slice(0, 8) : '';
     if (!hasSid) {
-      setDockOpenFeedback(t('settings.dock.openRightNoSession', { copyNote }), true, { showActions: true });
+      setDockOpenFeedback(t('settings.dock.openRightNoSession'), true, { showActions: true });
     } else if (dockFallbackReason === 'aux') {
-      setDockOpenFeedback(t('settings.dock.openRightFallback', { copyNote }), true, { showActions: true });
+      setDockOpenFeedback(t('settings.dock.openRightFallback'), true, { showActions: true });
     } else {
       setDockOpenFeedback(t('settings.dock.openRightOk', {
         role: formatAuxRoleText(focusTarget),
-        id: shortTag,
-        copyNote
+        id: shortTag
       }), false, { showActions: true });
     }
     syncAuxContextBar();
     return {
       ok: true,
-      mode: dockFallbackReason === 'aux' ? 'fallback_copy' : 'aux_dock',
-      url: targetUrl,
-      copied,
+      mode: dockFallbackReason === 'aux' ? 'fallback_popover' : 'aux_dock',
       focusTarget
     };
-  }
-
-  async function openStandaloneBrowserPage() {
-    try {
-      const srvRes = await resolvePreciseDashboardUrl({ openExternal: true });
-      if (!srvRes || !srvRes.ok || !srvRes.url) {
-        console.warn('[Context Meter] 独立看板服务未就绪，放弃盲打默认端口');
-        setDockOpenFeedback(t('settings.dock.openStandaloneNotReady'), true);
-        return srvRes;
-      }
-      const targetUrl = String(srvRes.url);
-      if (srvRes.openedExternal) {
-        const sid = srvRes.focusTarget?.sessionId;
-        setDockOpenFeedback(
-          sid
-            ? t('settings.dock.openStandaloneSessionOk', { id: sid.slice(0, 8) })
-            : t('settings.dock.openStandaloneListOk'),
-          !sid
-        );
-        return srvRes;
-      }
-      if (typeof window?.contextMeterAPI?.openExternal === 'function') {
-        await window.contextMeterAPI.openExternal(targetUrl);
-        return { ...srvRes, openedExternal: true };
-      }
-      if (typeof window?.contextMeterAPI?.openExternalUrl === 'function') {
-        await window.contextMeterAPI.openExternalUrl(targetUrl);
-        return { ...srvRes, openedExternal: true };
-      }
-      if (typeof window?.open === 'function') {
-        window.open(targetUrl, '_blank');
-      }
-      return srvRes;
-    } catch (e) {
-      console.warn('[Context Meter] 打开浏览器看板失败:', e);
-      return { ok: false, error: e.message };
-    }
   }
 
   function findComposerControlsContainer() {
@@ -3333,7 +3186,7 @@
 
       if (!alreadyInPosition && actualRef !== host) {
         const savedPanelScrolls = [];
-        for (const sId of ['panel', 'panel-tokens', 'panel-quota', 'view-quota', 'ctx-model-list', 'files']) {
+        for (const sId of ['panel', 'panel-tokens', 'panel-quota', 'view-quota', 'files']) {
           const n = el(sId);
           if (n && typeof n.scrollTop === 'number' && n.scrollTop > 0) {
             savedPanelScrolls.push([n, n.scrollTop]);
@@ -3797,7 +3650,6 @@
       placePanel(el('panel-quota'), 460, el(activeQuotaAnchorId) || el('badge-quota'));
       placePanel(el('panel-tokens'), 730, el(activeTokensAnchorId) || el('badge-tokens'));
       placePanel(el('overflow-menu'), 220, el(activePickerAnchorId || 'badge-overflow') || el('badge-overflow'));
-      positionColorPickerPopover();
       if (typeof syncContextPanelContainerWidthTier === 'function') syncContextPanelContainerWidthTier();
       positionCockpitWidgetManagerPopover();
     } catch { }
@@ -4145,7 +3997,6 @@
 
     if (target === 'tokens') {
       hideContextTooltip();
-      closeColorPicker();
       pContext.hidden = true;
       if (pQuota) pQuota.hidden = true;
       bContext.setAttribute('aria-expanded', 'false');
@@ -4162,15 +4013,8 @@
       if (!hasCachedHistory || !lastHistorySync || (Date.now() - lastHistorySync) > 15000) {
         void syncTokenHistoryFromHost(false);
       }
-      if (!accountsUiState?.overview && typeof refreshAccountsOverview === 'function') {
-        void refreshAccountsOverview({ silent: true });
-      } else {
-        syncTokenAccountFilterOptions?.(ANTIGRAVITY_TOKEN_DATA.rawPayload);
-      }
     } else if (target === 'quota') {
       hideContextTooltip();
-      closeColorPicker();
-      setPlanDetailExpanded(false, { skipReposition: true });
       pContext.hidden = true;
       pTokens.hidden = true;
       bContext.setAttribute('aria-expanded', 'false');
@@ -4182,12 +4026,8 @@
       if (pQuota) pQuota.hidden = false;
       if (typeof renderQuotaBoard === 'function') renderQuotaBoard();
       if (typeof maybeRefreshQuotaOnOpen === 'function') void maybeRefreshQuotaOnOpen();
-      if (typeof renderAccountsOverviewSection === 'function') renderAccountsOverviewSection();
-      if (typeof refreshAccountsOverview === 'function') void refreshAccountsOverview({ silent: true });
     } else if (target === 'context') {
       hideContextTooltip();
-      closeColorPicker();
-      setPlanDetailExpanded(false, { skipReposition: true });
       pTokens.hidden = true;
       if (pQuota) pQuota.hidden = true;
       bContext.setAttribute('aria-expanded', String(activeContextAnchorId === 'badge'));
@@ -4223,21 +4063,7 @@
           void fetchSessionTimeline(state.route, { force: false });
         }
       }
-      if (activeContextTab === 'models' && !isContextSettingsView) {
-        if (typeof syncModelListQuotaIndicators === 'function') syncModelListQuotaIndicators(null, Date.now(), true);
-        void refreshUnlockStatus();
-      } else if (activeContextTab === 'speed' && !isContextSettingsView) {
-        renderSpeedComparisonTab?.();
-      } else if (activeContextTab === 'accounts' && !isContextSettingsView) {
-        if (typeof renderAccountsOverviewSection === 'function') renderAccountsOverviewSection();
-        if (typeof refreshAccountsOverview === 'function') void refreshAccountsOverview({ silent: true });
-        if (typeof renderQuotaBoard === 'function') renderQuotaBoard(Date.now(), { animate: false });
-      }
-      if (isContextSettingsView) {
-        void refreshModulesDisplay();
-      }
     } else {
-      setPlanDetailExpanded(false, { skipReposition: true });
       pContext.hidden = true;
       pTokens.hidden = true;
       if (pQuota) pQuota.hidden = true;
@@ -4245,7 +4071,6 @@
       bSpeed?.setAttribute('aria-expanded', 'false');
       bTokens.setAttribute('aria-expanded', 'false');
       bQuota?.setAttribute('aria-expanded', 'false');
-      closeColorPicker();
       hidePopover();
       syncHostStackingElevation(false);
     }
@@ -4284,9 +4109,6 @@
     }
     if (el('panel') && !el('panel').hidden) {
       if (isContextSettingsView || activeContextTab === 'settings') return 'settings';
-      if (activeContextTab === 'accounts') return 'accounts';
-      if (activeContextTab === 'models') return 'models';
-      if (activeContextTab === 'speed') return 'speed';
       if (activeContextTab === 'session' && state.historyDrawerOpen) return 'context_detail';
       return 'context';
     }
@@ -4379,11 +4201,6 @@
   function switchPanelFromPicker(target) {
     if (!target) return;
     if (enforceMarketplaceAvoidance()) return;
-    if (target === 'cli') {
-      closePanelPicker();
-      void triggerLaunchCli();
-      return;
-    }
     const current = getCurrentPickerTarget();
     if (current && current === target) {
       // 误点已选项时保持当前面板，仅收起选择器且不关闭右侧栏/浮层
@@ -4409,9 +4226,12 @@
         void fetchSessionTimeline(state.route, { force: !state.sessionTimeline });
       }
     } else if (target === 'speed') {
-      activeContextAnchorId = resolvePickerTargetAnchor('badge-speed');
-      switchContextTab('speed');
-      showPanel('context');
+      openContextSessionPanel(resolvePickerTargetAnchor('badge-speed'), {
+        toggleWhenSameAnchor: false
+      });
+      if (typeof revealAndScrollToCockpitWidget === 'function') {
+        revealAndScrollToCockpitWidget('timing-speed', { flash: true });
+      }
     } else if (target === 'tokens') {
       activeTokensAnchorId = resolvePickerTargetAnchor('badge-tokens');
       if (typeof switchTokenView === 'function') switchTokenView('tokens');
@@ -4535,7 +4355,7 @@
   // =========================================================================
   // 模块 1B: 上下文圆环 · 外向内虚化汇聚径向菜单 (floating / topbar / bottombar / classic)
   // =========================================================================
-  const RADIAL_TARGETS = ['context', 'quota', 'tokens', 'speed', 'requests', 'cli'];
+  const RADIAL_TARGETS = ['context', 'quota', 'tokens', 'requests'];
 
   function getViewportSizeSafe() {
     const w = typeof window !== 'undefined' && Number.isFinite(Number(window.innerWidth)) && window.innerWidth > 0
@@ -4691,22 +4511,8 @@
     return { text: ctx.text, pct: ctx.pct, tone: ctx.tone, subKind: 'context' };
   }
 
-  function triggerOrbCliFeedback() {
-    if (state.orbCliFeedbackTimer) {
-      clearTimeout(state.orbCliFeedbackTimer);
-      state.orbCliFeedbackTimer = null;
-    }
-    state.orbCliFeedbackUntil = Date.now() + ORB_CLI_FEEDBACK_MS;
-    syncFloatingOrbState();
-    state.orbCliFeedbackTimer = setTimeout(() => {
-      state.orbCliFeedbackTimer = null;
-      state.orbCliFeedbackUntil = 0;
-      if (!state.disposed) syncFloatingOrbState();
-    }, ORB_CLI_FEEDBACK_MS);
-  }
-
   /**
-   * 同步悬浮圆球实时状态机：等待首字 TTFT > 流式输出速度 > CLI 短暂反馈 > 面板联动摘要 > 空闲上下文占比
+   * 同步悬浮圆球实时状态机：等待首字 TTFT > 流式输出速度 > 面板联动摘要 > 空闲上下文占比
    */
   function syncFloatingOrbState() {
     if (state.disposed || radialDisposed) return null;
@@ -4729,7 +4535,7 @@
       mode = 'idle';
       subKind = 'queued';
       tone = 'normal';
-      text = currentPanelLanguage === 'en' ? 'Queue' : '排队';
+      text = '排队';
       pct = 0;
     } else if (isWaitOverride || isWaitLive) {
       mode = 'waiting';
@@ -4763,12 +4569,6 @@
           pct = 45;
         }
         tone = resolveOrbToneFromSpeed(nTps, spEval);
-      } else if (Date.now() < Number(state.orbCliFeedbackUntil || 0)) {
-        mode = 'cli';
-        subKind = 'cli';
-        tone = 'cli';
-        text = '>_';
-        pct = 100;
       } else {
         const activePanel = state.orbLinkedPanel ? getCurrentPickerTarget() : null;
         if (activePanel && state.orbLinkedPanel) {
@@ -4857,15 +4657,7 @@
   }
 
   function showRadialOrbHiddenToast() {
-    const toast = el('cli-launch-toast');
-    if (!toast) return;
-    const msg = t('radial.orb.hiddenToast');
-    if (!msg) return;
-    toast.hidden = false;
-    toast.setAttribute?.('data-tone', 'info');
-    toast.textContent = msg;
-    if (toast.__hideTimer) clearTimeout(toast.__hideTimer);
-    toast.__hideTimer = setTimeout(() => { toast.hidden = true; }, 3600);
+    // 悬浮球隐藏状态已同步至溢出菜单「显示悬浮球」入口
   }
 
   function setRadialOrbEnabled(enabled, opts = {}) {
@@ -5082,7 +4874,7 @@
       if (!nearTop && !nearBottom && !nearLeft && !nearRight) {
         isFull360 = true;
         baseRestRadius = RADIAL_R_REST_360;
-        angles = distributeRadialAngles(0, 300, count);
+        angles = distributeRadialAngles(0, count > 1 ? 360 * (count - 1) / count : 0, count);
         defaultTipPos = 'top';
       } else if (nearTop && nearLeft) {
         baseRestRadius = 74;
@@ -5362,7 +5154,6 @@
     hideContextTooltip();
     closePanelPicker();
     syncHostStackingElevation(true);
-    closeColorPicker(true);
     hideUpdatePopover();
     hidePopover();
     const tfl = el('token-five-line-card');
@@ -5477,22 +5268,10 @@
     rBtn.addEventListener('click', (e) => {
       e?.stopPropagation?.();
       closeRadialMenu(false);
-      if (rTarget === 'cli') {
-        triggerOrbCliFeedback();
-      } else {
-        state.orbLinkedPanel = rTarget;
-      }
+      state.orbLinkedPanel = rTarget;
       switchPanelFromPicker(rTarget);
-      if (rTarget !== 'cli') syncFloatingOrbState();
+      syncFloatingOrbState();
     });
-    if (rTarget === 'cli') {
-      rBtn.addEventListener('contextmenu', (e) => {
-        e?.preventDefault?.();
-        e?.stopPropagation?.();
-        closeRadialMenu(true);
-        openContextSettings?.();
-      });
-    }
   }
 
   (() => {
@@ -5593,11 +5372,6 @@
     }
   })();
 
-  // 外观调色按钮进入设置视图并直接展开颜色自定义抽屉
-  el('btn-panel-palette')?.addEventListener('click', () => {
-    openContextSettings?.({ openColors: true });
-  });
-  el('btn-panel-tokens-palette')?.addEventListener('click', () => toggleTokenColorsDrawer());
   // 顶栏入口形态与面板显示位置正交设置监听
   el('topbar-mode-segmented')?.addEventListener('click', e => {
     const btn = e.target?.closest?.('[data-topbar-mode]');
@@ -5750,23 +5524,6 @@
       earlyDisposeHooks.push(() => stopAuxResize(false));
     }
   }
-  const handleCopyPreciseDashboardLink = async () => {
-    const focusTarget = resolveFocusedSessionTarget();
-    const srvRes = await resolvePreciseDashboardUrl({ openExternal: false });
-    const url = srvRes?.url || lastPreciseDashboardUrl || '';
-    if (url) lastPreciseDashboardUrl = url;
-    const ok = await copyTextToClipboardSafe(url);
-    if (ok && url) {
-      const key = focusTarget?.sessionId ? 'settings.dock.openRightManualCopyOk' : 'settings.dock.openRightManualListCopyOk';
-      setDockOpenFeedback(t(key, { url }), false, { showActions: true });
-    } else {
-      setDockOpenFeedback(url ? t('settings.dock.openRightManualCopyFail', { url }) : t('settings.dock.openRightCopyFail'), true, { showActions: true });
-    }
-  };
-  el('btn-dock-aux-copy-url')?.addEventListener('click', () => { void handleCopyPreciseDashboardLink(); });
-  el('btn-dock-fb-copy')?.addEventListener('click', () => { void handleCopyPreciseDashboardLink(); });
-  el('btn-dock-aux-external')?.addEventListener('click', () => { void openStandaloneBrowserPage(); });
-  el('btn-dock-fb-external')?.addEventListener('click', () => { void openStandaloneBrowserPage(); });
   el('btn-dock-fb-page')?.addEventListener('click', () => {
     setDockPosition('page', { persist: true });
     showPanel('context');
@@ -5787,9 +5544,6 @@
   el('btn-settings-retry-host')?.addEventListener('click', () => {
     openContextSettings({ forceRetryHost: true });
   });
-  el('btn-settings-open-pools-tab')?.addEventListener('click', () => {
-    openPluginAccountsTab();
-  });
   el('badge-dock-wake')?.addEventListener('click', () => {
     toggleOverflowMenu();
   });
@@ -5798,9 +5552,6 @@
   });
   el('btn-open-right-panel')?.addEventListener('click', () => {
     void openDashboardInRightPanel();
-  });
-  el('btn-dock-open-browser')?.addEventListener('click', () => {
-    void openStandaloneBrowserPage();
   });
   function setToggleFeedbackUi(statusId, tone, text) {
     const node = el(statusId);
@@ -5957,42 +5708,6 @@
       if (typeof localStorage !== 'undefined') localStorage.removeItem('ag_simplified_model_picker');
     } catch { }
   }
-  function setNextPromptEnabledState(enabled, { persist = true } = {}) {
-    const prev = nextPromptEnabled;
-    const next = Boolean(enabled);
-    const chk = el('chk-next-prompt-enabled');
-    if (!persist) {
-      nextPromptEnabled = next;
-      if (chk) chk.checked = nextPromptEnabled;
-      if (!nextPromptEnabled && typeof dismissNextPromptSuggestion === 'function') {
-        dismissNextPromptSuggestion(true);
-      }
-      setToggleFeedbackUi('status-next-prompt', 'idle', nextPromptEnabled ? t('prefs.stateOn') : t('prefs.stateOff'));
-      syncHostSettingsUi();
-      return nextPromptEnabled;
-    }
-    return persistBooleanPreferenceToggle({
-      payloadKey: 'nextPromptEnabled',
-      next,
-      prev,
-      checkboxEl: chk,
-      statusId: 'status-next-prompt',
-      localStorageKey: 'ag_next_prompt_enabled',
-      onApplyState: (val) => {
-        nextPromptEnabled = val;
-        if (!val && typeof dismissNextPromptSuggestion === 'function') {
-          dismissNextPromptSuggestion(true);
-        }
-      },
-      onUiSync: () => { syncHostSettingsUi(); }
-    });
-  }
-  const onNextPromptToggle = (e) => {
-    const chk = el('chk-next-prompt-enabled');
-    const next = e?.target ? Boolean(e.target.checked) : (chk ? Boolean(chk.checked) : nextPromptEnabled);
-    void setNextPromptEnabledState(next, { persist: true });
-  };
-  el('chk-next-prompt-enabled')?.addEventListener('change', onNextPromptToggle);
   el('dock-fallback-note')?.addEventListener('click', () => {
     void (async () => {
       try {
@@ -6033,73 +5748,6 @@
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onVersionBadgeActivate(); }
   });
 
-  // =========================================================================
-  // 统一定制下拉组件控制器 (国家 / 订阅地区 / 币种 / 增强 Select)
-  // =========================================================================
-  const COUNTRY_OPTIONS = [
-    { value: '未知', label: '🌐 未设置 / 自动', labelTw: '🌐 未設定 / 自動', labelEn: '🌐 Auto / Unset', code: 'AUTO', aliases: ['自动', '未知', 'none', 'auto'] },
-    { value: 'US 美国', label: '🇺🇸 US 美国', labelTw: '🇺🇸 US 美國', labelEn: '🇺🇸 US United States', code: 'US', aliases: ['美国', '美国 (US)', 'united states', 'usa', 'us'] },
-    { value: 'JP 日本', label: '🇯🇵 JP 日本', labelTw: '🇯🇵 JP 日本', labelEn: '🇯🇵 JP Japan', code: 'JP', aliases: ['日本', '日本 (JP)', 'japan', 'jp'] },
-    { value: 'KR 韩国', label: '🇰🇷 KR 韩国', labelTw: '🇰🇷 KR 韓國', labelEn: '🇰🇷 KR South Korea', code: 'KR', aliases: ['韩国', '韩国 (KR)', 'korea', 'south korea', 'kr'] },
-    { value: 'TW 中国台湾', label: '🇹🇼 TW 中国台湾', labelTw: '🇹🇼 TW 中國台灣', labelEn: '🇹🇼 TW Taiwan', code: 'TW', aliases: ['台湾', '中国台湾 (TW)', 'taiwan', 'tw'] },
-    { value: 'HK 中国香港', label: '🇭🇰 HK 中国香港', labelTw: '🇭🇰 HK 中國香港', labelEn: '🇭🇰 HK Hong Kong', code: 'HK', aliases: ['香港', '中国香港 (HK)', 'hong kong', 'hk'] },
-    { value: 'EU 欧洲', label: '🇪🇺 EU 欧洲', labelTw: '🇪🇺 EU 歐洲', labelEn: '🇪🇺 EU Europe', code: 'EU', aliases: ['欧洲', '欧洲 (EU)', 'europe', 'eu'] },
-    { value: 'UK 英国', label: '🇬🇧 UK 英国', labelTw: '🇬🇧 UK 英國', labelEn: '🇬🇧 UK United Kingdom', code: 'UK', aliases: ['英国', '英国 (UK)', 'united kingdom', 'uk', 'gb', 'britain'] },
-    { value: 'AU 澳大利亚', label: '🇦🇺 AU 澳大利亚', labelTw: '🇦🇺 AU 澳洲', labelEn: '🇦🇺 AU Australia', code: 'AU', aliases: ['澳大利亚', '澳大利亚 (AU)', '澳洲', 'australia', 'au'] },
-    { value: 'SG 新加坡', label: '🇸🇬 SG 新加坡', labelTw: '🇸🇬 SG 新加坡', labelEn: '🇸🇬 SG Singapore', code: 'SG', aliases: ['新加坡', '新加坡 (SG)', 'singapore', 'sg'] },
-    { value: 'CA 加拿大', label: '🇨🇦 CA 加拿大', labelTw: '🇨🇦 CA 加拿大', labelEn: '🇨🇦 CA Canada', code: 'CA', aliases: ['加拿大', '加拿大 (CA)', 'canada', 'ca'] },
-    { value: 'IN 印度', label: '🇮🇳 IN 印度', labelTw: '🇮🇳 IN 印度', labelEn: '🇮🇳 IN India', code: 'IN', aliases: ['印度', '印度 (IN)', 'india', 'in'] },
-    { value: 'TR 土耳其', label: '🇹🇷 TR 土耳其', labelTw: '🇹🇷 TR 土耳其', labelEn: '🇹🇷 TR Turkey', code: 'TR', aliases: ['土耳其', '土耳其 (TR)', 'turkey', 'tr'] },
-    { value: 'BR 巴西', label: '🇧🇷 BR 巴西', labelTw: '🇧🇷 BR 巴西', labelEn: '🇧🇷 BR Brazil', code: 'BR', aliases: ['巴西', '巴西 (BR)', 'brazil', 'br'] },
-    { value: 'EG 埃及', label: '🇪🇬 EG 埃及', labelTw: '🇪🇬 EG 埃及', labelEn: '🇪🇬 EG Egypt', code: 'EG', aliases: ['埃及', '埃及 (EG)', 'egypt', 'eg'] },
-    { value: 'DE 德国', label: '🇩🇪 DE 德国', labelTw: '🇩🇪 DE 德國', labelEn: '🇩🇪 DE Germany', code: 'DE', aliases: ['德国', '德国 (DE)', 'germany', 'de'] },
-    { value: 'NG 尼日利亚', label: '🇳🇬 NG 尼日利亚', labelTw: '🇳🇬 NG 奈及利亞', labelEn: '🇳🇬 NG Nigeria', code: 'NG', aliases: ['尼日利亚', '尼日利亚 (NG)', 'nigeria', 'ng'] },
-    { value: 'PH 菲律宾', label: '🇵🇭 PH 菲律宾', labelTw: '🇵🇭 PH 菲律賓', labelEn: '🇵🇭 PH Philippines', code: 'PH', aliases: ['菲律宾', '菲律宾 (PH)', 'philippines', 'ph'] },
-    { value: 'MY 马来西亚', label: '🇲🇾 MY 马来西亚', labelTw: '🇲🇾 MY 馬來西亞', labelEn: '🇲🇾 MY Malaysia', code: 'MY', aliases: ['马来西亚', '马来西亚 (MY)', 'malaysia', 'my'] },
-    { value: 'CN 中国大陆', label: '🇨🇳 CN 中国大陆', labelTw: '🇨🇳 CN 中國大陸', labelEn: '🇨🇳 CN China Mainland', code: 'CN', aliases: ['中国大陆', '中国大陆 (CN)', '中国', 'china', 'cn'] }
-  ];
-
-  const CURRENCY_OPTIONS = [
-    { value: 'USD', code: 'USD', symbol: '$', name: '美元', nameEn: 'US Dollar', label: 'USD · $ 美元', labelTw: 'USD · $ 美元', labelEn: 'USD · $ US Dollar', aliases: ['美元', 'usd', '$', 'dollar'] },
-    { value: 'CNY', code: 'CNY', symbol: '¥', name: '人民币', nameEn: 'Chinese Yuan', label: 'CNY · ¥ 人民币', labelTw: 'CNY · ¥ 人民幣', labelEn: 'CNY · ¥ CNY', aliases: ['人民币', '中国', 'cny', 'rmb', '¥', 'yuan'] },
-    { value: 'JPY', code: 'JPY', symbol: '¥', name: '日元', nameEn: 'Japanese Yen', label: 'JPY · ¥ 日元', labelTw: 'JPY · ¥ 日圓', labelEn: 'JPY · ¥ Yen', aliases: ['日元', '日本', 'jpy', '¥', 'yen'] },
-    { value: 'KRW', code: 'KRW', symbol: '₩', name: '韩元', nameEn: 'Korean Won', label: 'KRW · ₩ 韩元', labelTw: 'KRW · ₩ 韓元', labelEn: 'KRW · ₩ Won', aliases: ['韩元', 'krw', '₩', 'won'] },
-    { value: 'TWD', code: 'TWD', symbol: 'NT$', name: '新台币', nameEn: 'New Taiwan Dollar', label: 'TWD · NT$ 新台币', labelTw: 'TWD · NT$ 新台幣', labelEn: 'TWD · NT$ TWD', aliases: ['台币', '新台币', '台湾', 'twd', 'ntd', 'nt$'] },
-    { value: 'HKD', code: 'HKD', symbol: 'HK$', name: '港币', nameEn: 'Hong Kong Dollar', label: 'HKD · HK$ 港币', labelTw: 'HKD · HK$ 港幣', labelEn: 'HKD · HK$ HKD', aliases: ['港币', '香港', 'hkd', 'hk$'] },
-    { value: 'EUR', code: 'EUR', symbol: '€', name: '欧元', nameEn: 'Euro', label: 'EUR · € 欧元', labelTw: 'EUR · € 歐元', labelEn: 'EUR · € Euro', aliases: ['欧元', '欧洲', 'eur', '€', 'euro'] },
-    { value: 'GBP', code: 'GBP', symbol: '£', name: '英镑', nameEn: 'British Pound', label: 'GBP · £ 英镑', labelTw: 'GBP · £ 英鎊', labelEn: 'GBP · £ Pound', aliases: ['英镑', '英国', 'gbp', '£', 'pound'] },
-    { value: 'AUD', code: 'AUD', symbol: 'AU$', name: '澳元', nameEn: 'Australian Dollar', label: 'AUD · AU$ 澳元', labelTw: 'AUD · AU$ 澳元', labelEn: 'AUD · AU$ AUD', aliases: ['澳元', '澳洲', 'aud', 'a$', 'au$', 'australian'] },
-    { value: 'SGD', code: 'SGD', symbol: 'S$', name: '新元', nameEn: 'Singapore Dollar', label: 'SGD · S$ 新元', labelTw: 'SGD · S$ 新幣', labelEn: 'SGD · S$ SGD', aliases: ['新元', '新加坡', 'sgd', 's$'] },
-    { value: 'CAD', code: 'CAD', symbol: 'CA$', name: '加元', nameEn: 'Canadian Dollar', label: 'CAD · CA$ 加元', labelTw: 'CAD · CA$ 加幣', labelEn: 'CAD · CA$ CAD', aliases: ['加元', '加拿大', 'cad', 'ca$'] },
-    { value: 'INR', code: 'INR', symbol: '₹', name: '卢比', nameEn: 'Indian Rupee', label: 'INR · ₹ 卢比', labelTw: 'INR · ₹ 盧比', labelEn: 'INR · ₹ Rupee', aliases: ['卢比', '印度', 'inr', '₹', 'rupee'] },
-    { value: 'TRY', code: 'TRY', symbol: '₺', name: '里拉', nameEn: 'Turkish Lira', label: 'TRY · ₺ 里拉', labelTw: 'TRY · ₺ 里拉', labelEn: 'TRY · ₺ Lira', aliases: ['里拉', '土耳其', 'try', '₺', 'lira'] },
-    { value: 'BRL', code: 'BRL', symbol: 'R$', name: '雷亚尔', nameEn: 'Brazilian Real', label: 'BRL · R$ 雷亚尔', labelTw: 'BRL · R$ 雷亞爾', labelEn: 'BRL · R$ Real', aliases: ['雷亚尔', '巴西', 'brl', 'r$', 'real'] },
-    { value: 'EGP', code: 'EGP', symbol: 'EGP ', name: '埃及镑', nameEn: 'Egyptian Pound', label: 'EGP · 埃及镑', labelTw: 'EGP · 埃及鎊', labelEn: 'EGP · Egyptian Pound', aliases: ['埃及镑', '埃及', 'egp', 'egypt'] },
-    { value: 'NGN', code: 'NGN', symbol: '₦', name: '奈拉', nameEn: 'Nigerian Naira', label: 'NGN · ₦ 奈拉', labelTw: 'NGN · ₦ 奈拉', labelEn: 'NGN · ₦ Naira', aliases: ['奈拉', '尼日利亚', 'ngn', '₦', 'naira'] },
-    { value: 'PHP', code: 'PHP', symbol: '₱', name: '比索', nameEn: 'Philippine Peso', label: 'PHP · ₱ 比索', labelTw: 'PHP · ₱ 披索', labelEn: 'PHP · ₱ Peso', aliases: ['比索', '菲律宾', 'php', '₱', 'peso'] },
-    { value: 'MYR', code: 'MYR', symbol: 'RM', name: '令吉', nameEn: 'Malaysian Ringgit', label: 'MYR · RM 令吉', labelTw: 'MYR · RM 令吉', labelEn: 'MYR · RM Ringgit', aliases: ['令吉', '马来西亚', 'myr', 'rm', 'ringgit'] }
-  ];
-
-  function refreshRegionPresetSelectOptions() {
-    const sel = el('select-custom-region-preset');
-    if (!sel || !sel.options) return;
-    const core = typeof __AGContextMeterCore !== 'undefined' ? __AGContextMeterCore : null;
-    const presets = core?.SUBSCRIPTION_REGIONS_PRESET || [];
-    const curLang = getPanelLanguage();
-    const ps = ANTIGRAVITY_TOKEN_DATA?.planStatus || {};
-    const activeSpecKey = typeof resolvePlanSpecKey === 'function'
-      ? resolvePlanSpecKey(ps.planTierOverride && ps.planTierOverride !== 'auto' ? ps.planTierOverride : (ps.tierKey || 'pro'))
-      : (ps.tierKey || 'pro');
-    for (let i = 0; i < sel.options.length; i++) {
-      const opt = sel.options[i];
-      if (!opt || opt.value === '' || opt.value === 'custom') continue;
-      const p = presets.find(item => item.id === opt.value);
-      if (!p) continue;
-      const parts = formatPresetRegionLineParts(p, curLang, activeSpecKey);
-      opt.textContent = parts.full || '';
-    }
-  }
-
   function hasClass(node, cls) {
     if (!node) return false;
     if (node.classList?.contains) return node.classList.contains(cls);
@@ -6137,479 +5785,6 @@
   let userActionSeq = 0;
   let restoreRequestSeq = 0;
 
-  /* @INSERT_DROPDOWN_MODULE */
-  function renderPlanSummaryPriceBadge(targetSymbol, targetNum, targetCycle, targetCnyText, options = {}) {
-    const priceValEl = el('plan-summary-price-val');
-    const priceCnyEl = el('plan-summary-price-cny');
-    const badgeEl = el('plan-summary-price-badge');
-    if (!priceValEl) return;
-
-    if (activeBadgeTimerId) {
-      clearTimeout(activeBadgeTimerId);
-      activeBadgeTimerId = null;
-    }
-    if (activeCnyTimerId) {
-      clearTimeout(activeCnyTimerId);
-      activeCnyTimerId = null;
-    }
-    if (activeBadgeRafId && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(activeBadgeRafId);
-      activeBadgeRafId = null;
-    }
-
-    if (targetNum === null || targetNum === undefined) {
-      const displayStr = targetSymbol || t('plan.summary.priceUnsetShort');
-      if (typeof priceValEl.replaceChildren === 'function') {
-        priceValEl.textContent = displayStr;
-      } else {
-        priceValEl.textContent = displayStr;
-      }
-      if (priceCnyEl) priceCnyEl.textContent = targetCnyText || '';
-      if (badgeEl && badgeEl.classList) badgeEl.classList.remove('is-animating');
-      lastBadgePriceState = null;
-      return;
-    }
-
-    const formattedFinalNum = targetNum !== null && targetNum !== undefined
-      ? (Number(targetNum) % 1 === 0 ? String(Number(targetNum)) : Number(targetNum).toFixed(2))
-      : '';
-
-    // 轻量模拟环境安全兼容
-    if (typeof priceValEl.querySelector !== 'function') {
-      priceValEl.textContent = `${targetSymbol}${formattedFinalNum}${targetCycle}`;
-      if (priceCnyEl) priceCnyEl.textContent = targetCnyText;
-      lastBadgePriceState = {
-        symbol: targetSymbol,
-        num: targetNum !== null ? Number(targetNum) : 0,
-        cycle: targetCycle,
-        cnyText: targetCnyText
-      };
-      return;
-    }
-
-    const hasRaf = typeof requestAnimationFrame === 'function';
-    const forceDirect = options.forceDirect || !hasRaf || !lastBadgePriceState;
-
-    if (forceDirect) {
-      priceValEl.innerHTML = `<span class="badge-symbol-anim">${targetSymbol}</span><span class="badge-num-anim">${formattedFinalNum}</span><span class="badge-cycle-anim">${targetCycle}</span>`;
-      if (priceCnyEl) priceCnyEl.textContent = targetCnyText;
-      lastBadgePriceState = {
-        symbol: targetSymbol,
-        num: targetNum !== null ? Number(targetNum) : 0,
-        cycle: targetCycle,
-        cnyText: targetCnyText
-      };
-      return;
-    }
-
-    const startNum = (lastBadgePriceState && Number.isFinite(lastBadgePriceState.num))
-      ? lastBadgePriceState.num
-      : (Number(targetNum) || 0);
-    const endNum = targetNum !== null ? Number(targetNum) : 0;
-    const startSymbol = lastBadgePriceState?.symbol || targetSymbol;
-    const endSymbol = targetSymbol;
-
-    // 确保内部 DOM 结构完整
-    let symbolEl = priceValEl.querySelector?.('.badge-symbol-anim');
-    let numEl = priceValEl.querySelector?.('.badge-num-anim');
-    let cycleEl = priceValEl.querySelector?.('.badge-cycle-anim');
-
-    if (!symbolEl || !numEl || !cycleEl) {
-      priceValEl.innerHTML = `<span class="badge-symbol-anim">${startSymbol}</span><span class="badge-num-anim">${formattedFinalNum}</span><span class="badge-cycle-anim">${targetCycle}</span>`;
-      symbolEl = priceValEl.querySelector?.('.badge-symbol-anim');
-      numEl = priceValEl.querySelector?.('.badge-num-anim');
-      cycleEl = priceValEl.querySelector?.('.badge-cycle-anim');
-    }
-
-    if (cycleEl) cycleEl.textContent = targetCycle;
-
-    // 1. 货币符号消散再切换动画 (Symbol Dissolve & Crossfade)
-    if (startSymbol !== endSymbol && symbolEl && symbolEl.classList) {
-      symbolEl.classList.remove('is-entering');
-      symbolEl.classList.add('is-dissolving');
-
-      activeBadgeTimerId = setTimeout(() => {
-        symbolEl.textContent = endSymbol;
-        symbolEl.classList.remove('is-dissolving');
-        symbolEl.classList.add('is-entering');
-        try { void symbolEl.offsetWidth; } catch { }
-        setTimeout(() => {
-          symbolEl.classList?.remove?.('is-entering');
-        }, 180);
-        activeBadgeTimerId = null;
-      }, 160);
-    } else if (symbolEl) {
-      symbolEl.textContent = endSymbol;
-    }
-
-    // 2. CNY 折合平滑渐变
-    if (priceCnyEl && priceCnyEl.textContent !== targetCnyText) {
-      try {
-        priceCnyEl.style.transition = 'opacity 0.18s ease';
-        priceCnyEl.style.opacity = '0.2';
-        activeCnyTimerId = setTimeout(() => {
-          priceCnyEl.textContent = targetCnyText;
-          priceCnyEl.style.opacity = '0.85';
-          activeCnyTimerId = null;
-        }, 140);
-      } catch {
-        priceCnyEl.textContent = targetCnyText;
-      }
-    }
-
-    // 3. 数字滚动/递减递增动画 (Rolling Numeric Count Tween)
-    if (startNum !== endNum && numEl) {
-      if (badgeEl && badgeEl.classList) badgeEl.classList.add('is-animating');
-
-      const startTime = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-      const duration = 500;
-      const easeOut = t => 1 - Math.pow(1 - t, 4);
-
-      const step = now => {
-        const elapsed = Math.max(0, now - startTime);
-        const progress = Math.min(1, elapsed / duration);
-        const eased = easeOut(progress);
-        const currentVal = startNum + (endNum - startNum) * eased;
-
-        if (progress < 1) {
-          if (endNum % 1 !== 0) {
-            numEl.textContent = currentVal >= 100 ? String(Math.round(currentVal)) : currentVal.toFixed(2);
-          } else {
-            numEl.textContent = String(Math.round(currentVal));
-          }
-          activeBadgeRafId = requestAnimationFrame(step);
-        } else {
-          numEl.textContent = formattedFinalNum;
-          if (badgeEl && badgeEl.classList) badgeEl.classList.remove('is-animating');
-          activeBadgeRafId = null;
-        }
-      };
-
-      activeBadgeRafId = requestAnimationFrame(step);
-    } else if (numEl) {
-      numEl.textContent = formattedFinalNum;
-    }
-
-    lastBadgePriceState = {
-      symbol: targetSymbol,
-      num: endNum,
-      cycle: targetCycle,
-      cnyText: targetCnyText
-    };
-  }
-
-  function renderPlanDetail(ps) {
-    if (!ps) return;
-    const isCustomTier = Boolean(ps.sources?.tier === 'custom' || (ps.planTierOverride && ps.planTierOverride !== 'auto'));
-    const sumTxt = el('plan-summary-text');
-    const tierDisplay = typeof localizePlanTierName === 'function' ? localizePlanTierName(ps.tierName || 'Google AI Pro') : (ps.tierName || 'Google AI Pro');
-    if (sumTxt) {
-      const modeTxt = isCustomTier
-        ? t('plan.summary.custom')
-        : (ps.status === 'identified' ? t('plan.summary.identified') : (ps.hasCustomSettings ? t('plan.summary.custom') : t('plan.summary.unknown')));
-      sumTxt.textContent = `${tierDisplay} · ${modeTxt} · ${t('plan.summary.justNow')}`;
-    }
-
-    // 实时联动顶部订阅费与汇率胶囊（零括号；unsplit Ultra 明确显示区间或待选择档位）
-    const curSymbol = ps.currencySymbol || '$';
-    let targetSymbol = '$';
-    let targetNum = null;
-    let targetCycle = t('plan.summary.perMonth');
-    let targetCny = '';
-
-    if (ps.actualPricePaid === 0 || ps.isZeroExtraCost) {
-      targetSymbol = curSymbol;
-      targetNum = 0;
-      targetCycle = t('plan.summary.perMonth');
-      targetCny = t('plan.summary.freeWithPlan');
-    } else if (ps.actualPricePaid !== null && ps.actualPricePaid !== undefined) {
-      targetSymbol = curSymbol;
-      targetNum = Number(ps.actualPricePaid);
-      targetCycle = t('plan.summary.perMonth');
-      const sec = formatSubscriptionSecondaryConversion(ps.actualPricePaid, ps.currency || 'USD', ps.region, { short: true });
-      targetCny = sec ? `· ${sec}` : '';
-    } else if (ps.officialPriceMonthly !== null && ps.officialPriceMonthly !== undefined) {
-      targetSymbol = '$';
-      targetNum = Number(ps.officialPriceMonthly);
-      targetCycle = t('plan.summary.perMonth');
-      const sec = formatSubscriptionSecondaryConversion(targetNum, 'USD', ps.region, { short: true });
-      targetCny = sec ? `· ${sec}` : '';
-    } else if (ps.tierKey === 'ultra') {
-      targetSymbol = t('plan.ultraRangePrice');
-      targetNum = null;
-      targetCycle = '';
-      targetCny = t('plan.summary.priceUnsetShort');
-    } else {
-      targetSymbol = t('plan.summary.priceUnsetShort');
-      targetNum = null;
-      targetCycle = '';
-      targetCny = t('plan.summary.priceUnsetCny');
-    }
-
-    renderPlanSummaryPriceBadge(targetSymbol, targetNum, targetCycle, targetCny);
-
-    const detName = el('p-det-name');
-    if (detName) detName.textContent = tierDisplay;
-    const detAcc = el('p-det-account');
-    if (detAcc) detAcc.textContent = ps.email || t('plan.account.unknown');
-
-    // 守卫：若当前不在 Token 统计视图或详情处于收起状态，严禁异步返回时撑开详情面板
-    const cardEl = el('plan-detail-card');
-    if (cardEl && (activeTokenView !== 'tokens' || !planDetailExpanded)) {
-      cardEl.style.display = 'none';
-      cardEl.classList?.remove?.('is-expanded');
-    }
-
-    const detCountry = el('p-det-country');
-    const tagCountry = el('p-det-country-tag');
-    const tagTier = el('p-det-tier-tag');
-    if (tagTier) {
-      tagTier.style.display = 'inline-block';
-      tagTier.textContent = isCustomTier ? t('plan.source.customPlan') : t('plan.source.autoDetected');
-    }
-    const directTierSel = el('direct-tier-select');
-    const directCountrySel = el('direct-country-select');
-    const rawCountryStr = ps.country ? String(ps.country).trim() : '';
-    const isCountryUnknown = !rawCountryStr || rawCountryStr === '未知' || rawCountryStr === 'Unknown' || rawCountryStr.includes('未设置');
-    const countryText = isCountryUnknown ? '未知' : rawCountryStr;
-    const countryDisplay = countryText === '未知' ? t('plan.country.unknown') : (localizeRegionDisplayValue(countryText) || countryText);
-    if (detCountry) detCountry.textContent = countryDisplay;
-    if (tagCountry) {
-      tagCountry.style.display = ps.countrySource === 'custom' ? 'inline-block' : 'none';
-      tagCountry.textContent = ps.countrySource === 'custom' ? t('plan.tag.custom') : '';
-    }
-
-    const detReg = el('p-det-region');
-    const tagReg = el('p-det-region-tag');
-    let regText = ps.subscriptionRegion || ps.region || '未知';
-    if (regText.includes('未在当前会话中获取') || regText.trim() === '未知' || regText.trim() === 'Unknown') regText = '未知';
-    const regDisplay = regText === '未知' ? t('plan.region.unknown') : (localizeRegionDisplayValue(regText) || regText);
-    if (detReg) detReg.textContent = regDisplay;
-    if (tagReg) {
-      tagReg.style.display = ps.regionSource === 'custom' ? 'inline-block' : 'none';
-      tagReg.textContent = ps.regionSource === 'custom' ? t('plan.tag.custom') : '';
-    }
-
-    const detCur = el('p-det-currency');
-    const tagCur = el('p-det-currency-tag');
-    const directCurSel = el('direct-currency-select');
-    const curText = ps.currency || 'USD';
-    if (detCur) detCur.textContent = curText;
-    if (tagCur) {
-      tagCur.style.display = ps.currencySource === 'custom' ? 'inline-block' : 'none';
-      tagCur.textContent = ps.currencySource === 'custom' ? t('plan.tag.custom') : '';
-    }
-
-    // 同步详情面板内的下拉控件值
-    runWithUiHydration(() => {
-      if (directTierSel) {
-        directTierSel.value = ps.planTierOverride || 'auto';
-      }
-      if (directCountrySel) {
-        if (countryText !== '未知' && directCountrySel.options) {
-          const normC = localizeRegionDisplayValue(countryText) || countryText;
-          const exists = Array.from(directCountrySel.options).some(o => o.value === countryText || o.value === normC);
-          if (!exists && typeof document.createElement === 'function') {
-            const opt = document.createElement('option');
-            opt.value = countryText;
-            opt.textContent = '🌐 ' + normC;
-            directCountrySel.appendChild?.(opt);
-          }
-        }
-        directCountrySel.value = countryText;
-      }
-      if (directCurSel) {
-        directCurSel.value = curText === 'NTD' ? 'TWD' : curText;
-      }
-    });
-
-    if (typeof refreshDirectPlanTierDisplay === 'function') {
-      refreshDirectPlanTierDisplay(ps.planTierOverride || 'auto');
-    }
-    if (typeof refreshDirectCountryDisplay === 'function') {
-      refreshDirectCountryDisplay(countryText);
-    }
-    if (typeof refreshDirectRegionDisplay === 'function') {
-      refreshDirectRegionDisplay(regText);
-    }
-    if (typeof refreshDirectCurrencyDisplay === 'function') {
-      refreshDirectCurrencyDisplay(curText);
-    }
-
-    const tierPill = el('quota-plan-tier-pill');
-    if (tierPill && ps.tierName && ps.tierName !== '未知') {
-      setQuotaHiddenIfChanged(tierPill, false);
-      setQuotaTextIfChanged(tierPill, tierDisplay);
-    }
-
-    if (typeof renderAccountsOverviewSection === 'function' && accountsUiState?.overview) {
-      try { renderAccountsOverviewSection(); } catch { }
-    }
-
-    const detAcq = el('p-det-acq');
-    const tagAcq = el('p-det-acq-tag');
-    if (detAcq) detAcq.textContent = localizeAcquisitionSource(ps.acquisitionSource || ps.acquisitionSourceName);
-    if (tagAcq) {
-      const isPromo = ps.acquisitionSource && ps.acquisitionSource !== 'normal_paid';
-      tagAcq.style.display = isPromo ? 'inline-block' : 'none';
-      tagAcq.textContent = isPromo ? t('plan.tag.promo') : '';
-    }
-
-    const detPrice = el('p-det-price');
-    const tagPrice = el('p-det-price-tag');
-    const isPresetMode = ps.priceMode === 'preset';
-    const btnModePreset = el('btn-mode-preset');
-    const btnModeCustom = el('btn-mode-custom');
-    if (btnModePreset) setPillActive(btnModePreset, isPresetMode);
-    if (btnModeCustom) setPillActive(btnModeCustom, !isPresetMode);
-
-    if (detPrice) {
-      const cycleText = localizeBillingCycleLabel(ps.billingCycle);
-      const acqLabel = localizeAcquisitionSource(ps.acquisitionSource || ps.acquisitionSourceName);
-      if (ps.actualPricePaid === 0 || ps.isZeroExtraCost) {
-        detPrice.textContent = `${curSymbol}0 · ${cycleText}`;
-      } else if (ps.actualPricePaid !== null && ps.actualPricePaid !== undefined) {
-        const secPart = formatSubscriptionSecondaryConversion(ps.actualPricePaid, ps.currency || 'USD', ps.region, { detail: true });
-        const paidFormatted = Number(ps.actualPricePaid) % 1 === 0 ? Number(ps.actualPricePaid) : Number(ps.actualPricePaid).toFixed(2);
-        detPrice.textContent = secPart ? `${curSymbol}${paidFormatted} · ${cycleText} · ${secPart}` : `${curSymbol}${paidFormatted} · ${cycleText}`;
-      } else if (ps.officialPriceMonthly !== null && ps.officialPriceMonthly !== undefined) {
-        const secPart = formatSubscriptionSecondaryConversion(ps.officialPriceMonthly, 'USD', ps.region, { detail: true });
-        detPrice.textContent = secPart ? `$${ps.officialPriceMonthly}${t('plan.summary.perMonth')} · ${secPart}` : `$${ps.officialPriceMonthly}${t('plan.summary.perMonth')}`;
-      } else if (ps.tierKey === 'ultra') {
-        detPrice.textContent = `${t('plan.ultraRangePrice')} · ${t('plan.priceUnsetNote')}`;
-      } else {
-        detPrice.textContent = `${acqLabel} · ${t('plan.priceUnsetNote')}`;
-      }
-    }
-    if (tagPrice) {
-      tagPrice.style.display = 'inline-block';
-      if (ps.actualPricePaid === 0 || ps.isZeroExtraCost) {
-        tagPrice.textContent = t('plan.tag.manualFree');
-      } else if (ps.priceMode === 'custom' || ps.priceSource === 'custom') {
-        tagPrice.textContent = t('plan.tag.userPaid');
-      } else if (ps.priceSource === 'preset_region' && ps.actualPricePaid !== null && ps.actualPricePaid !== undefined) {
-        tagPrice.textContent = t('plan.tag.regionRef');
-      } else if (ps.officialPriceMonthly !== null && ps.officialPriceMonthly !== undefined) {
-        tagPrice.textContent = t('plan.tag.publicRef');
-      } else {
-        tagPrice.textContent = t('plan.tag.unset');
-      }
-    }
-
-    // 套餐权益规格 strip（倍率 / 云存储 / 官方 Flow 月积分 / Cloud Credits）
-    const specsEl = el('p-det-tier-specs');
-    const resolvedSpecKey = typeof resolvePlanSpecKey === 'function'
-      ? resolvePlanSpecKey(ps.tierKey, ps.multiplier, (ps.planTierOverride && ps.planTierOverride !== 'auto') ? ps.planTierOverride : ps.tierName)
-      : (ps.tierKey || 'pro');
-    const specObj = ps.planSpec || (typeof getPlanTierSpec === 'function' ? getPlanTierSpec(resolvedSpecKey) : null);
-    const specLangSuffix = currentPanelLanguage === 'en' ? 'En' : (currentPanelLanguage === 'zh-TW' ? 'Tw' : 'Zh');
-    if (specsEl) {
-      if (specObj) {
-        const items = [];
-        const winText = specObj[`windowDesc${specLangSuffix}`] || specObj.windowDescZh;
-        if (winText) items.push(winText);
-        if (specObj.storage) items.push(t('plan.specs.storage', { val: specObj.storage }));
-        const flowText = specObj[`flowOfficial${specLangSuffix}`] || specObj.flowOfficialZh;
-        if (flowText) items.push(flowText);
-        const ccText = specObj[`cloudCredits${specLangSuffix}`] || specObj.cloudCreditsZh;
-        if (ccText) items.push(ccText);
-        specsEl.textContent = items.join(' · ') || '—';
-      } else {
-        specsEl.textContent = '—';
-      }
-    }
-
-    const dtVal = el('p-dt-validity');
-    const ddVal = el('p-det-validity');
-    if (dtVal && ddVal) {
-      if (ps.validEndDate) {
-        dtVal.style.display = 'block';
-        ddVal.style.display = 'block';
-        ddVal.textContent = ps.isExpired
-          ? t('plan.validity.expired', { date: ps.validEndDate })
-          : t('plan.validity.active', { date: ps.validEndDate });
-        ddVal.style.color = ps.isExpired ? '#ef4444' : 'var(--ag-text-secondary)';
-      } else {
-        dtVal.style.display = 'none';
-        ddVal.style.display = 'none';
-      }
-    }
-
-    const dtNote = el('p-dt-note');
-    const ddNote = el('p-det-note');
-    if (dtNote && ddNote) {
-      if (ps.customNote) {
-        dtNote.style.display = 'block';
-        ddNote.style.display = 'block';
-        ddNote.textContent = String(ps.customNote);
-      } else {
-        dtNote.style.display = 'none';
-        ddNote.style.display = 'none';
-      }
-    }
-
-    // Prompt / Flow 额度池：区分宿主实报 vs 套餐估算，并在切换后附带次要实报对照行
-    const pPrompt = el('p-det-prompt-credits');
-    const pFlow = el('p-det-flow-credits');
-    const isEstBasis = ps.creditDisplayBasis === 'plan_estimate';
-    const effPrompt = ps.effectivePromptCredits || ps.promptCredits;
-    const effFlow = ps.effectiveFlowCredits || ps.flowCredits;
-
-    const renderCreditCell = (cellEl, effObj, liveObj, extraRightTxt = '') => {
-      if (!cellEl) return;
-      if (typeof cellEl.replaceChildren === 'function') {
-        cellEl.replaceChildren();
-        const topRow = document.createElement('div');
-        topRow.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
-        const mainSpan = document.createElement('span');
-        const mainStr = effObj
-          ? t('plan.credits.avail', { avail: effObj.available ?? '—', monthly: effObj.monthly ?? '—' })
-          : '—';
-        mainSpan.textContent = extraRightTxt ? `${mainStr} · ${extraRightTxt}` : mainStr;
-        const srcPill = document.createElement('span');
-        srcPill.className = `plan-source-pill${isEstBasis ? '' : ' is-host'}`;
-        srcPill.textContent = isEstBasis ? t('plan.source.planEstimate') : t('plan.source.hostLive');
-        topRow.appendChild(mainSpan);
-        topRow.appendChild(srcPill);
-        cellEl.appendChild(topRow);
-        if (isEstBasis && liveObj && (liveObj.available != null || liveObj.monthly != null)) {
-          const subSpan = document.createElement('span');
-          subSpan.className = 'plan-credit-host-sub';
-          subSpan.textContent = `${t('plan.credits.hostActualPrefix')}${t('plan.credits.avail', { avail: liveObj.available ?? '—', monthly: liveObj.monthly ?? '—' })}`;
-          cellEl.appendChild(subSpan);
-        }
-      } else {
-        const mainStr = effObj
-          ? t('plan.credits.avail', { avail: effObj.available ?? '—', monthly: effObj.monthly ?? '—' })
-          : '—';
-        cellEl.textContent = `${mainStr} · ${isEstBasis ? t('plan.source.planEstimate') : t('plan.source.hostLive')}`;
-      }
-    };
-
-    if (pPrompt && effPrompt) {
-      renderCreditCell(pPrompt, effPrompt, ps.promptCredits);
-      const pLegacy = el('p-det-credits');
-      if (pLegacy && pLegacy !== pPrompt && pLegacy.parentElement !== pPrompt) {
-        pLegacy.textContent = t('plan.credits.avail', { avail: effPrompt.available ?? '—', monthly: effPrompt.monthly ?? '—' });
-      }
-    }
-    if (pFlow && effFlow) {
-      const officialFlowExtra = specObj?.[`flowOfficial${specLangSuffix}`]
-        || effFlow.officialText
-        || specObj?.flowOfficialZh
-        || '';
-      renderCreditCell(pFlow, effFlow, ps.flowCredits, officialFlowExtra);
-    }
-
-    const detTime = el('p-det-time');
-    if (detTime) {
-      const dateLocale = currentPanelLanguage === 'en' ? 'en-US' : (currentPanelLanguage === 'zh-TW' ? 'zh-TW' : 'zh-CN');
-      const timeStr = ps.updatedAt ? new Date(ps.updatedAt).toLocaleString(dateLocale) : '—';
-      const snapStr = t('plan.price.tableSnapshot', { date: ps.pricingTableVerifiedDate || '2026-11' });
-      detTime.textContent = `${timeStr} · ${snapStr}`;
-    }
-  }
-
   function setPillActive(node, active) {
     if (!node) return;
     node.classList?.toggle?.('active', active);
@@ -6629,42 +5804,8 @@
     return String(n);
   }
 
-  // 数据源切换（全部 / 桌面 / CLI）与分账号账本筛选
+  // 数据源切换（全部 / 桌面 / CLI）
   let activeTokenSource = 'all';
-  let activeTokenAccountFilter = 'all'; // 'all' | 'unattributed' | 'acct_xxx'
-  const accountsUiState = {
-    overview: null,
-    loadError: null,
-    toolsPreview: null,
-    feedback: '',
-    feedbackTone: 'info',
-    busy: false,
-    mutationSeq: 0,
-    autoSwitchDraft: {
-      dirty: false,
-      saving: false,
-      saveStatusKey: '',
-      saveErrorDetail: '',
-      values: null
-    },
-    removeModal: {
-      open: false,
-      email: '',
-      scopeKey: '',
-      isActive: false,
-      busy: false,
-      error: ''
-    }
-  };
-  function resetAccountScopedViewOffsets() {
-    heatPageOffset = 0;
-    heatMonthOffset = 0;
-    heatYearOffset = 0;
-    modelUsageOffsetDays = 0;
-    modelUsageLockedKey = null;
-    modelUsageHoveredKey = null;
-    if (typeof resetCumSelectionState === 'function') resetCumSelectionState();
-  }
   function switchTokenSource(src) {
     activeTokenSource = src;
     try { localStorage?.setItem('ag_token_source_v1', src); } catch { }
@@ -6729,11 +5870,6 @@
   el('tokens-main-view');
   el('btn-cost-details-toggle')?.addEventListener('click', () => toggleCostDetails());
   el('btn-cost-details-collapse')?.addEventListener('click', () => toggleCostDetails(false));
-  el('btn-cost-fill-sub')?.addEventListener('click', () => {
-    switchTokenView('tokens');
-    setPlanDetailExpanded(true);
-    togglePlanCustomForm(true);
-  });
   toggleCostDetails(false);
 
   // 按模型 Token 统计状态与视图渲染
@@ -6750,11 +5886,7 @@
   function formatModelDateShort(dateStr) {
     const parts = String(dateStr || '').split('-').map(Number);
     if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return dateStr || '';
-    const [y, m, d] = parts;
-    if (currentPanelLanguage === 'en') {
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      return `${months[m - 1] || m} ${d}`;
-    }
+    const [, m, d] = parts;
     return `${m}/${String(d).padStart(2, '0')}`;
   }
 
@@ -6762,16 +5894,6 @@
     const sp = String(startStr || '').split('-').map(Number);
     const ep = String(endStr || '').split('-').map(Number);
     if (sp.length !== 3 || ep.length !== 3) return `${startStr} – ${endStr}`;
-    if (currentPanelLanguage === 'en') {
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      if (sp[0] === ep[0] && sp[1] === ep[1]) {
-        return `${months[sp[1] - 1]} ${sp[2]} – ${ep[2]}, ${ep[0]}`;
-      }
-      if (sp[0] === ep[0]) {
-        return `${months[sp[1] - 1]} ${sp[2]} – ${months[ep[1] - 1]} ${ep[2]}, ${ep[0]}`;
-      }
-      return `${months[sp[1] - 1]} ${sp[2]}, ${sp[0]} – ${months[ep[1] - 1]} ${ep[2]}, ${ep[0]}`;
-    }
     return sp[0] === ep[0]
       ? `${startStr} – ${String(ep[1]).padStart(2, '0')}-${String(ep[2]).padStart(2, '0')}`
       : `${startStr} – ${endStr}`;
@@ -6833,9 +5955,7 @@
     const dailyModelMap = bySrcModel[activeTokenSource] || bySrcModel.all || ANTIGRAVITY_TOKEN_DATA.dailyModelMap || {};
 
     const isLightTone = host.getAttribute?.('data-theme') === 'light' || host.getAttribute?.('data-panel-tone') === 'light';
-    const themeAccent = customColors?.tokenAccent || (typeof heatPreset !== 'undefined' && heatPreset !== 'purple' && typeof getEffectiveHeatmapScale === 'function'
-      ? getEffectiveHeatmapScale()[3]
-      : '');
+    const themeAccent = '';
     const summary = core.summarizeModelUsageWindow(dailyModelMap, {
       periodDays: modelUsagePeriodDays,
       endDate,
@@ -7371,11 +6491,6 @@
   function resolveReqProviderDisplay(rec) {
     const baseText = t('reqLog.provider.localSession');
     const tipParts = [baseText];
-    if (rec?.accountScopeKey) {
-      const ovAccts = Array.isArray(accountsUiState?.overview?.accounts) ? accountsUiState.overview.accounts : [];
-      const found = ovAccts.find(a => a?.accountScopeKey === rec.accountScopeKey);
-      if (found?.maskedEmail) tipParts.push(found.maskedEmail);
-    }
     if (rec?.cascadeId) tipParts.push(`#${String(rec.cascadeId).slice(0, 8)}`);
     return { text: baseText, tooltip: tipParts.join(' · ') };
   }
@@ -7486,7 +6601,7 @@
       if (sk && !stepKeyToId.has(sk)) stepKeyToId.set(sk, k);
     }
 
-    const curAcctScope = ANTIGRAVITY_TOKEN_DATA.rawPayload?.accountScopeKey || accountsUiState?.overview?.activeAccountScopeKey || null;
+    const curAcctScope = ANTIGRAVITY_TOKEN_DATA.rawPayload?.accountScopeKey || null;
     if (Array.isArray(state.sessionCalls) && state.sessionCalls.length > 0) {
       for (const raw of state.sessionCalls) {
         const liveRec = buildLiveCallOverlayRecord(raw, curAcctScope);
@@ -7619,11 +6734,6 @@
     const filteredByScope = allRows.filter((rec) => {
       if (activeTokenSource === 'desktop' && rec.source !== 'desktop') return false;
       if (activeTokenSource === 'cli' && rec.source !== 'cli') return false;
-      if (activeTokenAccountFilter === 'unattributed') {
-        if (rec.accountScopeKey) return false;
-      } else if (activeTokenAccountFilter !== 'all') {
-        if (rec.accountScopeKey !== activeTokenAccountFilter) return false;
-      }
       return true;
     });
 
@@ -7669,7 +6779,6 @@
     const sig = [
       currentPanelLanguage,
       activeTokenSource,
-      activeTokenAccountFilter,
       reqLogStatusFilter,
       reqLogSortBy,
       limit,
@@ -8206,7 +7315,7 @@
       if (runtimeStatus.state === 'slow' || runtimeStatus.state === 'error' || compactCrossModel) {
         tflRuntimeNote.hidden = false;
         tflRuntimeNote.setAttribute('data-level', runtimeStatus.state);
-        tflRuntimeNote.textContent = currentPanelLanguage === 'en' ? runtimeLabel : (runtimeStatus.detail || runtimeLabel);
+        tflRuntimeNote.textContent = runtimeStatus.detail || runtimeLabel;
       } else {
         tflRuntimeNote.hidden = true;
         tflRuntimeNote.textContent = '';
@@ -8541,8 +7650,6 @@
 
   function switchTokenView(v) {
     activeTokenView = v;
-    // 离开 Token 统计视图时关闭订阅详情与表单
-    setPlanDetailExpanded(false, { skipReposition: true });
     if (typeof hidePopover === 'function') hidePopover();
 
     setPillActive(el('tok-view-tokens'), v === 'tokens');
@@ -8554,7 +7661,6 @@
     const reqView = el('requests-live-view');
     const tokensMain = el('tokens-main-view');
     const statCards = el('token-stat-cards');
-    const planBar = el('plan-summary-bar');
     const titleTokens = el('panel-tokens-title');
     const pTokens = el('panel-tokens');
 
@@ -8588,7 +7694,6 @@
       }
     }
     if (statCards) statCards.style.display = v === 'tokens' ? 'grid' : 'none';
-    if (planBar) planBar.style.display = v === 'tokens' ? 'flex' : 'none';
     if (titleTokens) {
       titleTokens.textContent = v === 'cost'
         ? t('tokens.titleCost')
@@ -8638,131 +7743,11 @@
     }
   });
   el('btn-req-live-more')?.addEventListener('click', () => { reqLogPageLimit = (Number(reqLogPageLimit) || 50) + 50; renderRequestsLiveView({ force: true }); });
-  let pricingSyncBusy = false;
-  let pricingSyncNoteState = null;
-  let pricingSyncNoteTimer = null;
-  earlyDisposeHooks.push(() => {
-    if (pricingSyncNoteTimer) {
-      clearTimeout(pricingSyncNoteTimer);
-      pricingSyncNoteTimer = null;
-    }
-  });
-
-  function formatPricingSyncShortTime(isoStr) {
-    if (!isoStr) return '';
-    const ts = Date.parse(isoStr);
-    if (!Number.isFinite(ts)) return '';
-    const d = new Date(ts);
-    const pad2 = n => String(n).padStart(2, '0');
-    return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  }
-
-  function updatePricingSyncButtonTooltip(cat = null) {
-    const info = cat || (typeof getDynamicPricingCatalog === 'function' ? getDynamicPricingCatalog() : null);
-    const hasSynced = Boolean(info && Number(info.modelCount) > 0 && info.updatedAt);
-    const tip = hasSynced
-      ? t('reqLog.syncPricingTitleUpdated', {
-        count: Number(info.modelCount) || 0,
-        sources: Array.isArray(info.sources) && info.sources.length ? info.sources.join(' + ') : 'models.dev',
-        time: formatPricingSyncShortTime(info.updatedAt)
-      })
-      : t('reqLog.syncPricingTitle');
-    for (const id of ['btn-req-sync-pricing', 'btn-cost-sync-pricing']) {
-      const btn = el(id);
-      if (btn) btn.title = tip;
-    }
-  }
-
-  function renderPricingSyncUiState() {
-    for (const id of ['btn-req-sync-pricing', 'btn-cost-sync-pricing']) {
-      const btn = el(id);
-      if (!btn) continue;
-      btn.disabled = pricingSyncBusy;
-      btn.textContent = pricingSyncBusy ? t('reqLog.syncingPricing') : t('reqLog.syncPricing');
-    }
-    for (const id of ['req-pricing-sync-note', 'cost-pricing-sync-note']) {
-      const noteEl = el(id);
-      if (!noteEl) continue;
-      const baseCls = id === 'req-pricing-sync-note' ? 'req-pricing-sync-note' : 'cost-pricing-sync-note';
-      if (!pricingSyncNoteState || !pricingSyncNoteState.text) {
-        noteEl.style.display = 'none';
-        noteEl.textContent = '';
-        noteEl.className = baseCls;
-      } else {
-        noteEl.style.display = id === 'req-pricing-sync-note' ? 'inline-flex' : 'block';
-        noteEl.textContent = pricingSyncNoteState.text;
-        const toneCls = pricingSyncNoteState.kind === 'err' ? ' is-err' : (pricingSyncNoteState.kind === 'ok' ? ' is-ok' : '');
-        noteEl.className = `${baseCls}${toneCls}`;
-      }
-    }
-    updatePricingSyncButtonTooltip();
-  }
-
-  async function triggerSyncPricingCatalog(opts = {}) {
-    if (pricingSyncBusy) return { ok: false, busy: true };
-    pricingSyncBusy = true;
-    if (pricingSyncNoteTimer) {
-      clearTimeout(pricingSyncNoteTimer);
-      pricingSyncNoteTimer = null;
-    }
-    pricingSyncNoteState = { kind: 'busy', text: t('reqLog.syncingPricing') };
-    renderPricingSyncUiState();
-    try {
-      const out = await callBackendWithPriority({
-        ipcCall: typeof window?.contextMeterAPI?.syncPricing === 'function'
-          ? () => window.contextMeterAPI.syncPricing({ force: opts.force !== false })
-          : null,
-        liveRoute: '/sync-pricing',
-        liveBody: { force: opts.force !== false },
-        liveFetchOpts: { timeoutMs: 20000 }
-      });
-      const res = out?.result || null;
-      if (res && res.ok) {
-        const count = Number(res.modelCount) || 0;
-        const repriced = Number(res.repricedCount) || 0;
-        pricingSyncNoteState = {
-          kind: 'ok',
-          text: repriced > 0
-            ? t('reqLog.syncPricingDoneRepriced', { count, repriced })
-            : t('reqLog.syncPricingDone', { count })
-        };
-        await syncTokenHistoryFromHost(true);
-        renderRequestsLiveView({ force: true });
-        pricingSyncNoteTimer = setTimeout(() => {
-          pricingSyncNoteState = null;
-          renderPricingSyncUiState();
-        }, 8000);
-        return res;
-      }
-      const errMsg = res?.error || 'network_error';
-      pricingSyncNoteState = { kind: 'err', text: t('reqLog.syncPricingFailed', { error: errMsg }) };
-      return { ok: false, error: errMsg };
-    } catch (err) {
-      const errMsg = err?.message || String(err || 'network_error');
-      pricingSyncNoteState = { kind: 'err', text: t('reqLog.syncPricingFailed', { error: errMsg }) };
-      return { ok: false, error: errMsg };
-    } finally {
-      pricingSyncBusy = false;
-      renderPricingSyncUiState();
-    }
-  }
-
-  el('btn-req-sync-pricing')?.addEventListener('click', () => {
-    void triggerSyncPricingCatalog({ force: true });
-  });
-  el('btn-cost-sync-pricing')?.addEventListener('click', () => {
-    void triggerSyncPricingCatalog({ force: true });
-  });
   el('btn-req-live-refresh')?.addEventListener('click', () => {
     lastRequestsLiveSyncAt = Date.now();
     renderRequestsLiveView({ force: true });
     void syncTokenHistoryFromHost(true);
   });
-
-
-  el('tok-view-tokens')?.addEventListener('click', () => switchTokenView('tokens'));
-  el('tok-view-models')?.addEventListener('click', () => switchTokenView('models'));
-  el('tok-view-cost')?.addEventListener('click', () => switchTokenView('cost'));
   el('model-period-7d')?.addEventListener('click', () => {
     modelUsagePeriodDays = 7;
     modelUsageOffsetDays = 0;
@@ -8809,119 +7794,6 @@
     modelUsageOffsetDays = Math.max(0, modelUsageOffsetDays - modelUsagePeriodDays);
     renderModelUsageView();
   });
-
-  // =========================================================================
-  // 一键启动 CLI 模式（当前项目目录绑定 + 中文/空格路径兼容 + 错误提示）
-  // =========================================================================
-  let cliLaunchBusy = false;
-  let cliToastTimer = null;
-  let lastCliLaunchResult = null;
-
-  function showCliToast(message, isError = false) {
-    const toast = el('cli-launch-toast');
-    if (!toast) return;
-    if (cliToastTimer) {
-      clearTimeout(cliToastTimer);
-      cliToastTimer = null;
-    }
-    toast.hidden = false;
-    toast.setAttribute('data-tone', isError ? 'error' : 'info');
-    toast.textContent = message;
-    cliToastTimer = setTimeout(() => {
-      toast.hidden = true;
-      cliToastTimer = null;
-    }, isError ? 5200 : 3200);
-  }
-
-  async function triggerLaunchCli(customOpts = {}) {
-    if (cliLaunchBusy) {
-      showCliToast(t('cli.busy'), false);
-      return { ok: false, error: t('cli.busy') };
-    }
-    cliLaunchBusy = true;
-    const btn = el('badge-cli');
-    const label = el('cli-label');
-    btn?.setAttribute('data-busy', 'true');
-    if (label) label.textContent = '…';
-    try {
-      if (typeof document !== 'undefined' && document.activeElement?.blur) {
-        document.activeElement.blur();
-      }
-    } catch { }
-
-    const hostBounds = {
-      x: typeof window !== 'undefined' ? (window.screenX || 0) : 0,
-      y: typeof window !== 'undefined' ? (window.screenY || 0) : 0,
-      width: typeof window !== 'undefined' ? (window.outerWidth || window.innerWidth || 1200) : 1200,
-      height: typeof window !== 'undefined' ? (window.outerHeight || window.innerHeight || 800) : 800
-    };
-
-    const reqOpts = {
-      cascadeId: state.route || undefined,
-      cwd: customOpts.cwd !== undefined ? customOpts.cwd : (state.scan?.workspacePath || undefined),
-      hostBounds,
-      ...customOpts
-    };
-    try {
-      let res = null;
-      const ipcFn = typeof window !== 'undefined' && typeof window.contextMeterAPI?.launchCli === 'function'
-        ? () => window.contextMeterAPI.launchCli(reqOpts)
-        : null;
-      if (ipcFn || hasLiveHttpBridge()) {
-        try {
-          const out = await callBackendWithPriority({
-            ipcCall: ipcFn,
-            liveRoute: '/launch-cli',
-            liveBody: reqOpts
-          });
-          res = out.result;
-        } catch (err) {
-          res = { ok: false, error: err?.message || t('cli.notFound') };
-        }
-      } else {
-        res = { ok: false, code: 'NO_BRIDGE', error: t('cli.noBridge') };
-      }
-
-      lastCliLaunchResult = res;
-      if (res && res.ok) {
-        closePanelPicker();
-        showCliToast(t('cli.launched', { cwd: res.cwd || t('cli.defaultCwd') }), false);
-        return res;
-      } else {
-        const errMsg = res?.error ? translateBackendText(res.error) : t('cli.notFound');
-        showCliToast(t('cli.failed', { err: errMsg }), true);
-        return res || { ok: false, error: errMsg };
-      }
-    } catch (err) {
-      const errMsg = err?.message ? translateBackendText(err.message) : t('cli.exception');
-      lastCliLaunchResult = { ok: false, error: errMsg };
-      showCliToast(t('cli.failed', { err: errMsg }), true);
-      return lastCliLaunchResult;
-    } finally {
-      cliLaunchBusy = false;
-      btn?.removeAttribute('data-busy');
-      btn?.removeAttribute('data-pressed');
-      if (label) label.textContent = 'CLI';
-    }
-  }
-
-  const badgeCliEl = el('badge-cli');
-  if (badgeCliEl) {
-    const releasePress = () => {
-      badgeCliEl.removeAttribute('data-pressed');
-    };
-    badgeCliEl.addEventListener('pointerdown', () => {
-      badgeCliEl.setAttribute('data-pressed', 'true');
-    });
-    badgeCliEl.addEventListener('pointerup', releasePress);
-    badgeCliEl.addEventListener('pointercancel', releasePress);
-    badgeCliEl.addEventListener('mouseleave', releasePress);
-    badgeCliEl.addEventListener('blur', releasePress);
-    badgeCliEl.addEventListener('click', () => {
-      releasePress();
-      void triggerLaunchCli();
-    });
-  }
 
   function syncQuotaWindowModeUi() {
     const seg = el('quota-mode-segmented');
@@ -8997,7 +7869,6 @@
   el('overflow-tokens-btn')?.addEventListener('click', () => switchPanelFromPicker('tokens'));
   el('overflow-requests-btn')?.addEventListener('click', () => switchPanelFromPicker('requests'));
   el('overflow-cache-btn')?.addEventListener('click', () => switchPanelFromPicker('cache'));
-  el('overflow-cli-btn')?.addEventListener('click', () => switchPanelFromPicker('cli'));
   el('overflow-show-orb-btn')?.addEventListener('click', () => {
     setRadialOrbHidden(false, { persist: true });
     closePanelPicker();
@@ -9286,14 +8157,9 @@
     csbSpeedBtn.addEventListener('click', (e) => {
       e?.stopPropagation?.();
       closeAllCsbMiniCards();
-      const pCtx = el('panel');
-      const isCurrentSpeed = pCtx && !pCtx.hidden && activeContextTab === 'speed';
-      if (isCurrentSpeed && activeContextAnchorId === 'csb-group-speed') {
-        showPanel('none');
-      } else {
-        activeContextAnchorId = 'csb-group-speed';
-        switchContextTab('speed');
-        showPanel('context');
+      const opened = openContextSessionPanel('csb-group-speed', { toggleWhenSameAnchor: true });
+      if (opened && typeof revealAndScrollToCockpitWidget === 'function') {
+        revealAndScrollToCockpitWidget('timing-speed', { flash: true });
       }
     });
   }
@@ -9432,39 +8298,13 @@
   el('badge-speed')?.addEventListener('contextmenu', e => { e.preventDefault(); cycleTheme(); });
 
   // =========================================================================
-  // 模块 3: 上下文面板分页、设置视图、模型产品偏好、重启验证与速度对比
+  // 模块 3: 上下文面板视图、设置视图与重启确认
   // =========================================================================
-  const btnTabSession = el('tab-ctx-session');
-  const btnTabModels = el('tab-ctx-models');
-  const btnTabSpeed = el('tab-ctx-speed');
-  const btnTabAccounts = el('tab-ctx-accounts');
   const paneSession = el('pane-ctx-session');
-  const paneModels = el('pane-ctx-models');
-  const paneSpeed = el('pane-ctx-speed');
-  const paneAccounts = el('pane-ctx-accounts');
   const paneSettings = el('pane-ctx-settings');
-  const ctxTabsBar = el('ctx-tabs-bar');
   const btnCtxSettings = el('btn-ctx-settings');
   const btnCtxSettingsBack = el('btn-ctx-settings-back');
-  const btnGotoModelSettings = el('btn-goto-model-settings');
-  const btnCardGotoSpeed = el('btn-card-goto-speed');
-  const btnCtxBackCurrent = el('btn-ctx-back-current');
-  const ctxCompactSavedEl = el('ctx-compact-saved');
-  const ctxCompactClientEl = el('ctx-compact-client');
 
-  const btnToggleUnlockDetails = el('btn-toggle-unlock-details');
-  const unlockDrawerBody = el('unlock-drawer-body');
-  const unlockDrawerArrow = el('unlock-drawer-arrow');
-  const unlockBadge = el('unlock-badge');
-  const unlockStatusDesc = el('unlock-status-desc');
-  const ctxClientStatusText = el('ctx-client-status-text');
-  const ctxRestartMismatchNote = el('ctx-restart-mismatch-note');
-  const btnRestartHost = el('btn-restart-host');
-  const ctxManualRestartNote = el('ctx-manual-restart-note');
-  const ctxRestartConfirm = el('ctx-restart-confirm');
-  const btnRestartCancel = el('btn-restart-cancel');
-  const btnRestartConfirmGo = el('btn-restart-confirm-go');
-  const ctxRestartFeedback = el('ctx-restart-feedback');
   const globalRestartModal = el('global-restart-modal');
   const modalRestartTitle = el('modal-restart-title');
   const modalRestartText = el('modal-restart-text');
@@ -9472,173 +8312,17 @@
   const btnModalRestartCancel = el('btn-modal-restart-cancel');
   const btnModalRestartConfirm = el('btn-modal-restart-confirm');
 
-  const btnApplyUnlock = el('btn-apply-unlock');
-  const btnRestoreUnlock = el('btn-restore-unlock');
-  const btnRefreshUnlock = el('btn-refresh-unlock');
-  const unlockResultBox = el('unlock-result-box');
-  const unlockResultText = el('unlock-result-text');
-  const unlockResultActions = el('unlock-result-actions');
-  const btnUnlockResultRestart = el('btn-unlock-result-restart');
-  const btnUnlockResultRetry = el('btn-unlock-result-retry');
-  const unlockResultManual = el('unlock-result-manual');
-  const unlockMetaMode = el('unlock-meta-mode');
-  const unlockMetaTarget = el('unlock-meta-target');
-  const unlockMetaArch = el('unlock-meta-arch');
-  const unlockMetaBackup = el('unlock-meta-backup');
-  const linkUnlockAuthor = el('link-unlock-author');
-  const btnCopyUnlockLink = el('btn-copy-unlock-link');
-  const unlockLinkToast = el('unlock-link-toast');
-
-  const ctxModelSelect = el('ctx-model-select');
-  const ctxModelSelectorRoleEl = el('ctx-model-selector-role');
-  const ctxModelDropdownLabelEl = el('ctx-model-dropdown-label');
-  const ctxModelListEl = el('ctx-model-list');
-  const ctxConflictBanner = el('ctx-conflict-banner');
-  const ctxConflictRows = el('ctx-conflict-rows');
-  const ctxCardVendorDot = el('ctx-card-vendor-dot');
-  const ctxCardVendorName = el('ctx-card-vendor-name');
-  const ctxCardQuotaSlot = el('ctx-card-quota-slot');
-  const ctxCardProductName = el('ctx-card-product-name');
-  const ctxCardEffortsList = el('ctx-card-efforts-list');
-  const ctxCardSessionEffort = el('ctx-card-session-effort');
-  const ctxCardSavedEl = el('ctx-card-saved');
-  const ctxCardRequestEl = el('ctx-card-request');
-  const ctxCardClientEl = el('ctx-card-client');
-  const ctxCardClientTagEl = el('ctx-card-client-tag');
-  const ctxCardObservedBudgetEl = el('ctx-card-observed-budget');
-  const ctxCardPreRestartBudgetEl = el('ctx-card-pre-restart-budget');
-  const ctxCardServiceLimitEl = el('ctx-card-service-limit');
-  const ctxCardConvoEl = el('ctx-card-convo');
-  const ctxCardDiagnosisEl = el('ctx-card-diagnosis');
-  const ctxCardObservedSpeedEl = el('ctx-card-observed-speed');
-  const ctxCardHintsEl = el('ctx-card-hints');
-  const ctxCapWindowEl = el('ctx-cap-window');
-  const ctxCapOutputEl = el('ctx-cap-output');
-  const ctxCapModelMaxEl = el('ctx-cap-model-max');
-  const ctxCapClientPolicyEl = el('ctx-cap-client-policy');
-  const ctxCapDefaultEl = el('ctx-cap-default');
-  const ctxCapRangeEl = el('ctx-cap-range');
-  const ctxCapFormulaEl = el('ctx-cap-formula');
-  const ctxRefSavedEl = el('ctx-ref-saved');
-  const ctxRefSentEl = el('ctx-ref-sent');
-  const ctxRefAdoptedEl = el('ctx-ref-adopted');
-  const ctxUnifiedProjEl = el('ctx-unified-projection');
-  const ctxCardTierCapsRowEl = el('ctx-card-tier-caps-row');
-  const ctxCardTierCapsEl = el('ctx-card-tier-caps');
-  const ctxPresetModelMaxSubEl = el('ctx-preset-modelmax-sub');
-
-  const ctxPresetGrid = el('ctx-preset-grid');
-  const ctxCustomInput = el('ctx-custom-limit-input');
-  const ctxValidationEl = el('ctx-limit-validation');
-  const btnSaveModelCtx = el('btn-save-model-ctx');
-  const btnResetModelCtx = el('btn-reset-model-ctx');
-  const ctxResetNoticeEl = el('ctx-reset-notice');
-
-  // 双模式控件与精简展示元素
-  const btnModeUnified = el('btn-ctx-mode-unified');
-  const btnModePerModel = el('btn-ctx-mode-per-model');
-  const ctxModelsToolbar = el('ctx-models-toolbar');
-  const ctxSummaryModeEl = el('ctx-summary-mode');
-  const ctxSummaryModelEl = el('ctx-summary-model');
-  const ctxSummaryLengthEl = el('ctx-summary-length');
-  const ctxSummaryStatusPillEl = el('ctx-summary-status-pill');
-
-  const CTX_DEFAULT_TOKENS = 256000;
-  const CTX_MIN_ENGINEERING_TOKENS = 16384;
-  const CTX_MAX_ENGINEERING_TOKENS = 2097152;
   const CTX_ACTIVE_TAB_KEY = 'ag_ctx_active_tab';
-  const CTX_PRE_RESTART_OBS_KEY = 'ag_ctx_pre_restart_obs_v1';
-
-  const VENDOR_ORDER = ['Google', 'Anthropic', 'OpenAI', '其他'];
-  const VENDOR_DOT_COLORS = {
-    Google: 'var(--ag-custom-speed, var(--ag-speed-default, #38bdf8))',
-    Anthropic: 'var(--ag-ring-warn, #f59e0b)',
-    OpenAI: 'var(--ag-custom-token-accent, var(--ag-token-accent-default, #a78bfa))',
-    '其他': 'var(--ag-text-muted, #8a8a94)'
-  };
 
   activeContextTab = 'session';
   try {
     const savedTab = localStorage?.getItem(CTX_ACTIVE_TAB_KEY);
-    if (savedTab === 'settings') {
-      activeContextTab = 'accounts';
-      try { localStorage?.setItem(CTX_ACTIVE_TAB_KEY, 'accounts'); } catch { }
-    } else if (savedTab === 'session' || savedTab === 'models' || savedTab === 'speed' || savedTab === 'accounts') {
-      activeContextTab = savedTab;
+    if (savedTab && savedTab !== 'session') {
+      try { localStorage?.setItem(CTX_ACTIVE_TAB_KEY, 'session'); } catch { }
     }
   } catch { }
   isContextSettingsView = false;
 
-  let currentUnlockStatus = null;
-  let unlockStatusFetchError = false;
-  let isUnlocking = false;
-  let lastPartialReason = '';
-  let unlockReqSeq = 0;
-  let contextPrefSaveSeq = 0;
-  let contextPreferencesMap = {};
-  let contextScopeMode = 'unified'; // 'unified' | 'per_model'
-  let contextUnifiedPreference = { mode: 'default', limitTokens: CTX_DEFAULT_TOKENS };
-  try {
-    const bootSettings = (typeof window !== 'undefined' && window.__AGContextMeterSettings?.ok)
-      ? window.__AGContextMeterSettings
-      : null;
-    if (typeof window !== 'undefined' && window.__AGContextPreferences && typeof window.__AGContextPreferences === 'object') {
-      contextPreferencesMap = { ...window.__AGContextPreferences };
-    } else if (bootSettings?.contextPreferences && typeof bootSettings.contextPreferences === 'object') {
-      contextPreferencesMap = { ...bootSettings.contextPreferences };
-    } else if (typeof localStorage !== 'undefined' && localStorage?.getItem) {
-      const rawPrefs = localStorage.getItem('ag-context-preferences');
-      if (rawPrefs) contextPreferencesMap = JSON.parse(rawPrefs) || {};
-    }
-    const initMode = (typeof window !== 'undefined' && window.__AGContextScopeMode)
-      || bootSettings?.contextScopeMode
-      || (typeof localStorage !== 'undefined' && localStorage?.getItem?.('ag-context-scope-mode'))
-      || '';
-    if (initMode === 'unified' || initMode === 'per_model') {
-      contextScopeMode = initMode;
-    } else if (Object.values(contextPreferencesMap).some(p => p && p.mode && p.mode !== 'default')) {
-      contextScopeMode = 'per_model';
-    }
-    if (typeof window !== 'undefined' && window.__AGContextUnifiedPreference && typeof window.__AGContextUnifiedPreference === 'object') {
-      contextUnifiedPreference = { ...window.__AGContextUnifiedPreference };
-    } else if (bootSettings?.contextUnifiedPreference && typeof bootSettings.contextUnifiedPreference === 'object') {
-      contextUnifiedPreference = { ...bootSettings.contextUnifiedPreference };
-    } else if (typeof localStorage !== 'undefined' && localStorage?.getItem) {
-      const rawUni = localStorage.getItem('ag-context-unified-preference');
-      if (rawUni) contextUnifiedPreference = JSON.parse(rawUni) || contextUnifiedPreference;
-    }
-  } catch { }
-
-  function getContextScopeMode() {
-    return contextScopeMode || 'unified';
-  }
-
-  function getContextUnifiedPreference() {
-    return contextUnifiedPreference || { mode: 'default', limitTokens: CTX_DEFAULT_TOKENS };
-  }
-
-  function syncContextPreferencesCache(map) {
-    try {
-      if (typeof window !== 'undefined') {
-        const cleanMap = { ...(map || {}) };
-        const cleanUni = { ...(contextUnifiedPreference || {}) };
-        window.__AGContextPreferences = cleanMap;
-        window.__AGContextScopeMode = contextScopeMode;
-        window.__AGContextUnifiedPreference = cleanUni;
-        if (window.__AGContextMeterSettings && typeof window.__AGContextMeterSettings === 'object') {
-          window.__AGContextMeterSettings = {
-            ...window.__AGContextMeterSettings,
-            contextPreferences: cleanMap,
-            contextScopeMode,
-            contextUnifiedPreference: cleanUni
-          };
-        }
-        localStorage?.setItem('ag-context-preferences', JSON.stringify(cleanMap));
-        localStorage?.setItem('ag-context-scope-mode', contextScopeMode);
-        localStorage?.setItem('ag-context-unified-preference', JSON.stringify(cleanUni));
-      }
-    } catch { }
-  }
   let activeSessionModelKey = null;
   let activeSessionProductKey = null;
   let activeSessionEffort = null;
@@ -9647,33 +8331,10 @@
   let activeSessionModelUnknown = false;
   let activeSessionModelRole = null;
   let activeSessionModelConfirmed = false;
-  let selectedEditModelKey = null;
-  let selectedProductKey = null;
-  let manualModelSelection = false;
-  let ctxDraft = { mode: 'default', limitTokens: CTX_DEFAULT_TOKENS };
-  let ctxDraftDirty = false;
-  let lastAutoObservedBudget = 0;
   let needsRestartAfterApply = false;
   let pendingUpdateRestart = false;
-  let pendingRestartVerification = null;
   let restartTimeoutTimer = null;
   let hostSupportsRestart = true;
-  let restartMismatchNotice = '';
-
-  const observedByModelId = new Map();
-  let preRestartSnapshot = null;
-  try {
-    const rawPre = localStorage?.getItem(CTX_PRE_RESTART_OBS_KEY);
-    if (rawPre) preRestartSnapshot = JSON.parse(rawPre);
-  } catch { }
-
-  let speedRangeDays = defaultViewPrefs.speedRangeDays;
-  let speedDateRange = defaultViewPrefs.speedDateRange || null;
-  let speedOriginFilter = 'all';
-  let speedMetric = 'tps';
-  let selectedSpeedExactModelId = null;
-  let ctxHeaderDropdownCtrl = null;
-  let speedModelDropdownCtrl = null;
 
   function formatKShort(tokens) {
     const n = Number(tokens);
@@ -9695,8 +8356,7 @@
 
   function formatEffortZh(effort) {
     if (!effort) return '';
-    const lang = typeof getPanelLanguage === 'function' ? getPanelLanguage() : 'zh-CN';
-    if (typeof formatEffortLabel === 'function') return formatEffortLabel(effort, lang);
+    if (typeof formatEffortLabel === 'function') return formatEffortLabel(effort, 'zh-CN');
     return String(effort);
   }
 
@@ -9749,39 +8409,9 @@
   }
 
   // =========================================================================
-  // ELV-41 / ELV-43: 官方模型选择器识别与多通道请求拦截注入器
-  // 支持：主世界 LS 客户端装饰器、WebSocket (Lcc JSON)、Fetch/XHR (JSON / Envelope / Protobuf)
-  // 严格过滤 StartCascade，仅拦截 SendUserCascadeMessage；不从面板配置卡猜测模型
+  // 官方模型选择器识别与多通道只读请求观察器（仅用于 /compact 与状态同步，不篡改请求）
   // =========================================================================
-  const CTX_CONFIRM_TIMEOUT_MS = budgetEngine.DEFAULT_CONFIRM_TIMEOUT_MS || 45000;
-  const budgetTracker = typeof budgetEngine.createContextBudgetTracker === 'function'
-    ? budgetEngine.createContextBudgetTracker({ confirmTimeoutMs: CTX_CONFIRM_TIMEOUT_MS })
-    : null;
   let lastDecoratorDispatchHint = null;
-  const pendingConfirmTimers = new Set();
-
-  function scheduleConfirmTimeoutCheck(delayMs = CTX_CONFIRM_TIMEOUT_MS + 100) {
-    if (typeof setTimeout !== 'function' || state.disposed) return;
-    const tId = setTimeout(() => {
-      pendingConfirmTimers.delete(tId);
-      if (state.disposed) return;
-      try {
-        renderCompactSessionCard();
-        if (!isContextSettingsView && activeContextTab === 'models') {
-          renderModelSettingsTab();
-        }
-      } catch { }
-    }, delayMs);
-    pendingConfirmTimers.add(tId);
-  }
-
-  function refreshBudgetUiAfterDispatch() {
-    try {
-      renderCompactSessionCard();
-      const prod = getSelectedProductObj();
-      if (prod) renderModelDetailCard(prod);
-    } catch { }
-  }
 
   /**
    * 仅从宿主真实输入框选择器读取当前选中模型（严格排除插件自身 #ag-context-meter DOM）
@@ -10058,79 +8688,6 @@
       role,
       source: 'dom_trigger'
     };
-  }
-
-  function buildInterceptorContext(channel, urlOrProcedure = '', contentType = '') {
-    return {
-      channel,
-      urlOrProcedure,
-      contentType,
-      scopeMode: getContextScopeMode(),
-      unifiedPreference: getContextUnifiedPreference(),
-      contextPreferencesMap: contextPreferencesMap || (typeof window !== 'undefined' ? window.__AGContextPreferences : null) || {},
-      knownConfigs: state.cascadeModelConfigs || state.scan?.cascadeModelConfigs || [],
-      verifiedConversationBindings: budgetTracker?.verifiedConversationBindings || {},
-      groupProduct: groupProductSafe,
-      resolveStableModelId: resolveStableModelKeyClient,
-      minTokens: CTX_MIN_ENGINEERING_TOKENS,
-      maxTokens: CTX_MAX_ENGINEERING_TOKENS
-    };
-  }
-
-  function recordBudgetTransformDispatch(txResult) {
-    if (!txResult || !txResult.handled || !budgetTracker) return null;
-    if (txResult.uninjectable) {
-      const rec = budgetTracker.beginDispatch({
-        cascadeId: txResult.cascadeId || null,
-        productKey: txResult.productKey || null,
-        modelId: txResult.modelId || null,
-        scopeMode: txResult.scopeMode,
-        targetMode: txResult.targetMode || 'default',
-        targetLimitTokens: txResult.targetLimitTokens ?? null,
-        sentMode: 'passthrough',
-        sentLimitTokens: null,
-        channel: txResult.channel || 'http',
-        status: 'uninjectable',
-        reason: txResult.reason || 'uninjectable'
-      });
-      refreshBudgetUiAfterDispatch();
-      return rec;
-    }
-
-    const rec = budgetTracker.beginDispatch({
-      cascadeId: txResult.cascadeId || null,
-      productKey: txResult.productKey || null,
-      productLabel: txResult.productLabel || null,
-      modelId: txResult.modelId || null,
-      scopeMode: txResult.scopeMode,
-      prefSnapshot: {
-        mode: txResult.targetMode || 'default',
-        limitTokens: txResult.targetLimitTokens ?? null
-      },
-      targetMode: txResult.targetMode,
-      targetLimitTokens: txResult.targetLimitTokens,
-      sentMode: txResult.sentMode,
-      sentLimitTokens: txResult.sentLimitTokens,
-      channel: txResult.channel || 'http',
-      status: 'dispatched'
-    });
-    if (txResult.targetMode === 'fixed' || txResult.targetMode === 'dynamic' || txResult.targetMode === 'default') {
-      scheduleConfirmTimeoutCheck();
-    }
-    const targetCid = txResult.cascadeId || state.route;
-    if (targetCid && (txResult.productLabel || txResult.modelId)) {
-      state.lastRequestedModelByCascade?.set?.(targetCid, {
-        requestedModel: txResult.productLabel || txResult.modelId,
-        requestedModelRaw: txResult.modelId || txResult.productLabel || null,
-        modelId: txResult.modelId || null,
-        ts: Date.now()
-      });
-    }
-    if (state.route && (!txResult.cascadeId || txResult.cascadeId === state.route)) {
-      startLivePendingRequestWait(targetCid);
-    }
-    refreshBudgetUiAfterDispatch();
-    return rec;
   }
 
   let compactDispatchSeq = 0;
@@ -10508,10 +9065,163 @@
     return false;
   }
 
-  function hasProtoCompactPayload(bytes, decoder, depth = 0) {
-    if (!bytes || !bytes.length || depth > 5 || typeof budgetEngine.parseProtoFields !== 'function') return false;
+  function isSendUserCascadeRpc(str) {
+    const s = String(str || '');
+    if (!s) return false;
+    return /SendUserCascadeMessage\b/i.test(s) && !/StartCascade\b/i.test(s);
+  }
+
+  function parseProtoFieldsReadOnly(bytes) {
+    const out = [];
+    if (!bytes || !bytes.length) return out;
+    let i = 0;
+    const len = bytes.length;
+    const readVarint = () => {
+      let val = 0;
+      let shift = 0;
+      while (i < len) {
+        const b = bytes[i++];
+        if (shift < 53) val += (b & 0x7f) * Math.pow(2, shift);
+        shift += 7;
+        if ((b & 0x80) === 0) return val;
+        if (shift > 70) return -1;
+      }
+      return -1;
+    };
+    while (i < len) {
+      const tag = readVarint();
+      if (tag <= 0) break;
+      const fieldNumber = Math.floor(tag / 8);
+      const wireType = tag & 7;
+      if (wireType === 0) {
+        const v = readVarint();
+        if (v < 0) break;
+        out.push({ fieldNumber, wireType, varintValue: v });
+      } else if (wireType === 1) {
+        if (i + 8 > len) break;
+        i += 8;
+      } else if (wireType === 2) {
+        const l = readVarint();
+        if (l < 0 || i + l > len) break;
+        out.push({ fieldNumber, wireType, bytesValue: bytes.subarray(i, i + l) });
+        i += l;
+      } else if (wireType === 5) {
+        if (i + 4 > len) break;
+        i += 4;
+      } else {
+        break;
+      }
+    }
+    return out;
+  }
+
+  function extractProtoCascadeIdReadOnly(bytes) {
+    if (!bytes || !bytes.length || typeof TextDecoder !== 'function') return null;
     try {
-      for (const f of budgetEngine.parseProtoFields(bytes)) {
+      const dec = new TextDecoder('utf-8', { fatal: false });
+      for (const f of parseProtoFieldsReadOnly(bytes)) {
+        if (f.fieldNumber === 1 && f.wireType === 2 && f.bytesValue?.length >= 8 && f.bytesValue.length <= 128) {
+          const s = dec.decode(f.bytesValue).trim();
+          if (/^[0-9a-zA-Z_-]{8,128}$/.test(s)) return s;
+        }
+      }
+    } catch { }
+    return null;
+  }
+
+  function unpackSendPayloadReadOnly(rawInput, { channel = 'http', urlOrProcedure = '', contentType = '' } = {}) {
+    if (!rawInput) return null;
+    if (channel === 'client_object' && typeof rawInput === 'object') {
+      return { format: 'object', procedure: urlOrProcedure || 'SendUserCascadeMessage', payload: rawInput };
+    }
+    if (typeof rawInput === 'string') {
+      try {
+        const parsed = JSON.parse(rawInput);
+        if (!parsed || typeof parsed !== 'object') return null;
+        if (channel === 'ws_frame') {
+          const procedure = parsed.procedure || parsed.method || parsed.path || urlOrProcedure || '';
+          let payload = parsed.payload ?? parsed.message ?? parsed.body ?? parsed.data ?? parsed;
+          if (typeof payload === 'string') {
+            try { payload = JSON.parse(payload); } catch { }
+          }
+          return { format: 'ws_json', procedure, payload: (payload && typeof payload === 'object') ? payload : null };
+        }
+        return { format: 'json', procedure: urlOrProcedure, payload: parsed };
+      } catch {
+        return null;
+      }
+    }
+    const bytes = rawInput instanceof Uint8Array
+      ? rawInput
+      : (rawInput instanceof ArrayBuffer
+        ? new Uint8Array(rawInput)
+        : (ArrayBuffer.isView?.(rawInput) ? new Uint8Array(rawInput.buffer, rawInput.byteOffset, rawInput.byteLength) : null));
+    if (!bytes || !bytes.length) return null;
+    const tryDecodeJson = (slice) => {
+      if (typeof TextDecoder !== 'function') return null;
+      try {
+        const text = new TextDecoder('utf-8', { fatal: false }).decode(slice).trim();
+        if (!text.startsWith('{')) return null;
+        const parsed = JSON.parse(text);
+        return (parsed && typeof parsed === 'object') ? parsed : null;
+      } catch {
+        return null;
+      }
+    };
+    if (bytes.length >= 5 && bytes[0] === 0) {
+      const msgLen = ((bytes[1] << 24) >>> 0) + (bytes[2] << 16) + (bytes[3] << 8) + bytes[4];
+      if (msgLen > 0 && 5 + msgLen <= bytes.length) {
+        const inner = bytes.subarray(5, 5 + msgLen);
+        if (/json/i.test(contentType) || inner[0] === 0x7b) {
+          const payload = tryDecodeJson(inner);
+          if (payload) return { format: 'connect_json_envelope', procedure: urlOrProcedure, payload };
+        }
+        return {
+          format: 'connect_proto_envelope',
+          procedure: urlOrProcedure,
+          rawInner: inner,
+          protoMeta: { cascadeId: extractProtoCascadeIdReadOnly(inner) }
+        };
+      }
+    }
+    if (/json/i.test(contentType) || bytes[0] === 0x7b) {
+      const payload = tryDecodeJson(bytes);
+      if (payload) return { format: 'json', procedure: urlOrProcedure, payload };
+    }
+    return {
+      format: 'raw_binary_proto',
+      procedure: urlOrProcedure,
+      rawBytes: bytes,
+      protoMeta: { cascadeId: extractProtoCascadeIdReadOnly(bytes) }
+    };
+  }
+
+  function extractObservedSendMeta(unpacked) {
+    if (!unpacked) return null;
+    const p = unpacked.payload && typeof unpacked.payload === 'object' ? unpacked.payload : null;
+    const cascadeId = p?.cascadeId || p?.cascade_id || p?.conversationId || p?.conversation_id || unpacked.protoMeta?.cascadeId || null;
+    const rawModel = p?.cascadeConfig?.plannerConfig?.requestedModel
+      || p?.cascade_config?.planner_config?.requested_model
+      || p?.requestedModel
+      || p?.requested_model
+      || p?.model
+      || null;
+    const modelId = typeof rawModel === 'string'
+      ? rawModel.trim()
+      : String(rawModel?.model || rawModel?.modelId || rawModel?.alias || '').trim();
+    if (!cascadeId && !modelId) return null;
+    const grouped = modelId ? groupProductSafe({ modelId, label: modelId }) : null;
+    return {
+      cascadeId: cascadeId || null,
+      modelId: modelId || null,
+      productLabel: grouped?.productLabel || modelId || null
+    };
+  }
+
+  function hasProtoCompactPayload(bytes, decoder, depth = 0) {
+    if (!bytes || !bytes.length || depth > 5) return false;
+    try {
+      for (const f of parseProtoFieldsReadOnly(bytes)) {
         if (f.wireType !== 2 || !f.bytesValue?.length) continue;
         if (depth === 0) {
           if (f.fieldNumber === 2 && isSlashCompactTextString(decoder.decode(f.bytesValue))) return true;
@@ -10532,7 +9242,6 @@
     try {
       if (!rawInput) return null;
       if (channel === 'client_object') return extractSlashCompactFromObject(rawInput);
-      if (typeof budgetEngine.unpackTransportPayload !== 'function') return null;
       if (typeof rawInput === 'string') {
         if (!rawInput.toLowerCase().includes('compact')) return null;
       } else {
@@ -10543,9 +9252,9 @@
             : (ArrayBuffer.isView?.(rawInput) ? new Uint8Array(rawInput.buffer, rawInput.byteOffset, rawInput.byteLength) : null));
         if (!view || !containsAsciiCompactWord(view)) return null;
       }
-      const unpacked = budgetEngine.unpackTransportPayload(rawInput, { channel, urlOrProcedure, contentType });
+      const unpacked = unpackSendPayloadReadOnly(rawInput, { channel, urlOrProcedure, contentType });
       if (!unpacked) return null;
-      if (channel === 'ws_frame' && (!unpacked.procedure || !budgetEngine.isTargetBudgetRpc?.(unpacked.procedure))) return null;
+      if (channel === 'ws_frame' && (!unpacked.procedure || !isSendUserCascadeRpc(unpacked.procedure))) return null;
       if (unpacked.payload) return extractSlashCompactFromObject(unpacked.payload);
       if ((unpacked.format === 'connect_proto_envelope' || unpacked.format === 'raw_binary_proto') && typeof TextDecoder === 'function') {
         const protoBytes = unpacked.format === 'connect_proto_envelope' ? unpacked.rawInner : unpacked.rawBytes;
@@ -10620,7 +9329,7 @@
     } catch { }
   }
 
-  function finishDispatchOutcome(dispatchId, ok, err) {
+  function finishDispatchOutcome(dispatchId, ok) {
     if (dispatchId && compactDispatches.has(dispatchId)) {
       const info = compactDispatches.get(dispatchId);
       compactDispatches.delete(dispatchId);
@@ -10635,55 +9344,55 @@
     if (!ok) {
       clearLivePendingRequestWait();
     }
-    if (!dispatchId || !budgetTracker) return;
-    if (!ok) {
-      const errMsg = String(err?.message || err || '');
-      const isAbort = err?.name === 'AbortError' || /abort|cancel/i.test(errMsg);
-      budgetTracker.updateDispatchStatus(dispatchId, {
-        status: isAbort ? 'aborted' : 'send_failed',
-        errorMessage: errMsg || (isAbort ? '请求已取消' : '发送失败')
-      });
-      refreshBudgetUiAfterDispatch();
-    }
   }
 
   function installRequestInterceptor() {
     if (typeof window === 'undefined') return;
     if (window.__agRequestInterceptorInstalled) return;
 
-    // 0. 绑定主世界冷启动客户端装饰器回调（序列化前修改真实请求对象）
+    const recordPassiveSendMeta = (meta) => {
+      if (!meta) return;
+      const targetCid = meta.cascadeId || state.route;
+      if (targetCid && (meta.productLabel || meta.modelId)) {
+        state.lastRequestedModelByCascade?.set?.(targetCid, {
+          requestedModel: meta.productLabel || meta.modelId,
+          requestedModelRaw: meta.modelId || meta.productLabel || null,
+          modelId: meta.modelId || null,
+          ts: Date.now()
+        });
+      }
+      if (state.route && (!meta.cascadeId || meta.cascadeId === state.route)) {
+        startLivePendingRequestWait(targetCid);
+      }
+    };
+
+    const isCoveredByRecentDecorator = (cascadeId) => {
+      if (!lastDecoratorDispatchHint) return false;
+      const age = Date.now() - lastDecoratorDispatchHint.ts;
+      if (age < 0 || age > 400) return false;
+      return !cascadeId || !lastDecoratorDispatchHint.cascadeId || lastDecoratorDispatchHint.cascadeId === cascadeId;
+    };
+
+    // 0. 绑定主世界只读发送观察器（用于检测 /compact 与启动等待状态；不修改请求体）
     globalThis.__AG_METER_ON_SEND_MESSAGE__ = function (req, channel = 'client_object') {
       try {
-        if (!req || typeof req !== 'object' || typeof budgetEngine.transformOutgoingSendRequest !== 'function') return null;
+        if (!req || typeof req !== 'object') return null;
         const compactCmd = detectOutgoingCompactCommand(req, 'client_object', 'SendUserCascadeMessage');
-        if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggestion(true);
-        const tx = budgetEngine.transformOutgoingSendRequest(req, buildInterceptorContext(channel, 'SendUserCascadeMessage'));
+        const meta = extractObservedSendMeta(unpackSendPayloadReadOnly(req, { channel, urlOrProcedure: 'SendUserCascadeMessage' }));
         if (compactCmd?.isCompact) {
           const cRec = registerCompactDispatch(compactCmd);
-          lastDecoratorDispatchHint = {
-            ts: Date.now(),
-            cascadeId: cRec.cascadeId || tx?.cascadeId || null,
-            productKey: tx?.productKey || null,
-            sentMode: tx?.sentMode || 'default',
-            sentLimitTokens: tx?.sentLimitTokens ?? null,
-            dispatchId: cRec.dispatchId,
-            isCompact: true
-          };
+          lastDecoratorDispatchHint = { ts: Date.now(), cascadeId: cRec.cascadeId || meta?.cascadeId || null, dispatchId: cRec.dispatchId, isCompact: true };
           return { dispatchId: cRec.dispatchId };
         }
-        if (!tx || !tx.handled) return null;
-        const rec = recordBudgetTransformDispatch(tx);
-        lastDecoratorDispatchHint = {
-          ts: Date.now(),
-          cascadeId: tx.cascadeId || null,
-          productKey: tx.productKey || null,
-          sentMode: tx.sentMode,
-          sentLimitTokens: tx.sentLimitTokens ?? null,
-          dispatchId: rec?.dispatchId || null
-        };
-        return rec ? { dispatchId: rec.dispatchId } : null;
+        if (meta) {
+          recordPassiveSendMeta(meta);
+          const dispatchId = `obs_${++compactDispatchSeq}`;
+          lastDecoratorDispatchHint = { ts: Date.now(), cascadeId: meta.cascadeId || state.route || null, dispatchId, isCompact: false };
+          return { dispatchId };
+        }
+        return null;
       } catch (err) {
-        console.warn('[ContextMeter] Client decorator hook error:', err);
+        console.warn('[ContextMeter] Client send observer error:', err);
         return null;
       }
     };
@@ -10691,57 +9400,34 @@
       finishDispatchOutcome(dispatchId, ok, err);
     };
 
-    const isCoveredByRecentDecorator = (tx) => {
-      if (!lastDecoratorDispatchHint) return false;
-      const age = Date.now() - lastDecoratorDispatchHint.ts;
-      if (age < 0 || age > 400) return false;
-      if (lastDecoratorDispatchHint.isCompact) {
-        return !tx?.cascadeId || !lastDecoratorDispatchHint.cascadeId || lastDecoratorDispatchHint.cascadeId === tx.cascadeId;
-      }
-      const sameConv = (lastDecoratorDispatchHint.cascadeId || null) === (tx.cascadeId || null);
-      const sameMode = lastDecoratorDispatchHint.sentMode === tx.sentMode
-        && (lastDecoratorDispatchHint.sentLimitTokens ?? null) === (tx.sentLimitTokens ?? null);
-      return sameConv && sameMode;
-    };
-
-    const processOutgoingBody = (rawBody, channel, urlOrProc, contentType = '') => {
+    const observeOutgoingBody = (rawBody, channel, urlOrProc, contentType = '') => {
       if (urlOrProc && /CancelCascade|DeleteQueued|RemoveQueued|AbortCascade/i.test(String(urlOrProc))) {
         cancelOrEditQueuedPendingRequest('rpc_cancel');
       }
+      const unpacked = unpackSendPayloadReadOnly(rawBody, { channel, urlOrProcedure: urlOrProc, contentType });
+      if (channel === 'ws_frame' && unpacked && (!unpacked.procedure || !isSendUserCascadeRpc(unpacked.procedure))) {
+        return null;
+      }
       const compactCmd = detectOutgoingCompactCommand(rawBody, channel, urlOrProc, contentType);
-      const tx = typeof budgetEngine.transformOutgoingSendRequest === 'function'
-        ? budgetEngine.transformOutgoingSendRequest(rawBody, buildInterceptorContext(channel, urlOrProc, contentType))
-        : null;
-      let body = rawBody;
-      let rec = null;
-      if (tx && (tx.productLabel || tx.modelId)) {
-        const tCid = tx.cascadeId || state.route;
-        if (tCid) {
-          state.lastRequestedModelByCascade?.set?.(tCid, {
-            requestedModel: tx.productLabel || tx.modelId,
-            requestedModelRaw: tx.modelId || tx.productLabel || null,
-            modelId: tx.modelId || null,
-            ts: Date.now()
-          });
+      const meta = extractObservedSendMeta(unpacked);
+      if (compactCmd?.isCompact) {
+        if (!isCoveredByRecentDecorator(compactCmd.cascadeId)) {
+          return registerCompactDispatch(compactCmd);
         }
+        return null;
       }
-      if (tx && tx.handled) {
-        if (tx.modified && tx.output !== undefined) body = tx.output;
-        if (!isCoveredByRecentDecorator(tx)) {
-          rec = compactCmd?.isCompact ? registerCompactDispatch(compactCmd) : recordBudgetTransformDispatch(tx);
-        }
-      } else if (compactCmd?.isCompact && !isCoveredByRecentDecorator({ cascadeId: compactCmd.cascadeId })) {
-        rec = registerCompactDispatch(compactCmd);
+      if (meta && !isCoveredByRecentDecorator(meta.cascadeId)) {
+        recordPassiveSendMeta(meta);
+        return { dispatchId: `obs_${++compactDispatchSeq}`, isCompact: false, cascadeId: meta.cascadeId || state.route || null };
       }
-      return { body, rec };
+      return null;
     };
 
-    // 1. WebSocket.prototype.send interceptor (覆盖 Lcc ws://<host>/connect-websocket JSON 帧 + 被动监听服务端状态推送)
+    // 1. WebSocket.prototype.send 被动观察器（附加服务端状态推送监听 + /compact 识别，不篡改帧）
     if (typeof window.WebSocket === 'function' && window.WebSocket.prototype && typeof window.WebSocket.prototype.send === 'function') {
       const origWsSend = window.WebSocket.prototype.send;
       window.__agOrigWsSend = origWsSend;
       window.WebSocket.prototype.send = function (data) {
-        let nextData = data;
         let rec = null;
         try {
           if (this && !this.__agMeterWsMessageHooked && typeof this.addEventListener === 'function') {
@@ -10749,14 +9435,12 @@
             this.addEventListener('message', handlePassiveHostWsMessage);
             hookedWebSockets.add(this);
           }
-          const out = processOutgoingBody(data, 'ws_frame', this?.url || '');
-          nextData = out.body;
-          rec = out.rec;
+          rec = observeOutgoingBody(data, 'ws_frame', this?.url || '');
         } catch (err) {
-          console.warn('[ContextMeter] WebSocket interceptor error:', err);
+          console.warn('[ContextMeter] WebSocket observer error:', err);
         }
         try {
-          return origWsSend.call(this, nextData);
+          return origWsSend.call(this, data);
         } catch (wsErr) {
           if (rec) finishDispatchOutcome(rec.dispatchId, false, wsErr);
           throw wsErr;
@@ -10764,7 +9448,7 @@
       };
     }
 
-    // 1.5 Request 构造器旁路监听（覆盖 live 热注入模式下 @connectrpc/connect 已提前绑定 fetchFn 但每次新建 Request 的场景）
+    // 1.5 Request 构造器只读旁路监听（覆盖 live 热注入模式下检测 /compact）
     if (typeof window.Request === 'function' && !window.__agOrigRequest) {
       const OrigRequest = window.Request;
       window.__agOrigRequest = OrigRequest;
@@ -10774,7 +9458,7 @@
           : new OrigRequest(input, init);
         try {
           const urlStr = typeof input === 'string' ? input : (reqObj?.url || '');
-          if (urlStr && typeof budgetEngine.isTargetBudgetRpc === 'function' && budgetEngine.isTargetBudgetRpc(urlStr)) {
+          if (urlStr && isSendUserCascadeRpc(urlStr)) {
             const ct = reqObj?.headers?.get?.('content-type') || init?.headers?.['content-type'] || init?.headers?.['Content-Type'] || '';
             const reqSignal = init?.signal || reqObj?.signal;
             const onCompactDetected = (cmd) => {
@@ -10817,7 +9501,7 @@
       } catch { }
     }
 
-    // 2. window.fetch interceptor (仅处理 SendUserCascadeMessage；严禁猜测 StartCascade)
+    // 2. window.fetch 只读观察器（检测 CancelCascade 与 SendUserCascadeMessage /compact，不修改请求）
     const origFetch = window.fetch;
     if (typeof origFetch === 'function') {
       window.__agOrigFetch = origFetch;
@@ -10830,7 +9514,7 @@
           if (urlStr && /CancelCascade|DeleteQueued|RemoveQueued|AbortCascade/i.test(urlStr)) {
             cancelOrEditQueuedPendingRequest('rpc_cancel');
           }
-          if (typeof budgetEngine.isTargetBudgetRpc === 'function' && budgetEngine.isTargetBudgetRpc(urlStr)) {
+          if (isSendUserCascadeRpc(urlStr)) {
             const headersObj = init?.headers || resource?.headers;
             let contentType = '';
             if (headersObj) {
@@ -10839,15 +9523,13 @@
                 : (headersObj['content-type'] || headersObj['Content-Type'] || '');
             }
             if (init?.body) {
-              const out = processOutgoingBody(init.body, 'fetch', urlStr, contentType);
-              if (out.body !== init.body) init = { ...init, body: out.body };
-              rec = out.rec;
-            } else if (resource?.__agCompactCmd?.isCompact && !isCoveredByRecentDecorator({ cascadeId: resource.__agCompactCmd.cascadeId })) {
+              rec = observeOutgoingBody(init.body, 'fetch', urlStr, contentType);
+            } else if (resource?.__agCompactCmd?.isCompact && !isCoveredByRecentDecorator(resource.__agCompactCmd.cascadeId)) {
               rec = registerCompactDispatch(resource.__agCompactCmd);
             }
           }
         } catch (err) {
-          console.warn('[ContextMeter] Fetch request interceptor error:', err);
+          console.warn('[ContextMeter] Fetch request observer error:', err);
         }
         try {
           const response = await origFetch.call(this, resource, init);
@@ -10866,7 +9548,7 @@
       };
     }
 
-    // 3. window.XMLHttpRequest interceptor
+    // 3. window.XMLHttpRequest 只读观察器
     if (typeof window.XMLHttpRequest === 'function') {
       const origOpen = window.XMLHttpRequest.prototype.open;
       const origSetHdr = window.XMLHttpRequest.prototype.setRequestHeader;
@@ -10898,13 +9580,11 @@
         let rec = null;
         try {
           const urlStr = this.__agRequestUrl || '';
-          if (body && typeof budgetEngine.isTargetBudgetRpc === 'function' && budgetEngine.isTargetBudgetRpc(urlStr)) {
-            const out = processOutgoingBody(body, 'xhr', urlStr, this.__agRequestHeaders?.['content-type'] || '');
-            body = out.body;
-            rec = out.rec;
+          if (body && isSendUserCascadeRpc(urlStr)) {
+            rec = observeOutgoingBody(body, 'xhr', urlStr, this.__agRequestHeaders?.['content-type'] || '');
           }
         } catch (err) {
-          console.warn('[ContextMeter] XHR request interceptor error:', err);
+          console.warn('[ContextMeter] XHR request observer error:', err);
         }
         if (rec && typeof this.addEventListener === 'function') {
           const dId = rec.dispatchId;
@@ -10935,8 +9615,6 @@
     if (typeof window === 'undefined') return;
     delete globalThis.__AG_METER_ON_SEND_MESSAGE__;
     delete globalThis.__AG_METER_ON_SEND_RESULT__;
-    for (const tId of pendingConfirmTimers) clearTimeout(tId);
-    pendingConfirmTimers.clear();
     compactDispatches.clear();
     for (const ws of hookedWebSockets) {
       try {
@@ -10972,564 +9650,6 @@
     window.__agRequestInterceptorInstalled = false;
   }
 
-  function resolveRuntimeUnlockPolicyClient() {
-    if (typeof budgetEngine.resolveRuntimeUnlockPolicy === 'function') {
-      return budgetEngine.resolveRuntimeUnlockPolicy(currentUnlockStatus);
-    }
-    return null;
-  }
-
-  function formatDiskPolicyText(policy) {
-    if (!policy) return '未知';
-    if (policy.diskMode === 'dynamic') return 'Dynamic 动态跟随';
-    if (policy.diskMode === 'fixed' && policy.diskLimitTokens) return `固定 ${fmt(policy.diskLimitTokens)} tokens`;
-    if (policy.diskMode === 'default') return '默认 256,000 tokens';
-    if (policy.diskMode === 'partial') return '部分异常';
-    return '未知';
-  }
-
-  function getProductCapabilitySummary(product) {
-    if (!product) return null;
-    if (typeof budgetEngine.deriveModelCapabilitySummary === 'function') {
-      return budgetEngine.deriveModelCapabilitySummary(product, currentUnlockStatus, state.modelCapabilitiesById || null);
-    }
-    return null;
-  }
-
-  let modelCapabilitiesVersion = 1;
-
-  function mergeCapabilitiesMapClient(incomingMap) {
-    if (!incomingMap || typeof incomingMap !== 'object') return;
-    if (!state.modelCapabilitiesById || typeof state.modelCapabilitiesById !== 'object') {
-      state.modelCapabilitiesById = {};
-    }
-    let updated = false;
-    for (const [rawKey, rawVal] of Object.entries(incomingMap)) {
-      if (!rawVal || typeof rawVal !== 'object') continue;
-      const k = String(rawKey).trim().toLowerCase().replace(/^model_/, '');
-      if (!k) continue;
-      state.modelCapabilitiesById[k] = {
-        ...(state.modelCapabilitiesById[k] || {}),
-        ...rawVal
-      };
-      updated = true;
-    }
-    if (updated) modelCapabilitiesVersion++;
-  }
-
-  function validateCustomLimitClient(rawInput, modeOverride = ctxDraft.mode, productOverride = null) {
-    if (modeOverride === 'dynamic') {
-      return { ok: true, mode: 'dynamic', limitTokens: null, warnings: [] };
-    }
-    if (modeOverride === 'default') {
-      return { ok: true, mode: 'default', limitTokens: CTX_DEFAULT_TOKENS, warnings: [] };
-    }
-    const targetProd = productOverride || (contextScopeMode === 'per_model' ? getSelectedProductObj() : null);
-    const capSummary = targetProd ? getProductCapabilitySummary(targetProd) : null;
-    if (modeOverride === 'model_max') {
-      if (contextScopeMode === 'unified') {
-        return { ok: false, error: '统一模式下各模型容量不同，请改为具体整数或切回“按模型分别设置”后选择最大可用。' };
-      }
-      if (!capSummary || capSummary.modelTheoreticalMaxTokens == null) {
-        return { ok: false, error: '尚未获取到当前模型的上下文窗口与最大输出元数据，暂无法自动计算最大可用预算。' };
-      }
-      if (!capSummary.runtimePolicy?.policyKnown || capSummary.maxAdjustableTokens == null) {
-        return {
-          ok: false,
-          error: `当前客户端运行策略未知或待重启确认，暂无法计算当前环境最大可用上限（模型理论输入上限 ${fmt(capSummary.modelTheoreticalMaxTokens)} tokens）。`
-        };
-      }
-      rawInput = capSummary.maxAdjustableTokens;
-    }
-
-    if (typeof budgetEngine.evaluateLimitInput === 'function') {
-      const ev = budgetEngine.evaluateLimitInput(rawInput, capSummary, currentUnlockStatus, state.latest?.serviceLimit);
-      if (!ev.ok) {
-        if (ev.reasonCode === 'out_of_engineering_range') {
-          return {
-            ok: false,
-            error: t('models.validation.outOfRange', { min: fmt(CTX_MIN_ENGINEERING_TOKENS), max: fmt(CTX_MAX_ENGINEERING_TOKENS) })
-          };
-        }
-        return { ok: false, error: t('models.custom.placeholder') };
-      }
-      const warnings = [];
-      for (const w of ev.warnings) {
-        if (w.code === 'exceeds_model_limit') {
-          if (w.adoptableTokens != null) {
-            warnings.push(`超出当前模型理论输入上限 ${fmt(w.maxAllowed)} tokens（依据元数据：总窗口 - 最大输出）；若仍保存 ${fmt(w.limitTokens)}，当前环境预计最高仅可采用 ${fmt(w.adoptableTokens)} tokens。`);
-          } else {
-            warnings.push(`超出当前模型理论输入上限 ${fmt(w.maxAllowed)} tokens（依据元数据：总窗口 - 最大输出）；当前客户端运行策略未确认，实际可采用上限未知。`);
-          }
-        } else if (w.code === 'requires_dynamic_unlock') {
-          const cap = w.stockCap || 256000;
-          warnings.push(`目标 ${fmt(w.limitTokens)} 超过当前默认限制 ${fmt(cap)}：未开启 Dynamic 动态模式且未实机证实前，语言服务仍可能将其限制在 ${fmt(cap)} tokens（请点击“保存并应用”）。`);
-        } else if (w.code === 'exceeds_fixed_client_limit') {
-          warnings.push(`目标 ${fmt(w.limitTokens)} 超过当前客户端固定限制 ${fmt(w.fixedCap)} tokens：未调整为更高固定值或启用 Dynamic 动态模式前，预计仍将被限制在 ${fmt(w.fixedCap)} tokens。`);
-        } else if (w.code === 'unconfirmed_runtime_policy') {
-          if (w.runtimeState === 'pending_restart') {
-            warnings.push(`磁盘配置（${formatDiskPolicyText({ diskMode: w.diskMode, diskLimitTokens: w.diskLimitTokens })}）已变更但客户端尚未重启，运行中实际策略待确认，无法预测 ${fmt(w.limitTokens)} 是否会被采用。`);
-          } else if (w.runtimeState === 'runtime_unconfirmed') {
-            warnings.push(`仅读取到磁盘配置，尚未确认运行中进程已加载该策略；${fmt(w.limitTokens)} 实际能否采用需等待进程验证或实机请求确认。`);
-          } else if (w.runtimeState === 'partial') {
-            warnings.push(`检测到客户端处于部分异常状态，运行限制未知，无法预测 ${fmt(w.limitTokens)} 的实际采用结果。`);
-          } else {
-            warnings.push(`当前客户端运行策略未知，暂无法预测 ${fmt(w.limitTokens)} 在本机的实际采用上限（需先读取运行策略或实机发送验证）。`);
-          }
-        } else if (w.code === 'exceeds_service_limit') {
-          warnings.push(t('models.validation.aboveService', { val: formatKShort(w.serviceLimit) }));
-        } else if (w.code === 'below_recommended_floor') {
-          warnings.push(t('models.validation.tooSmall', { val: fmt(w.limitTokens) }));
-        }
-      }
-      return {
-        ok: true,
-        mode: 'fixed',
-        limitTokens: ev.limitTokens,
-        exceedsModelLimit: ev.exceedsModelLimit,
-        exceedsClientPolicy: ev.exceedsClientPolicy,
-        clientPolicyLimit: ev.clientPolicyLimit,
-        runtimeState: ev.runtimeState,
-        policyKnown: ev.policyKnown,
-        adoptableTokens: ev.adoptableTokens,
-        requiresDynamicUnlock: ev.requiresDynamicUnlock,
-        warnings
-      };
-    }
-
-    const rawStr = typeof rawInput === 'number' ? String(rawInput) : String(rawInput || '').trim().replace(/[,\s_]/g, '');
-    if (!/^\d+$/.test(rawStr)) {
-      return { ok: false, error: t('models.custom.placeholder') };
-    }
-    const num = Number(rawStr);
-    if (!Number.isSafeInteger(num) || num <= 0) {
-      return { ok: false, error: t('models.custom.placeholder') };
-    }
-    if (num < CTX_MIN_ENGINEERING_TOKENS || num > CTX_MAX_ENGINEERING_TOKENS) {
-      return {
-        ok: false,
-        error: t('models.validation.outOfRange', { min: fmt(CTX_MIN_ENGINEERING_TOKENS), max: fmt(CTX_MAX_ENGINEERING_TOKENS) })
-      };
-    }
-    const warnings = [];
-    if (num < 65536) {
-      warnings.push(t('models.validation.tooSmall', { val: fmt(num) }));
-    }
-    const sLimit = Number(state.latest?.serviceLimit || 0);
-    if (sLimit > 0 && num > sLimit) {
-      warnings.push(t('models.validation.aboveService', { val: formatKShort(sLimit) }));
-    }
-    return { ok: true, mode: 'fixed', limitTokens: num, warnings };
-  }
-
-  let cachedKnownProductsSnapshot = null;
-
-  /** 将所有已知模型、当前会话和历史调用按产品维度分组（带签名缓存与调用模型去重，避免每次渲染重复全量分组） */
-  function getKnownModelProducts() {
-    const configs = state.cascadeModelConfigs || state.scan?.cascadeModelConfigs || [];
-    const speedRecords = ANTIGRAVITY_TOKEN_DATA.speedRecords || [];
-    const sessionCalls = state.sessionCalls || [];
-    const latest = state.latest || null;
-    const capsMap = state.modelCapabilitiesById || null;
-    const prefsMap = contextPreferencesMap || {};
-
-    let configsSig = '';
-    if (Array.isArray(configs) && configs.length) {
-      for (let i = 0; i < configs.length; i++) {
-        const c = configs[i];
-        configsSig += `${c?.modelId || c?.modelOrAlias?.model || ''}:${c?.maxTokens ?? ''}:${c?.maxOutputTokens ?? ''}:${c?.disabled ? 1 : 0}:${c?.unavailable ? 1 : 0}:${c?.isHistorical ? 1 : 0}:${c?.capabilitySource || ''};`;
-      }
-    }
-    let prefsSig = '';
-    for (const k of Object.keys(prefsMap)) {
-      const p = prefsMap[k];
-      prefsSig += `${k}:${p?.scope || ''}:${p?.productKey || ''}:${p?.label || ''};`;
-    }
-    const latestSig = latest ? `${latest.modelId || ''}|${latest.modelRaw || ''}|${latest.model || ''}|${latest.effort || ''}` : '';
-    const capsLen = capsMap ? Object.keys(capsMap).length : 0;
-    const speedLen = Array.isArray(speedRecords) ? speedRecords.length : 0;
-    const sessLen = Array.isArray(sessionCalls) ? sessionCalls.length : 0;
-    const speedEdge = speedLen ? `${speedRecords[0]?.modelExactId || speedRecords[0]?.model || ''}|${speedRecords[speedLen - 1]?.callId || speedRecords[speedLen - 1]?.modelExactId || ''}` : '';
-    const sessEdge = sessLen ? `${sessionCalls[0]?.modelExactId || sessionCalls[0]?.model || ''}|${sessionCalls[sessLen - 1]?.callId || sessionCalls[sessLen - 1]?.model || ''}` : '';
-
-    if (
-      cachedKnownProductsSnapshot
-      && cachedKnownProductsSnapshot.configsRef === configs
-      && cachedKnownProductsSnapshot.configsSig === configsSig
-      && cachedKnownProductsSnapshot.speedRef === speedRecords
-      && cachedKnownProductsSnapshot.speedLen === speedLen
-      && cachedKnownProductsSnapshot.speedEdge === speedEdge
-      && cachedKnownProductsSnapshot.sessRef === sessionCalls
-      && cachedKnownProductsSnapshot.sessLen === sessLen
-      && cachedKnownProductsSnapshot.sessEdge === sessEdge
-      && cachedKnownProductsSnapshot.latestSig === latestSig
-      && cachedKnownProductsSnapshot.prefsSig === prefsSig
-      && cachedKnownProductsSnapshot.capsVer === modelCapabilitiesVersion
-      && cachedKnownProductsSnapshot.capsLen === capsLen
-    ) {
-      return cachedKnownProductsSnapshot.result.map(p => ({ ...p, members: p.members.slice() }));
-    }
-
-    const productMap = new Map();
-    const slugToKey = new Map();
-    const ensureProduct = (meta, fromAccountCatalog = false) => {
-      const g = groupProductSafe(meta);
-      if (!g.productKey) return null;
-      const keyParts = g.productKey.split(':');
-      const keySlug = keyParts.length >= 3 ? keyParts.slice(2).join(':') : '';
-      let targetKey = g.productKey;
-      // 若同一产品 slug 在列表里既有明确厂商又有"其他"厂商，合并到明确厂商条目下（不合并不同前缀或代际）
-      if (keySlug && !productMap.has(targetKey) && slugToKey.has(keySlug)) {
-        const existingKey = slugToKey.get(keySlug);
-        const existingProd = productMap.get(existingKey);
-        if (existingProd && (g.vendor === '其他' || existingProd.vendor === '其他')) {
-          if (existingProd.vendor === '其他' && g.vendor !== '其他') {
-            productMap.delete(existingKey);
-            existingProd.productKey = targetKey;
-            existingProd.vendor = g.vendor;
-            productMap.set(targetKey, existingProd);
-            slugToKey.set(keySlug, targetKey);
-          } else {
-            targetKey = existingKey;
-          }
-        }
-      }
-      let prod = productMap.get(targetKey);
-      if (!prod) {
-        prod = {
-          productKey: targetKey,
-          productLabel: g.productLabel,
-          vendor: g.vendor || '其他',
-          inAccountCatalog: Boolean(fromAccountCatalog),
-          unavailable: Boolean(meta.unavailable),
-          unavailabilityReason: meta.unavailabilityReason || null,
-          notice: meta.notice || null,
-          isHistorical: Boolean(meta.isHistorical),
-          members: new Map()
-        };
-        productMap.set(targetKey, prod);
-        if (keySlug && (!slugToKey.has(keySlug) || g.vendor !== '其他')) {
-          slugToKey.set(keySlug, targetKey);
-        }
-      } else if (fromAccountCatalog) {
-        prod.inAccountCatalog = true;
-        if (meta.notice && !prod.notice) prod.notice = meta.notice;
-        if (meta.isHistorical !== undefined) prod.isHistorical = prod.isHistorical && Boolean(meta.isHistorical);
-      }
-      if (meta.modelId) {
-        const mid = String(meta.modelId).trim().toLowerCase();
-        const prev = prod.members.get(mid);
-        const capEntry = state.modelCapabilitiesById?.[mid.replace(/^model_/, '')]
-          || state.modelCapabilitiesById?.[String(meta.modelOrAlias?.model || '').trim().toLowerCase().replace(/^model_/, '')]
-          || null;
-        prod.members.set(mid, {
-          modelId: mid,
-          label: meta.label || prev?.label || mid,
-          effort: g.effort || prev?.effort || null,
-          maxTokens: meta.maxTokens ?? capEntry?.maxTokens ?? prev?.maxTokens ?? null,
-          maxOutputTokens: meta.maxOutputTokens ?? capEntry?.maxOutputTokens ?? prev?.maxOutputTokens ?? null,
-          thinkingBudget: meta.thinkingBudget ?? capEntry?.thinkingBudget ?? prev?.thinkingBudget ?? null,
-          minThinkingBudget: meta.minThinkingBudget ?? capEntry?.minThinkingBudget ?? prev?.minThinkingBudget ?? null,
-          thinkingLevel: meta.thinkingLevel || capEntry?.thinkingLevel || prev?.thinkingLevel || null,
-          supportsModelInfoOverride: meta.supportsModelInfoOverride ?? capEntry?.supportsModelInfoOverride ?? prev?.supportsModelInfoOverride ?? null,
-          capabilitySource: meta.capabilitySource || capEntry?.capabilitySource || prev?.capabilitySource || null,
-          unavailable: meta.unavailable !== undefined ? Boolean(meta.unavailable) : (prev?.unavailable || false),
-          unavailabilityReason: meta.unavailabilityReason || prev?.unavailabilityReason || null,
-          notice: meta.notice || prev?.notice || null,
-          isHistorical: meta.isHistorical !== undefined ? Boolean(meta.isHistorical) : (prev?.isHistorical || false)
-        });
-      }
-      return prod;
-    };
-
-    if (Array.isArray(configs)) {
-      for (const c of configs) {
-        const stableId = resolveStableModelKeyClient(c) || c?.modelId || c?.modelOrAlias?.model;
-        ensureProduct({
-          modelId: stableId,
-          label: c?.label || c?.modelId || stableId,
-          modelOrAlias: c?.modelOrAlias,
-          effort: c?.effort,
-          maxTokens: c?.maxTokens,
-          maxOutputTokens: c?.maxOutputTokens,
-          thinkingBudget: c?.thinkingBudget,
-          minThinkingBudget: c?.minThinkingBudget,
-          thinkingLevel: c?.thinkingLevel,
-          supportsModelInfoOverride: c?.supportsModelInfoOverride,
-          capabilitySource: c?.capabilitySource,
-          unavailable: Boolean(c?.unavailable || c?.disabled),
-          unavailabilityReason: c?.unavailabilityReason || c?.tagDescription || null,
-          notice: c?.notice,
-          isHistorical: c?.isHistorical
-        }, true);
-      }
-    }
-
-    if (latest?.modelId || latest?.modelRaw || latest?.model) {
-      const stableId = resolveStableModelKeyClient(latest);
-      ensureProduct({
-        modelId: stableId,
-        label: latest.model || stableId,
-        modelOrAlias: latest.modelOrAlias,
-        effort: latest.effort
-      }, false);
-    }
-
-    // 先按 (modelId, label, effort) 去重，避免成百上千条同模型历史/会话调用重复执行产品分组
-    const seenCallModels = new Set();
-    const processCallList = (list) => {
-      if (!Array.isArray(list)) return;
-      for (let i = 0; i < list.length; i++) {
-        const c = list[i];
-        if (!c) continue;
-        const mid = c.modelExactId || c.modelId || c.model;
-        if (!mid) continue;
-        const lbl = c.modelLabel || c.model || mid;
-        const eff = c.effort || '';
-        const sig = `${mid}\0${lbl}\0${eff}`;
-        if (seenCallModels.has(sig)) continue;
-        seenCallModels.add(sig);
-        ensureProduct({
-          modelId: mid,
-          label: lbl,
-          effort: eff || undefined
-        }, false);
-      }
-    };
-    processCallList(speedRecords);
-    processCallList(sessionCalls);
-
-    for (const [k, pref] of Object.entries(prefsMap)) {
-      if (!pref) continue;
-      const g = groupProductSafe({
-        modelId: pref.productKey || k,
-        label: pref.label || k
-      });
-      if (pref.scope === 'product' || k === g.productKey) {
-        ensureProduct({
-          modelId: pref.productKey || k,
-          label: pref.label || g.productLabel
-        }, false);
-      } else {
-        ensureProduct({
-          modelId: k,
-          label: pref.label || k
-        }, false);
-      }
-    }
-
-    const rankEffort = { Minimal: 1, Low: 2, Medium: 3, High: 4, XHigh: 5, Extra: 6, 'Extra High': 7, Max: 8 };
-    const result = Array.from(productMap.values()).map(p => {
-      const members = Array.from(p.members.values()).sort((a, b) => (rankEffort[a.effort] || 99) - (rankEffort[b.effort] || 99));
-      const allUnavailable = members.length > 0 && members.every(m => m.unavailable);
-      const partialUnavailable = members.length > 0 && !allUnavailable && members.some(m => m.unavailable);
-      const isUnavailable = members.length > 0 ? allUnavailable : Boolean(p.unavailable);
-      const isHistorical = members.length > 0 ? (members.every(m => m.isHistorical) || !p.inAccountCatalog) : (p.isHistorical || (!p.inAccountCatalog));
-      const notice = p.notice || members.find(m => m.notice)?.notice || null;
-      const reason = isUnavailable
-        ? (p.unavailabilityReason || members.find(m => m.unavailable && m.unavailabilityReason)?.unavailabilityReason || null)
-        : (partialUnavailable ? (members.find(m => m.unavailable && m.unavailabilityReason)?.unavailabilityReason || null) : null);
-      return {
-        productKey: p.productKey,
-        productLabel: p.productLabel,
-        vendor: p.vendor,
-        inAccountCatalog: p.inAccountCatalog,
-        unavailable: isUnavailable,
-        partialUnavailable,
-        unavailabilityReason: reason,
-        notice,
-        isHistorical,
-        members
-      };
-    });
-    result.sort((a, b) => {
-      const va = VENDOR_ORDER.indexOf(a.vendor);
-      const vb = VENDOR_ORDER.indexOf(b.vendor);
-      if (va !== vb) return (va === -1 ? 99 : va) - (vb === -1 ? 99 : vb);
-      return a.productLabel.localeCompare(b.productLabel);
-    });
-
-    cachedKnownProductsSnapshot = {
-      configsRef: configs,
-      configsSig,
-      speedRef: speedRecords,
-      speedLen,
-      speedEdge,
-      sessRef: sessionCalls,
-      sessLen,
-      sessEdge,
-      latestSig,
-      prefsSig,
-      capsVer: modelCapabilitiesVersion,
-      capsLen,
-      result
-    };
-    return result.map(p => ({ ...p, members: p.members.slice() }));
-  }
-
-  function formatSavedPrefLabel(pref) {
-    if (!pref || pref.mode === 'default') return t('status.savedDefault');
-    if (pref.mode === 'dynamic') return t('models.preset.dynamic');
-    if (pref.mode === 'fixed' && pref.limitTokens) {
-      const num = Number(pref.limitTokens);
-      if (num === 512000) return '512K';
-      return t('models.card.savedCustom', { val: `${formatKShort(num)}（${fmt(num)}）` });
-    }
-    return t('status.savedDefault');
-  }
-
-  function formatPrefShortPill(pref) {
-    if (!pref || pref.mode === 'default') return t('status.savedShortDefault');
-    if (pref.mode === 'dynamic') return t('models.preset.dynamic');
-    if (pref.mode === 'fixed' && pref.limitTokens) return formatKShort(pref.limitTokens);
-    return t('status.savedShortDefault');
-  }
-
-  /** 解析当前产品的设置状态与旧档位迁移/冲突检测 */
-  function resolveProductPreferenceState(product) {
-    if (!product) {
-      return { status: 'none', pref: null, displayText: t('status.savedDefault'), shortText: t('status.savedShortDefault'), legacyKeys: [], conflictEntries: [] };
-    }
-    const pKey = product.productKey;
-    const direct = contextPreferencesMap?.[pKey];
-    if (direct && (direct.scope === 'product' || (direct.productKey && direct.productKey === pKey))) {
-      return {
-        status: 'product',
-        pref: direct,
-        displayText: formatSavedPrefLabel(direct),
-        shortText: formatPrefShortPill(direct),
-        legacyKeys: [],
-        conflictEntries: []
-      };
-    }
-
-    const legacyEntries = [];
-    const seenKeys = new Set();
-    const memberIds = new Set((product.members || []).map(m => m.modelId));
-    for (const [k, rawPref] of Object.entries(contextPreferencesMap || {})) {
-      if (!rawPref) continue;
-      if (k === pKey && rawPref.scope === 'product') continue;
-      const belonged = memberIds.has(k) || groupProductSafe({ modelId: k, label: rawPref.label || k }).productKey === pKey;
-      if (!belonged) continue;
-      if (seenKeys.has(k)) continue;
-      seenKeys.add(k);
-      const memberMeta = (product.members || []).find(m => m.modelId === k);
-      const effortName = memberMeta?.effort || groupProductSafe({ modelId: k, label: rawPref.label || k }).effort;
-      legacyEntries.push({
-        legacyKey: k,
-        effort: effortName,
-        effortLabel: effortName ? formatEffortZh(effortName) : (rawPref.label || k),
-        mode: rawPref.mode || 'default',
-        limitTokens: rawPref.mode === 'fixed' ? Number(rawPref.limitTokens) : null,
-        updatedAt: rawPref.updatedAt || null,
-        label: rawPref.label || product.productLabel
-      });
-    }
-
-    if (legacyEntries.length === 0) {
-      if (direct) {
-        return {
-          status: 'product',
-          pref: direct,
-          displayText: formatSavedPrefLabel(direct),
-          shortText: formatPrefShortPill(direct),
-          legacyKeys: [],
-          conflictEntries: []
-        };
-      }
-      return { status: 'none', pref: null, displayText: t('models.pref.none'), shortText: t('models.pref.noneShort'), legacyKeys: [], conflictEntries: [] };
-    }
-
-    const sigs = new Map();
-    for (const entry of legacyEntries) {
-      const sig = `${entry.mode}:${entry.mode === 'fixed' ? (entry.limitTokens || 0) : ''}`;
-      if (!sigs.has(sig)) sigs.set(sig, entry);
-    }
-
-    if (sigs.size === 1) {
-      const unified = legacyEntries[0];
-      const syntheticPref = {
-        scope: 'product',
-        productKey: pKey,
-        modelId: pKey,
-        label: product.productLabel,
-        mode: unified.mode,
-        limitTokens: unified.limitTokens,
-        updatedAt: unified.updatedAt
-      };
-      return {
-        status: 'legacy_uniform',
-        pref: syntheticPref,
-        displayText: formatSavedPrefLabel(syntheticPref),
-        shortText: formatPrefShortPill(syntheticPref),
-        legacyKeys: legacyEntries.map(e => e.legacyKey),
-        conflictEntries: []
-      };
-    }
-
-    return {
-      status: 'conflict',
-      pref: null,
-      displayText: t('models.pref.inconsistent'),
-      shortText: t('models.pref.inconsistent'),
-      legacyKeys: legacyEntries.map(e => e.legacyKey),
-      conflictEntries: legacyEntries
-    };
-  }
-
-  function describeClientModeValue(data) {
-    if (!data) return t('models.preset.default');
-    if (data.configuredMode === 'dynamic') return t('models.preset.dynamic');
-    if (data.configuredMode === 'fixed' && data.configuredLimitTokens) {
-      return formatKShort(data.configuredLimitTokens);
-    }
-    return t('models.preset.default');
-  }
-
-  function doesClientMatchVerification(data, ver) {
-    if (!data || !ver) return false;
-    const mode = data.configuredMode || 'unknown';
-    if (ver.mode === 'dynamic') return mode === 'dynamic';
-    if (ver.mode === 'default') return mode === 'default' || data.status === 'not_patched';
-    if (ver.mode === 'fixed') return mode === 'fixed' && Number(data.configuredLimitTokens) === Number(ver.limitTokens);
-    return false;
-  }
-
-  /** 将状态 strictly 映射为规定的 5 个普通视图标签之一 */
-  function mapUnlockDisplayStatus(data) {
-    if (unlockStatusFetchError) {
-      return { badge: t('status.badge.unavailable'), pillClass: 'pill-danger', effectiveLoaded: false };
-    }
-    if (!data) {
-      return { badge: t('status.badge.reading'), pillClass: 'pill-muted', effectiveLoaded: false };
-    }
-    const raw = data.status;
-    const restarted = data.runtimeEvidence?.restartDetected === true;
-
-    if (raw === 'patched_pending_restart') {
-      return { badge: t('status.badge.pendingRestart'), pillClass: 'pill-warn', effectiveLoaded: false };
-    }
-    if (raw === 'not_patched') {
-      return { badge: t('status.badge.notPatched'), pillClass: 'pill-muted', effectiveLoaded: false };
-    }
-    if (raw === 'patched_loaded') {
-      if (!restarted) {
-        return { badge: t('status.badge.unconfirmed'), pillClass: 'pill-info', effectiveLoaded: false };
-      }
-      if ((pendingRestartVerification && !doesClientMatchVerification(data, pendingRestartVerification)) || restartMismatchNotice) {
-        return { badge: t('status.badge.unconfirmed'), pillClass: 'pill-warn', effectiveLoaded: false };
-      }
-      return { badge: t('status.badge.loaded'), pillClass: 'pill-ok', effectiveLoaded: true };
-    }
-    if (raw === 'patched_runtime_unconfirmed') {
-      return { badge: t('status.badge.unconfirmed'), pillClass: 'pill-info', effectiveLoaded: false };
-    }
-    if (raw === 'partial_match') {
-      return { badge: t('status.badge.partialMatch'), pillClass: 'pill-danger', effectiveLoaded: false };
-    }
-    return { badge: t('status.badge.failed'), pillClass: 'pill-danger', effectiveLoaded: false };
-  }
-
   function buildFriendlyWriteError(rawErr) {
     const msg = String(rawErr || '');
     if (/EBUSY|EPERM|EACCES|占用|lock|locked|in use/i.test(msg)) {
@@ -11539,29 +9659,16 @@
   }
 
   function applyContextViewVisibility() {
-    if (ctxTabsBar) ctxTabsBar.hidden = false;
     const setPaneVis = (pane, active) => {
       if (!pane) return;
       pane.hidden = !active;
       if (pane.style) pane.style.display = active ? '' : 'none';
     };
     setPaneVis(paneSettings, activeContextTab === 'settings');
-    setPaneVis(paneAccounts, activeContextTab === 'accounts');
     setPaneVis(paneSession, activeContextTab === 'session');
-    setPaneVis(paneModels, activeContextTab === 'models');
-    setPaneVis(paneSpeed, activeContextTab === 'speed');
-
-    setPillActive(btnTabSession, activeContextTab === 'session');
-    setPillActive(btnTabModels, activeContextTab === 'models');
-    setPillActive(btnTabSpeed, activeContextTab === 'speed');
-    setPillActive(btnTabAccounts, activeContextTab === 'accounts');
-    btnTabSession?.setAttribute('aria-selected', String(activeContextTab === 'session'));
-    btnTabModels?.setAttribute('aria-selected', String(activeContextTab === 'models'));
-    btnTabSpeed?.setAttribute('aria-selected', String(activeContextTab === 'speed'));
-    btnTabAccounts?.setAttribute('aria-selected', String(activeContextTab === 'accounts'));
   }
 
-  let prevTabBeforeSettings = 'models';
+  let prevTabBeforeSettings = 'session';
   let settingsRouteState = {
     mode: 'unopened',
     reason: null,
@@ -11569,16 +9676,9 @@
     updatedAtMs: 0
   };
 
-  function openPluginAccountsTab() {
-    showPanel('context');
-    switchContextTab('accounts');
-    if (typeof refreshAccountsOverview === 'function') void refreshAccountsOverview({ silent: true });
-    if (typeof renderQuotaBoard === 'function') renderQuotaBoard(Date.now(), { animate: false });
-  }
-
   function switchContextTab(tabName) {
-    const normTab = tabName === 'settings' ? 'settings' : tabName;
-    if (normTab !== 'session' && normTab !== 'models' && normTab !== 'speed' && normTab !== 'accounts' && normTab !== 'settings') return;
+    const normTab = tabName === 'settings' ? 'settings' : (['session', 'models', 'accounts', 'speed'].includes(tabName) ? 'session' : tabName);
+    if (normTab !== 'session' && normTab !== 'settings') return;
     if (normTab !== 'session') closeCockpitWidgetManager();
     if (activeContextTab !== 'settings' && normTab === 'settings') {
       prevTabBeforeSettings = activeContextTab;
@@ -11601,7 +9701,7 @@
       if (typeof syncContextPanelContainerWidthTier === 'function') syncContextPanelContainerWidthTier();
       if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
       if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
-      // 切入当前会话 Tab 时立刻让 2D Skyline 接管（面板宽度此时才真实可用）
+      // 切入当前会话视图时立刻让 2D Skyline 接管（面板宽度此时才真实可用）
       if (typeof applyCockpitLayoutToDom === 'function') {
         try { requestAnimationFrame(() => { try { applyCockpitLayoutToDom({ renderManager: false }); } catch { } }); } catch { }
       }
@@ -11609,25 +9709,7 @@
         void fetchSessionTimeline(state.route, { force: false });
       }
       if (state.historyDrawerOpen && typeof renderSessionTimeline === 'function') renderSessionTimeline();
-    } else if (normTab === 'models') {
-      renderModelSettingsTab();
-      if (!currentUnlockStatus && !unlockStatusFetchError) {
-        void refreshUnlockStatus();
-      }
-    } else if (normTab === 'speed') {
-      // 速度对比页只读取已有本地记录，绝不发起任何请求或 IPC
-      renderSpeedComparisonTab();
-    } else if (normTab === 'accounts') {
-      if (typeof renderAccountsOverviewSection === 'function') renderAccountsOverviewSection();
-      if (typeof refreshAccountsOverview === 'function') void refreshAccountsOverview({ silent: true });
-      if (typeof renderQuotaBoard === 'function') renderQuotaBoard(Date.now(), { animate: false });
     } else if (normTab === 'settings') {
-      void refreshModulesDisplay();
-      if (typeof refreshAccountsOverview === 'function') void refreshAccountsOverview({ silent: true });
-      if (!currentUnlockStatus && !unlockStatusFetchError && typeof refreshUnlockStatus === 'function') {
-        void refreshUnlockStatus();
-      }
-      if (typeof refreshEnhanceStatus === 'function') void refreshEnhanceStatus();
       if (typeof refreshRehydrateStatus === 'function') void refreshRehydrateStatus();
     }
     positionFloatingPanels();
@@ -11646,17 +9728,6 @@
     const targetEl = el(targetId);
     if (!targetEl) return;
     try {
-      const drawerTrigger = targetEl.classList?.contains('tech-drawer')
-        ? targetEl.querySelector?.('.drawer-trigger')
-        : null;
-      if (drawerTrigger && drawerTrigger.getAttribute('aria-expanded') !== 'true') {
-        drawerTrigger.click();
-      }
-      const parentDrawer = targetEl.closest?.('.tech-drawer');
-      if (parentDrawer && parentDrawer !== targetEl) {
-        const pt = parentDrawer.querySelector('.drawer-trigger');
-        if (pt && pt.getAttribute('aria-expanded') !== 'true') pt.click();
-      }
       setTimeout(() => {
         targetEl.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
         if (targetEl.style) {
@@ -11670,9 +9741,7 @@
 
   function resolveSettingsSectionTarget(opts = {}) {
     if (opts.scrollToUpdate) return 'settings-about-update-card';
-    if (opts.section === 'accounts') return 'settings-accounts-card';
     if (typeof opts.section === 'string' && opts.section) return opts.section;
-    if (opts.openColors) return 'ag-ns-colors-body';
     return null;
   }
 
@@ -11708,9 +9777,6 @@
       };
       if (isContextSettingsView || activeContextTab === 'settings') {
         switchContextTab(prevTabBeforeSettings || 'session');
-      }
-      if (opts.openColors) {
-        hostSettingsCtrl?.openColorsDrawer?.();
       }
       if (targetSectionId) {
         hostSettingsCtrl?.scrollToSection?.(targetSectionId);
@@ -11755,18 +9821,9 @@
         isContextSettingsView = true;
         applyContextViewVisibility();
         showPanel('context');
-        void refreshModulesDisplay();
-        if (typeof refreshAccountsOverview === 'function') void refreshAccountsOverview({ silent: true });
-        if (!currentUnlockStatus && !unlockStatusFetchError && typeof refreshUnlockStatus === 'function') {
-          void refreshUnlockStatus();
-        }
-        if (typeof refreshEnhanceStatus === 'function') void refreshEnhanceStatus();
         if (typeof refreshRehydrateStatus === 'function') void refreshRehydrateStatus();
       } else {
         switchContextTab('settings');
-      }
-      if (opts.openColors) {
-        toggleColorsDrawer(true);
       }
       focusSettingsCardSection(targetSectionId);
       positionFloatingPanels();
@@ -11806,144 +9863,15 @@
 
   function closeContextSettings() {
     renderSettingsFallbackBanner(false);
-    const backTab = (prevTabBeforeSettings && prevTabBeforeSettings !== 'settings') ? prevTabBeforeSettings : 'accounts';
+    const backTab = (prevTabBeforeSettings && prevTabBeforeSettings !== 'settings') ? prevTabBeforeSettings : 'session';
     switchContextTab(backTab);
     positionFloatingPanels();
   }
 
-  btnTabSession?.addEventListener('click', () => switchContextTab('session'));
-  btnTabModels?.addEventListener('click', () => switchContextTab('models'));
-  btnTabSpeed?.addEventListener('click', () => switchContextTab('speed'));
-  btnTabAccounts?.addEventListener('click', () => switchContextTab('accounts'));
   btnCtxSettings?.addEventListener('click', () => openContextSettings());
   btnCtxSettingsBack?.addEventListener('click', () => closeContextSettings());
-  ctxTabsBar?.addEventListener('keydown', (e) => {
-    const key = e?.key;
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return;
-    const tabs = [btnTabSession, btnTabSpeed, btnTabModels, btnTabAccounts].filter(Boolean);
-    if (!tabs.length) return;
-    const curIdx = tabs.findIndex(b => b === shadow.activeElement || b === document.activeElement || b.getAttribute?.('aria-selected') === 'true');
-    let nextIdx = curIdx >= 0 ? curIdx : 0;
-    if (key === 'ArrowRight') nextIdx = (nextIdx + 1) % tabs.length;
-    else if (key === 'ArrowLeft') nextIdx = (nextIdx - 1 + tabs.length) % tabs.length;
-    else if (key === 'Home') nextIdx = 0;
-    else if (key === 'End') nextIdx = tabs.length - 1;
-    const targetBtn = tabs[nextIdx];
-    const targetTab = targetBtn?.getAttribute?.('data-ctx-tab');
-    if (targetBtn && targetTab) {
-      e.preventDefault?.();
-      switchContextTab(targetTab);
-      targetBtn.focus?.();
-    }
-  });
 
-  btnGotoModelSettings?.addEventListener('click', () => {
-    if (activeSessionProductKey) {
-      selectedProductKey = activeSessionProductKey;
-      selectedEditModelKey = activeSessionModelKey || activeSessionProductKey;
-      manualModelSelection = false;
-      ctxDraftDirty = false;
-    }
-    switchContextTab('models');
-  });
-
-  btnCardGotoSpeed?.addEventListener('click', () => {
-    const products = getKnownModelProducts();
-    const curProd = products.find(p => p.productKey === selectedProductKey) || products[0];
-    if (curProd) {
-      const mergedCalls = mergeAvailableSpeedCalls();
-      const targetMember = curProd.members.find(m => m.modelId === activeSessionModelKey)
-        || curProd.members.find(m => mergedCalls.some(c => c.modelExactId === m.modelId && isValidSpeedSampleSafe(c)))
-        || curProd.members[0];
-      if (targetMember) selectedSpeedExactModelId = targetMember.modelId;
-    }
-    switchContextTab('speed');
-  });
-
-  btnCtxBackCurrent?.addEventListener('click', () => {
-    const hostSelected = extractHostSelectedModel();
-    if (hostSelected && hostSelected.productKey) {
-      activeSessionModelKey = hostSelected.modelId;
-      activeSessionProductKey = hostSelected.productKey;
-      activeSessionEffort = hostSelected.effort || null;
-      activeSessionModelLabel = hostSelected.productLabel || hostSelected.rawText || null;
-      activeSessionEffortUnknown = Boolean(hostSelected.effortUnknown);
-      activeSessionModelUnknown = Boolean(hostSelected.isUnknownModel);
-      activeSessionModelRole = hostSelected.role || null;
-      activeSessionModelConfirmed = true;
-    } else if (activeSessionProductKey) {
-      const curProd = getKnownModelProducts().find(p => p.productKey === activeSessionProductKey);
-      if (curProd && curProd.isHistorical) {
-        activeSessionModelConfirmed = false;
-        activeSessionProductKey = null;
-        activeSessionModelKey = null;
-        activeSessionEffort = null;
-        activeSessionModelLabel = null;
-        activeSessionEffortUnknown = false;
-        activeSessionModelUnknown = false;
-        activeSessionModelRole = null;
-      }
-    }
-    if (!activeSessionModelConfirmed || !activeSessionProductKey || activeSessionModelUnknown) {
-      if (typeof showToastNotification === 'function') {
-        showToastNotification(t('panel.ctx.currentModelUnconfirmed') || '当前会话模型待确认，未获取到可靠选择');
-      } else {
-        showUnlockResultBox(false, t('panel.ctx.currentModelUnconfirmed') || '当前会话模型待确认，未获取到可靠选择');
-      }
-      return;
-    }
-    manualModelSelection = false;
-    selectedProductKey = activeSessionProductKey;
-    selectedEditModelKey = activeSessionModelKey || activeSessionProductKey;
-    ctxDraftDirty = false;
-    loadDraftFromSelectedModel(true);
-    renderHeaderModelDropdown();
-    renderModelSettingsTab();
-  });
-
-  function toggleUnlockDrawer(forceOpen) {
-    if (!unlockDrawerBody) return;
-    const isHidden = unlockDrawerBody.style.display === 'none' || !unlockDrawerBody.style.display;
-    const nextOpen = forceOpen === undefined ? isHidden : Boolean(forceOpen);
-    unlockDrawerBody.style.display = nextOpen ? 'block' : 'none';
-    if (unlockDrawerArrow) unlockDrawerArrow.textContent = nextOpen ? t('drawer.shortCollapse') : t('drawer.shortExpand');
-    btnToggleUnlockDetails?.setAttribute('aria-expanded', String(nextOpen));
-    if (nextOpen && !currentUnlockStatus) void refreshUnlockStatus();
-  }
-
-  btnToggleUnlockDetails?.addEventListener('click', () => toggleUnlockDrawer());
-
-  function getSelectedProductObj() {
-    const products = getKnownModelProducts();
-    if (!products.length) return null;
-    if (selectedProductKey) {
-      const found = products.find(p => p.productKey === selectedProductKey);
-      if (found) return found;
-    }
-    if (activeSessionProductKey) {
-      const activeFound = products.find(p => p.productKey === activeSessionProductKey);
-      if (activeFound) return activeFound;
-    }
-    return products[0];
-  }
-
-  const MINI_QUOTA_RING_RADIUS = 5.5;
-  const MINI_QUOTA_RING_CIRC = 2 * Math.PI * MINI_QUOTA_RING_RADIUS;
-  const modelListChipByProductKey = new Map();
-  let lastModelQuotaSyncSig = '';
   let quotaStateInitialized = false;
-
-  /**
-   * 安全获取额度视图（防止初始化阶段提前触发时出现 TDZ 异常）。
-   */
-  function getSafeQuotaViewForModelList(nowMs = Date.now()) {
-    if (!quotaStateInitialized || typeof computeEffectiveQuotaView !== 'function') return null;
-    try {
-      return computeEffectiveQuotaView(nowMs);
-    } catch {
-      return null;
-    }
-  }
 
   /**
    * 兼容浏览器与精简测试环境的 SVG 节点创建函数。
@@ -11956,1705 +9884,7 @@
     return typeof document.createElement === 'function' ? document.createElement(tag) : null;
   }
 
-  /**
-   * 将模型产品对象映射到共享额度池并生成小圆环展示摘要。
-   */
-  function resolveProductQuotaSummary(product, quotaView = null, nowMs = Date.now()) {
-    const core = typeof __AGContextMeterCore !== 'undefined'
-      ? __AGContextMeterCore
-      : (globalThis.__AGContextMeterCore || null);
-    const view = quotaView || getSafeQuotaViewForModelList(nowMs);
-    const unknownText = t('quota.short.unknown');
-    if (!product) {
-      return {
-        status: 'unknown',
-        statusLabel: getQuotaStatusLabelText('unknown'),
-        shortText: unknownText,
-        fraction: null,
-        poolKey: '',
-        poolTitle: '',
-        tooltip: '',
-        ariaLabel: unknownText
-      };
-    }
-
-    const pools = Array.isArray(view?.pools) ? view.pools : [];
-    const membersList = Array.isArray(product.members)
-      ? product.members
-      : Array.from(product.members?.values?.() || []);
-    const candidateIds = new Set();
-    const candidateLabels = new Set();
-    const pKeyLower = String(product.productKey || '').trim().toLowerCase();
-    const pLabelLower = String(product.productLabel || '').trim().toLowerCase();
-    if (pLabelLower) candidateLabels.add(pLabelLower);
-    for (const m of membersList) {
-      if (m?.modelId) candidateIds.add(String(m.modelId).trim().toLowerCase());
-      if (m?.label) candidateLabels.add(String(m.label).trim().toLowerCase());
-    }
-
-    let matchedPool = null;
-    let matchedModel = null;
-    const isHistoryOnly = Boolean(product.isHistorical || !product.inAccountCatalog);
-
-    // 1. 优先通过 productKey / modelIds / aliases 精确命中账号额度池模型（仅历史记录模型不借用当前活跃额度池）
-    if (!isHistoryOnly) {
-      for (const pool of pools) {
-        for (const m of (pool.models || [])) {
-          const mProdKey = String(m.productKey || '').trim().toLowerCase();
-          const mLabel = String(m.productLabel || '').trim().toLowerCase();
-          const mIds = Array.isArray(m.modelIds) ? m.modelIds.map(x => String(x || '').trim().toLowerCase()) : [];
-          const mAliases = Array.isArray(m.aliases) ? m.aliases.map(x => String(x || '').trim().toLowerCase()) : [];
-          const hit =
-            (pKeyLower && mProdKey && mProdKey === pKeyLower) ||
-            mIds.some(id => candidateIds.has(id)) ||
-            mAliases.some(a => candidateIds.has(a) || candidateLabels.has(a)) ||
-            (mLabel && candidateLabels.has(mLabel));
-          if (hit) {
-            matchedPool = pool;
-            matchedModel = m;
-            break;
-          }
-        }
-        if (matchedPool) break;
-      }
-
-      // 2. 次级按共享额度池键归并当前账号目录内的模型
-      if (!matchedPool && core?.getSharedQuotaGroupKey) {
-        const probeInput = {
-          modelId: membersList[0]?.modelId || product.productKey,
-          label: product.productLabel || membersList[0]?.label || ''
-        };
-        const gKey = core.getSharedQuotaGroupKey(probeInput);
-        if (gKey) {
-          matchedPool = pools.find(p => p.poolKey === gKey) || null;
-        }
-      }
-    }
-
-    const syncState = view?.syncState || 'unknown';
-    const isNoPerm = Boolean(matchedModel?.noPermission || matchedPool?.noPermission || product.unavailable);
-    let status = 'unknown';
-    let shortText = unknownText;
-    let fraction = null;
-
-    if (isNoPerm) {
-      status = 'no_permission';
-      shortText = t('quota.short.no_permission');
-    } else if (syncState === 'error' && !matchedPool) {
-      status = 'error';
-      shortText = t('quota.short.error');
-    } else if (matchedPool) {
-      fraction = matchedPool.remainingFraction;
-      if (fraction === null || fraction === undefined) {
-        status = syncState === 'stale' ? 'stale' : 'unknown';
-        shortText = t(`quota.short.${status}`);
-      } else if (matchedPool.isExhausted || fraction === 0) {
-        status = syncState === 'stale' ? 'stale' : 'exhausted';
-        shortText = t('quota.short.exhausted');
-      } else {
-        status = syncState === 'stale' ? 'stale' : (fraction <= 0.2 ? 'low' : 'available');
-        shortText = core?.formatQuotaPercentText
-          ? core.formatQuotaPercentText(fraction)
-          : (matchedPool.percentText || `${Math.round(fraction * 100)}%`);
-      }
-    } else if (product.isHistorical || !product.inAccountCatalog) {
-      status = 'unknown';
-      shortText = unknownText;
-    } else {
-      status = syncState === 'stale' ? 'stale' : 'unknown';
-      shortText = t(`quota.short.${status}`);
-    }
-
-    const statusLabel = typeof getQuotaStatusLabelText === 'function'
-      ? getQuotaStatusLabelText(status)
-      : status;
-    const poolName = matchedPool?.title || (product.isHistorical ? t('quota.modelChip.historyHint') : t('quota.modelChip.unpooled'));
-    const tipParts = [
-      t('quota.modelChip.tooltip', {
-        model: product.productLabel,
-        pool: poolName,
-        status: statusLabel,
-        value: shortText
-      })
-    ];
-    if (matchedPool?.hasResetTime && matchedPool.resetTimeText) {
-      const cdStr = Number.isFinite(matchedPool.resetAtMs)
-        ? ` (${formatCountdownMsCompact((matchedPool.resetAtMs || 0) - nowMs)})`
-        : '';
-      tipParts.push(t('quota.modelChip.resetPart', { reset: `${matchedPool.resetTimeText}${cdStr}` }));
-    }
-    const reason = matchedModel?.unavailabilityReason || product.unavailabilityReason;
-    if (isNoPerm && reason) tipParts.push(String(reason));
-    if (matchedModel?.noticeText) tipParts.push(String(matchedModel.noticeText));
-    if (syncState === 'error' && view?.lastError && !matchedPool && !isNoPerm) {
-      tipParts.push(String(view.lastError));
-    }
-    const tooltip = tipParts.join(' · ');
-
-    return {
-      status,
-      statusLabel,
-      shortText,
-      fraction,
-      poolKey: matchedPool?.poolKey || '',
-      poolTitle: matchedPool?.title || '',
-      tooltip,
-      ariaLabel: tooltip
-    };
-  }
-
-  /**
-   * 更新小额度圆环芯片的圆弧进度、语义状态、数值文本与悬浮说明。
-   */
-  function updateMiniQuotaChipElement(chip, summary) {
-    if (!chip || !summary) return;
-    setQuotaAttrIfChanged(chip, 'data-quota-state', summary.status || 'unknown');
-    setQuotaAttrIfChanged(chip, 'data-pool-key', summary.poolKey || '');
-    setQuotaAttrIfChanged(chip, 'aria-label', summary.ariaLabel || summary.shortText);
-    if (chip.title !== summary.tooltip) chip.title = summary.tooltip;
-    if (chip._valNode && chip._valNode.textContent !== summary.shortText) {
-      chip._valNode.textContent = summary.shortText;
-    }
-    const fill = chip._ringFill;
-    if (!fill) return;
-    if (summary.status === 'unknown' || (summary.fraction == null && summary.status === 'stale')) {
-      setQuotaAttrIfChanged(fill, 'stroke-dasharray', '8 26.56');
-      setQuotaAttrIfChanged(fill, 'stroke-dashoffset', '0');
-    } else if (
-      summary.fraction == null ||
-      summary.status === 'exhausted' ||
-      summary.status === 'no_permission' ||
-      summary.status === 'error'
-    ) {
-      setQuotaAttrIfChanged(fill, 'stroke-dasharray', `0 ${MINI_QUOTA_RING_CIRC.toFixed(2)}`);
-      setQuotaAttrIfChanged(fill, 'stroke-dashoffset', '0');
-    } else {
-      const clamped = Math.max(0, Math.min(1, Number(summary.fraction) || 0));
-      const arcLen = clamped > 0 ? Math.max(1.6, clamped * MINI_QUOTA_RING_CIRC) : 0;
-      const dashStr = `${MINI_QUOTA_RING_CIRC.toFixed(2)} ${MINI_QUOTA_RING_CIRC.toFixed(2)}`;
-      const offsetStr = (MINI_QUOTA_RING_CIRC - arcLen).toFixed(2);
-      setQuotaAttrIfChanged(fill, 'stroke-dasharray', dashStr);
-      setQuotaAttrIfChanged(fill, 'stroke-dashoffset', offsetStr);
-    }
-  }
-
-  /**
-   * 创建贴近原生 UI 的小额度圆环进度与状态芯片节点。
-   */
-  function createMiniQuotaChipElement(summary, opts = {}) {
-    const chip = document.createElement('span');
-    chip.className = `ctx-model-quota-chip${opts.variant ? ` is-${opts.variant}` : ''}`;
-    const svg = createQuotaSvgEl('svg');
-    let fill = null;
-    if (svg) {
-      svg.setAttribute?.('class', 'ctx-quota-ring-svg');
-      svg.setAttribute?.('width', '13');
-      svg.setAttribute?.('height', '13');
-      svg.setAttribute?.('viewBox', '0 0 16 16');
-      svg.setAttribute?.('aria-hidden', 'true');
-      const track = createQuotaSvgEl('circle');
-      if (track) {
-        track.setAttribute?.('class', 'ctx-quota-ring-track');
-        track.setAttribute?.('cx', '8');
-        track.setAttribute?.('cy', '8');
-        track.setAttribute?.('r', String(MINI_QUOTA_RING_RADIUS));
-        track.setAttribute?.('fill', 'none');
-        track.setAttribute?.('stroke-width', '2');
-        svg.appendChild(track);
-      }
-      fill = createQuotaSvgEl('circle');
-      if (fill) {
-        fill.setAttribute?.('class', 'ctx-quota-ring-fill');
-        fill.setAttribute?.('cx', '8');
-        fill.setAttribute?.('cy', '8');
-        fill.setAttribute?.('r', String(MINI_QUOTA_RING_RADIUS));
-        fill.setAttribute?.('fill', 'none');
-        fill.setAttribute?.('stroke-width', '2');
-        fill.setAttribute?.('stroke-linecap', 'round');
-        fill.setAttribute?.('transform', 'rotate(-90 8 8)');
-        svg.appendChild(fill);
-      }
-      chip.appendChild(svg);
-    }
-    const valNode = document.createElement('span');
-    valNode.className = 'ctx-model-quota-val';
-    chip.appendChild(valNode);
-    chip._ringFill = fill;
-    chip._valNode = valNode;
-    updateMiniQuotaChipElement(chip, summary);
-    return chip;
-  }
-
-  /**
-   * 原地同步模型列表、下拉选择器与选中模型卡片中的小额度圆环状态，避免重建闪烁。
-   */
-  function syncModelListQuotaIndicators(quotaView = null, nowMs = Date.now(), force = false) {
-    const view = quotaView || getSafeQuotaViewForModelList(nowMs);
-    if (!view) return;
-    const poolSig = (view.pools || [])
-      .map(p => `${p.poolKey}:${p.remainingFraction ?? 'n'}:${p.noPermission ? 1 : 0}:${p.hasResetTime ? Math.floor(((p.resetAtMs || 0) - nowMs) / 60000) : 'x'}`)
-      .join('|');
-    const sig = `${view.syncState || ''}|${currentPanelLanguage}|${selectedProductKey || ''}|${poolSig}`;
-    if (!force && sig === lastModelQuotaSyncSig) return;
-    lastModelQuotaSyncSig = sig;
-
-    const products = getKnownModelProducts();
-    const byKey = new Map(products.map(p => [p.productKey, p]));
-    const summaryCache = new Map();
-    const getSummary = (prod) => {
-      if (!prod) return null;
-      if (!summaryCache.has(prod.productKey)) {
-        summaryCache.set(prod.productKey, resolveProductQuotaSummary(prod, view, nowMs));
-      }
-      return summaryCache.get(prod.productKey);
-    };
-
-    for (const [pKey, entry] of modelListChipByProductKey.entries()) {
-      const prod = byKey.get(pKey);
-      if (!prod || !entry?.chipEl) continue;
-      const summary = getSummary(prod);
-      updateMiniQuotaChipElement(entry.chipEl, summary);
-      if (entry.rowEl && entry.rowEl.title !== summary.tooltip) {
-        entry.rowEl.title = summary.tooltip;
-      }
-    }
-
-    if (ctxHeaderDropdownCtrl && typeof ctxHeaderDropdownCtrl.updateItemsInPlace === 'function') {
-      ctxHeaderDropdownCtrl.updateItemsInPlace((val, itemEl, extraEl) => {
-        const prod = byKey.get(val);
-        if (!prod) return;
-        const summary = getSummary(prod);
-        if (extraEl) updateMiniQuotaChipElement(extraEl, summary);
-        if (itemEl && itemEl.title !== summary.tooltip) itemEl.title = summary.tooltip;
-      });
-    }
-
-    if (ctxCardQuotaSlot) {
-      const currentProd = getSelectedProductObj();
-      if (!currentProd) {
-        ctxCardQuotaSlot.hidden = true;
-      } else {
-        const summary = getSummary(currentProd);
-        ctxCardQuotaSlot.hidden = false;
-        if (!ctxCardQuotaSlot._chipEl) {
-          ctxCardQuotaSlot._chipEl = createMiniQuotaChipElement(summary, { variant: 'card' });
-          if (typeof ctxCardQuotaSlot.replaceChildren === 'function') {
-            ctxCardQuotaSlot.replaceChildren(ctxCardQuotaSlot._chipEl);
-          } else {
-            ctxCardQuotaSlot.appendChild(ctxCardQuotaSlot._chipEl);
-          }
-        } else {
-          updateMiniQuotaChipElement(ctxCardQuotaSlot._chipEl, summary);
-        }
-      }
-    }
-  }
-
-  function renderHeaderModelDropdown() {
-    const products = getKnownModelProducts();
-    if (!selectedProductKey && products.length) {
-      selectedProductKey = activeSessionProductKey || products[0].productKey;
-    }
-    const currentProd = products.find(p => p.productKey === selectedProductKey) || products[0] || null;
-    if (currentProd) {
-      selectedProductKey = currentProd.productKey;
-      selectedEditModelKey = (activeSessionProductKey === currentProd.productKey && activeSessionModelKey)
-        ? activeSessionModelKey
-        : (currentProd.members[0]?.modelId || currentProd.productKey);
-    }
-
-    if (ctxModelSelectorRoleEl) {
-      ctxModelSelectorRoleEl.textContent = t('panel.ctx.viewModel');
-    }
-    if (btnCtxBackCurrent) {
-      btnCtxBackCurrent.hidden = !(manualModelSelection && activeSessionModelConfirmed && activeSessionProductKey && selectedProductKey && selectedProductKey !== activeSessionProductKey);
-    }
-
-    if (ctxModelSelect && typeof document !== 'undefined' && typeof document.createElement === 'function') {
-      if (typeof ctxModelSelect.replaceChildren === 'function') {
-        const optionEntries = products.map((p) => {
-          const pState = resolveProductPreferenceState(p);
-          const optText = `${p.productLabel} (${pState.shortText})${p.productKey === activeSessionProductKey ? ` [${t('models.list.currentTag')}]` : ''}`;
-          return { value: p.productKey, text: optText };
-        });
-        const optsSig = `${currentPanelLanguage}|${optionEntries.map(o => `${o.value}=${o.text}`).join('|')}`;
-        if (ctxModelSelect._lastOptionsSig !== optsSig) {
-          ctxModelSelect._lastOptionsSig = optsSig;
-          const opts = optionEntries.map((entry) => {
-            const opt = document.createElement('option');
-            opt.value = entry.value;
-            opt.textContent = entry.text;
-            return opt;
-          });
-          ctxModelSelect.replaceChildren(...opts);
-        }
-        if (selectedProductKey && ctxModelSelect.value !== selectedProductKey) {
-          ctxModelSelect.value = selectedProductKey;
-        }
-      }
-    }
-
-    const nextDropdownLabel = currentProd ? currentProd.productLabel : t('models.dropdown.empty');
-    if (ctxModelDropdownLabelEl && ctxModelDropdownLabelEl.textContent !== nextDropdownLabel) {
-      ctxModelDropdownLabelEl.textContent = nextDropdownLabel;
-    }
-
-    if (!ctxHeaderDropdownCtrl && typeof initDropdownController === 'function' && el('ctx-model-dropdown-wrap')) {
-      ctxHeaderDropdownCtrl = initDropdownController({
-        wrapId: 'ctx-model-dropdown-wrap',
-        triggerId: 'ctx-model-dropdown-trigger',
-        labelId: 'ctx-model-dropdown-label',
-        menuId: 'ctx-model-dropdown-menu',
-        selectId: 'ctx-model-select',
-        emptyLabel: () => t('models.dropdown.empty'),
-        searchPlaceholder: () => t('dropdown.modelSearch'),
-        emptyText: () => t('dropdown.modelEmpty'),
-        getSelectedValue: () => selectedProductKey || '',
-        renderOptionExtras: (opt) => opt?.quotaSummary ? createMiniQuotaChipElement(opt.quotaSummary, { variant: 'dropdown' }) : null,
-        onSelect: (opt) => {
-          const val = opt?.value || '';
-          if (!val) return;
-          manualModelSelection = Boolean(activeSessionProductKey && val !== activeSessionProductKey);
-          selectedProductKey = val;
-          ctxDraftDirty = false;
-          loadDraftFromSelectedModel(true);
-          renderHeaderModelDropdown();
-          renderModelSettingsTab();
-        },
-        getOptions: () => {
-          const list = getKnownModelProducts();
-          const nowMs = Date.now();
-          const qView = getSafeQuotaViewForModelList(nowMs);
-          const items = [];
-          const activeList = list.filter(p => p.inAccountCatalog);
-          const historyList = list.filter(p => !p.inAccountCatalog);
-          let lastVendor = '';
-          for (const p of activeList) {
-            if (p.vendor !== lastVendor) {
-              lastVendor = p.vendor;
-              items.push({
-                value: `__group_${p.vendor}`,
-                label: formatVendorLabel(p.vendor),
-                isGroupHeader: true,
-                dotColor: VENDOR_DOT_COLORS[p.vendor] || VENDOR_DOT_COLORS['其他']
-              });
-            }
-            const pState = resolveProductPreferenceState(p);
-            const qSummary = resolveProductQuotaSummary(p, qView, nowMs);
-            items.push({
-              value: p.productKey,
-              label: p.productLabel,
-              displayRight: pState.shortText,
-              quotaSummary: qSummary,
-              tooltip: qSummary.tooltip,
-              badgeText: p.productKey === activeSessionProductKey ? t('models.list.currentTag') : '',
-              aliases: [p.vendor, p.productKey]
-            });
-          }
-          if (historyList.length) {
-            items.push({
-              value: '__group_history',
-              label: t('models.list.historyGroup'),
-              isGroupHeader: true,
-              dotColor: VENDOR_DOT_COLORS['其他']
-            });
-            for (const p of historyList) {
-              const pState = resolveProductPreferenceState(p);
-              const qSummary = resolveProductQuotaSummary(p, qView, nowMs);
-              items.push({
-                value: p.productKey,
-                label: p.productLabel,
-                displayRight: pState.shortText,
-                quotaSummary: qSummary,
-                tooltip: qSummary.tooltip,
-                badgeText: p.productKey === activeSessionProductKey ? t('models.list.currentTag') : t('models.list.historyTag'),
-                aliases: [p.vendor, p.productKey]
-              });
-            }
-          }
-          return items;
-        }
-      });
-    } else if (ctxHeaderDropdownCtrl && typeof ctxHeaderDropdownCtrl.refresh === 'function') {
-      ctxHeaderDropdownCtrl.refresh();
-    }
-  }
-
-  ctxModelSelect?.addEventListener('change', (e) => {
-    const val = e?.target?.value || '';
-    if (!val) return;
-    manualModelSelection = Boolean(activeSessionProductKey && val !== activeSessionProductKey);
-    selectedProductKey = val;
-    ctxDraftDirty = false;
-    loadDraftFromSelectedModel(true);
-    renderHeaderModelDropdown();
-    renderModelSettingsTab();
-  });
-
-  function renderCompactSessionCard() {
-    const scopeMode = getContextScopeMode();
-    if (ctxCompactSavedEl) {
-      if (scopeMode === 'unified') {
-        ctxCompactSavedEl.textContent = formatSavedPrefLabel(contextUnifiedPreference);
-      } else if (!activeSessionModelConfirmed || !activeSessionProductKey) {
-        ctxCompactSavedEl.textContent = t('panel.ctx.currentModelUnconfirmed') || '当前模型待确认';
-      } else {
-        const products = getKnownModelProducts();
-        const targetProd = products.find(p => p.productKey === activeSessionProductKey) || null;
-        const pState = resolveProductPreferenceState(targetProd);
-        ctxCompactSavedEl.textContent = pState.pref == null && pState.status === 'none' ? t('status.savedDefault') : pState.displayText;
-      }
-    }
-    const statusInfo = mapUnlockDisplayStatus(currentUnlockStatus);
-    if (ctxCompactClientEl) {
-      if (unlockStatusFetchError) {
-        ctxCompactClientEl.textContent = t('status.badge.unavailable');
-      } else if (!currentUnlockStatus) {
-        ctxCompactClientEl.textContent = t('status.badge.reading');
-      } else if (currentUnlockStatus.status === 'patched_pending_restart' || needsRestartAfterApply) {
-        ctxCompactClientEl.textContent = `${describeClientModeValue(currentUnlockStatus)}（${t('models.status.pendingRestart') || statusInfo.badge}）`;
-      } else {
-        ctxCompactClientEl.textContent = `${describeClientModeValue(currentUnlockStatus)}（${statusInfo.badge}）`;
-      }
-    }
-  }
-
-  function renderClientStatusBar() {
-    const statusInfo = mapUnlockDisplayStatus(currentUnlockStatus);
-    if (unlockBadge) {
-      unlockBadge.textContent = statusInfo.badge;
-      unlockBadge.className = `key-pill ${statusInfo.pillClass}`;
-    }
-
-    if (ctxClientStatusText) {
-      if (unlockStatusFetchError) {
-        ctxClientStatusText.textContent = t('status.badge.unavailable');
-      } else if (!currentUnlockStatus) {
-        ctxClientStatusText.textContent = t('status.client.reading');
-      } else if (currentUnlockStatus.status === 'patched_pending_restart' || needsRestartAfterApply) {
-        ctxClientStatusText.textContent = t('status.client.pendingRestart', { val: describeClientModeValue(currentUnlockStatus) });
-      } else if (currentUnlockStatus.configuredMode === 'dynamic') {
-        ctxClientStatusText.textContent = t('status.client.loadedDynamic');
-      } else if (currentUnlockStatus.configuredMode === 'fixed' || currentUnlockStatus.limitTokens) {
-        ctxClientStatusText.textContent = t('status.client.loadedFixed', { val: describeClientModeValue(currentUnlockStatus) });
-      } else if (currentUnlockStatus.configuredMode === 'default' || currentUnlockStatus.status === 'unpatched_official') {
-        ctxClientStatusText.textContent = t('status.client.loadedDefault');
-      } else {
-        ctxClientStatusText.textContent = t('status.client.loadedFixed', { val: describeClientModeValue(currentUnlockStatus) });
-      }
-    }
-
-    if (ctxRestartMismatchNote) {
-      if (restartMismatchNotice) {
-        ctxRestartMismatchNote.textContent = restartMismatchNotice;
-        ctxRestartMismatchNote.hidden = false;
-      } else {
-        ctxRestartMismatchNote.hidden = true;
-      }
-    }
-
-    const showRestart = needsRestartAfterApply || currentUnlockStatus?.status === 'patched_pending_restart';
-    const isErrorStatus = currentUnlockStatus?.status === 'partial_match' || currentUnlockStatus?.status === 'failed';
-    if (btnRestartHost) {
-      btnRestartHost.hidden = !showRestart || !hostSupportsRestart;
-    }
-    if (ctxManualRestartNote) {
-      ctxManualRestartNote.hidden = hostSupportsRestart || !showRestart;
-    }
-    if (btnUnlockResultRestart) {
-      btnUnlockResultRestart.hidden = !showRestart || !hostSupportsRestart;
-    }
-    if (btnUnlockResultRetry) {
-      btnUnlockResultRetry.hidden = !isErrorStatus;
-    }
-    if (unlockResultManual) {
-      unlockResultManual.hidden = !(showRestart && !hostSupportsRestart);
-    }
-    if (unlockResultActions) {
-      const hasAction = (showRestart && hostSupportsRestart) || isErrorStatus;
-      unlockResultActions.hidden = !hasAction;
-    }
-    const btnEnhanceRestart = el('btn-enhance-restart-host');
-    if (btnEnhanceRestart) {
-      btnEnhanceRestart.hidden = !(showRestart && hostSupportsRestart);
-    }
-  }
-
-  function renderModelListGroup(products) {
-    if (!ctxModelListEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
-    const nowMs = Date.now();
-    const qView = getSafeQuotaViewForModelList(nowMs);
-    if (!products.length) {
-      modelListChipByProductKey.clear();
-      ctxModelListEl._lastStructSig = '';
-      ctxModelListEl.textContent = t('models.list.empty');
-      return;
-    }
-    const catalogConfigs = state.cascadeModelConfigs || state.scan?.cascadeModelConfigs || [];
-    const hasAccountCatalog = Array.isArray(catalogConfigs) && catalogConfigs.length > 0;
-    const structSig = `${currentPanelLanguage}|${selectedProductKey || ''}|${activeSessionProductKey || ''}|${hasAccountCatalog ? 1 : 0}|` + products.map((p) => {
-      const ps = resolveProductPreferenceState(p);
-      return `${p.productKey}:${p.productLabel}:${p.vendor}:${p.unavailable ? 1 : 0}:${p.inAccountCatalog ? 1 : 0}:${p.isHistorical ? 1 : 0}:${ps.status}:${ps.shortText}:${Boolean(p.notice)}`;
-    }).join(';');
-
-    if (ctxModelListEl._lastStructSig === structSig && modelListChipByProductKey.size > 0) {
-      syncModelListQuotaIndicators(qView, nowMs, false);
-      return;
-    }
-    ctxModelListEl._lastStructSig = structSig;
-    modelListChipByProductKey.clear();
-
-    const outerPanel = el('panel');
-    const prevPanelScrollTop = (outerPanel && typeof outerPanel.scrollTop === 'number') ? outerPanel.scrollTop : 0;
-    const prevScrollTop = ctxModelListEl.scrollTop || 0;
-    const accountProducts = hasAccountCatalog ? products.filter(p => p.inAccountCatalog) : products;
-    const historyProducts = hasAccountCatalog ? products.filter(p => !p.inAccountCatalog) : [];
-
-    const appendGroupRows = (fragNodes, vendor, list, isHistoryGroup = false) => {
-      const grp = document.createElement('div');
-      grp.className = 'ctx-model-group';
-
-      const hdr = document.createElement('div');
-      hdr.className = isHistoryGroup ? 'ctx-model-group-hdr is-history-hdr' : 'ctx-model-group-hdr';
-      const dot = document.createElement('span');
-      dot.className = 'ag-vendor-dot';
-      if (dot.style) dot.style.background = VENDOR_DOT_COLORS[vendor] || VENDOR_DOT_COLORS['其他'];
-      const vTxt = document.createElement('span');
-      vTxt.textContent = isHistoryGroup ? t('models.list.historyGroup') : formatVendorLabel(vendor);
-      hdr.appendChild(dot);
-      hdr.appendChild(vTxt);
-      grp.appendChild(hdr);
-
-      for (const prod of list) {
-        const pState = resolveProductPreferenceState(prod);
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = `ctx-product-row${prod.productKey === selectedProductKey ? ' is-active' : ''}${prod.unavailable ? ' is-unavailable' : ''}`;
-        row.setAttribute('data-product-key', prod.productKey);
-
-        const left = document.createElement('span');
-        left.className = 'ctx-product-row-left';
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'ctx-product-row-name';
-        nameSpan.textContent = prod.productLabel;
-        left.appendChild(nameSpan);
-
-        if (prod.unavailable) {
-          const unavailTag = document.createElement('span');
-          unavailTag.className = 'ctx-product-row-unavailable-tag';
-          unavailTag.textContent = t('models.card.modelUnavailable') || '不可用';
-          if (prod.unavailabilityReason) unavailTag.title = prod.unavailabilityReason;
-          left.appendChild(unavailTag);
-        } else if (prod.notice) {
-          const noticeTag = document.createElement('span');
-          noticeTag.className = 'ctx-product-row-notice-tag';
-          noticeTag.textContent = 'Notice';
-          noticeTag.title = typeof prod.notice === 'string' ? prod.notice : JSON.stringify(prod.notice);
-          left.appendChild(noticeTag);
-        }
-
-        if (prod.productKey === activeSessionProductKey) {
-          const curTag = document.createElement('span');
-          curTag.className = 'ag-dropdown-badge';
-          curTag.textContent = t('models.list.currentTag');
-          left.appendChild(curTag);
-        } else if (isHistoryGroup || prod.isHistorical) {
-          const histTag = document.createElement('span');
-          histTag.className = 'ctx-product-row-history-tag';
-          histTag.textContent = t('models.list.historyTag');
-          left.appendChild(histTag);
-        }
-
-        const right = document.createElement('span');
-        right.className = 'ctx-product-row-right';
-        const qSummary = resolveProductQuotaSummary(prod, qView, nowMs);
-        const qChip = createMiniQuotaChipElement(qSummary, { variant: 'row' });
-        right.appendChild(qChip);
-        const valSpan = document.createElement('span');
-        valSpan.className = `ctx-product-row-val${pState.status === 'conflict' ? ' is-conflict' : ''}`;
-        valSpan.textContent = pState.shortText;
-        right.appendChild(valSpan);
-        row.title = qSummary.tooltip;
-        modelListChipByProductKey.set(prod.productKey, { rowEl: row, chipEl: qChip });
-
-        row.appendChild(left);
-        row.appendChild(right);
-        row.addEventListener('click', () => {
-          manualModelSelection = Boolean(activeSessionProductKey && prod.productKey !== activeSessionProductKey);
-          selectedProductKey = prod.productKey;
-          ctxDraftDirty = false;
-          loadDraftFromSelectedModel(true);
-          renderHeaderModelDropdown();
-          renderModelSettingsTab();
-        });
-        grp.appendChild(row);
-      }
-      fragNodes.push(grp);
-    };
-
-    const groups = new Map();
-    for (const p of accountProducts) {
-      if (!groups.has(p.vendor)) groups.set(p.vendor, []);
-      groups.get(p.vendor).push(p);
-    }
-    const fragNodes = [];
-    for (const [vendor, list] of groups.entries()) {
-      appendGroupRows(fragNodes, vendor, list, false);
-    }
-    if (historyProducts.length > 0) {
-      appendGroupRows(fragNodes, '其他', historyProducts, true);
-    }
-    if (typeof ctxModelListEl.replaceChildren === 'function') {
-      ctxModelListEl.replaceChildren(...fragNodes);
-    }
-    if (prevScrollTop > 0 && Math.abs((ctxModelListEl.scrollTop || 0) - prevScrollTop) > 1) {
-      ctxModelListEl.scrollTop = prevScrollTop;
-    }
-    if (outerPanel && prevPanelScrollTop > 0 && Math.abs((outerPanel.scrollTop || 0) - prevPanelScrollTop) > 1) {
-      outerPanel.scrollTop = prevPanelScrollTop;
-    }
-  }
-
-  function findLatestProductObservation(product, activeConvId = null) {
-    if (!product) return { latestBudgetObs: null, latestServiceLimitObs: null };
-    const scoped = budgetTracker ? budgetTracker.getScopedObservation(activeConvId, product.productKey) : null;
-    if (scoped) {
-      return {
-        latestBudgetObs: scoped.budget > 0 ? scoped : null,
-        latestServiceLimitObs: scoped.serviceLimit > 0 ? scoped : null
-      };
-    }
-    const memberIds = new Set((product.members || []).map(m => m.modelId));
-    if (product.productKey) memberIds.add(product.productKey);
-    let latestBudgetObs = null;
-    let latestServiceLimitObs = null;
-
-    for (const mid of memberIds) {
-      const obs = observedByModelId.get(mid);
-      if (!obs) continue;
-      if (activeConvId && obs.convoId && obs.convoId !== activeConvId) continue;
-      if (obs.budget > 0 && (!latestBudgetObs || obs.ts > latestBudgetObs.ts)) {
-        latestBudgetObs = obs;
-      }
-      if (obs.serviceLimit > 0 && (!latestServiceLimitObs || obs.ts > latestServiceLimitObs.ts)) {
-        latestServiceLimitObs = obs;
-      }
-    }
-    return { latestBudgetObs, latestServiceLimitObs };
-  }
-
-  function findPreRestartBudgetForProduct(product) {
-    if (!product || !preRestartSnapshot?.observations) return null;
-    const memberIds = new Set((product.members || []).map(m => m.modelId));
-    if (product.productKey) memberIds.add(product.productKey);
-    let best = null;
-    for (const mid of memberIds) {
-      const obs = preRestartSnapshot.observations[mid];
-      if (obs && obs.budget > 0 && (!best || obs.ts > best.ts)) best = obs;
-    }
-    return best;
-  }
-
-  async function resolveProductConflict(product, chosenEntry) {
-    if (!product || !chosenEntry) return;
-    const legacyKeys = resolveProductPreferenceState(product).legacyKeys;
-    const res = await saveSettingsPayloadBridge({
-      contextPreference: {
-        scope: 'product',
-        productKey: product.productKey,
-        modelId: product.productKey,
-        label: product.productLabel,
-        mode: chosenEntry.mode,
-        limitTokens: chosenEntry.limitTokens,
-        clearLegacyKeys: legacyKeys
-      }
-    });
-    if (!res || !res.ok) {
-      showUnlockResultBox(false, t('models.toast.saveFailed', { err: translateBackendText(res?.error) || t('models.err.saveFailed') }));
-      return;
-    }
-    if (res.contextPreferences && typeof res.contextPreferences === 'object') {
-      contextPreferencesMap = { ...res.contextPreferences };
-    } else {
-      for (const lk of legacyKeys) delete contextPreferencesMap[lk];
-      contextPreferencesMap[product.productKey] = {
-        scope: 'product',
-        productKey: product.productKey,
-        modelId: product.productKey,
-        label: product.productLabel,
-        mode: chosenEntry.mode,
-        limitTokens: chosenEntry.limitTokens,
-        updatedAt: new Date().toISOString()
-      };
-    }
-    syncContextPreferencesCache(contextPreferencesMap);
-    ctxDraftDirty = false;
-    loadDraftFromSelectedModel(true);
-    renderHeaderModelDropdown();
-    renderModelSettingsTab();
-    showUnlockResultBox(true, t('models.toast.savedUniform'));
-  }
-
-  function evaluateModelContextStatus(product) {
-    const isEnEval = currentPanelLanguage === 'en';
-    const isTwEval = currentPanelLanguage === 'zh-TW';
-    if (!product) {
-      return {
-        status: 'unconfirmed',
-        badge: t('panel.ctx.currentModelUnconfirmed') || (isEnEval ? 'Unconfirmed' : (isTwEval ? '待確認' : '待确认')),
-        pillClass: 'pill-muted',
-        diagnosis: isEnEval ? 'Model metadata unavailable' : (isTwEval ? '未取得模型資訊' : '未获取到模型信息'),
-        targetText: '—',
-        requestText: '—',
-        observedText: '—',
-        convoId: '—'
-      };
-    }
-
-    const pState = resolveProductPreferenceState(product);
-    const scopeMode = getContextScopeMode();
-    const activePref = (scopeMode === 'unified') ? contextUnifiedPreference : pState.pref;
-    const targetMode = activePref?.mode || 'default';
-    const targetLimit = (targetMode === 'fixed') ? Number(activePref?.limitTokens) : null;
-    const capSummary = getProductCapabilitySummary(product);
-
-    let targetText = t('status.savedDefault') || (isEnEval ? 'Client Default' : (isTwEval ? '還原用戶端預設' : '恢复客户端默认'));
-    if (targetMode === 'dynamic') {
-      targetText = t('models.preset.dynamic') || (isEnEval ? 'Dynamic' : (isTwEval ? '動態跟隨' : '动态跟随'));
-    } else if (targetMode === 'fixed' && targetLimit) {
-      targetText = (targetLimit === 512000) ? `512K (512,000 tokens)` : `${formatKShort(targetLimit)} (${fmt(targetLimit)} tokens)`;
-      if (!isEnEval) {
-        targetText = (targetLimit === 512000) ? '512K（512,000 tokens）' : `${formatKShort(targetLimit)}（${fmt(targetLimit)} tokens）`;
-      }
-    }
-
-    const activeConvId = state.activeConversationId || state.conversationId || state.route || null;
-    const evalCore = budgetTracker
-      ? budgetTracker.evaluateStatus({
-        product,
-        scopeMode,
-        pref: activePref,
-        activeConvId,
-        modelHardLimit: capSummary?.modelTheoreticalMaxTokens || null
-      })
-      : {
-        status: 'saved_pending_dispatch',
-        convoId: activeConvId || '—',
-        targetMode,
-        targetLimit,
-        dispatched: null,
-        observation: findLatestProductObservation(product, activeConvId).latestBudgetObs
-      };
-
-    const dispatched = evalCore.dispatched;
-    const obs = evalCore.observation;
-    const obsBudget = Number(obs?.budget || 0);
-
-    const noVerifyText = isEnEval ? 'Not verified in this session' : (isTwEval ? '尚無本次驗證' : '尚无本次验证');
-    let requestText = dispatched
-      ? (isEnEval ? 'Default passthrough (no override)' : (isTwEval ? '預設透傳（未附加自訂參數）' : '默认透传（未附加自定义参数）'))
-      : noVerifyText;
-    if (dispatched) {
-      if (dispatched.status === 'send_failed') {
-        const errPart = dispatched.errorMessage ? translateBackendText(dispatched.errorMessage) : (isEnEval ? 'Request incomplete' : (isTwEval ? '請求未完成' : '请求未完成'));
-        requestText = isEnEval ? `Send failed (${errPart})` : (isTwEval ? `發送失敗（${errPart}）` : `发送失败（${dispatched.errorMessage || '请求未完成'}）`);
-      } else if (dispatched.status === 'aborted') {
-        requestText = isEnEval ? 'Aborted' : (isTwEval ? '已取消發送' : '已取消发送');
-      } else if (dispatched.status === 'uninjectable') {
-        requestText = isEnEval ? 'Passthrough (missing model identity / frame)' : (isTwEval ? '透傳未注入（缺少可靠模型/不支援影格）' : '透传未注入（缺少可靠模型/不支持帧）');
-      } else if (dispatched.sentMode === 'fixed' && dispatched.sentLimitTokens) {
-        requestText = isEnEval
-          ? `${formatKShort(dispatched.sentLimitTokens)} (${fmt(dispatched.sentLimitTokens)} tokens)`
-          : `${formatKShort(dispatched.sentLimitTokens)}（${fmt(dispatched.sentLimitTokens)} tokens）`;
-      } else if (dispatched.sentMode === 'dynamic') {
-        requestText = isEnEval ? 'Dynamic (fixed limit cleared)' : (isTwEval ? '動態跟隨（已清除固定數值）' : '动态跟随（已清除固定数值）');
-      }
-      if (dispatched.timestamp) {
-        requestText += ` · ${formatMonthDayTime(dispatched.timestamp)}`;
-      }
-    }
-
-    function statusUsesExistingObs(st, diagCode) {
-      return st === 'confirmed'
-        || st === 'clamped_by_model_limit'
-        || st === 'mismatch'
-        || (st === 'default' && diagCode === 'default_confirmed');
-    }
-
-    let observedText = noVerifyText;
-    if (obsBudget > 0 && statusUsesExistingObs(evalCore.status, evalCore.diagnosisCode)) {
-      const effTxt = obs.effort ? ` · ${formatEffortZh(obs.effort)}` : '';
-      const tTxt = obs.ts ? ` · ${formatMonthDayTime(obs.ts)}` : '';
-      observedText = isEnEval
-        ? `${formatKShort(obsBudget)} (${fmt(obsBudget)} tokens)${effTxt}${tTxt}`
-        : `${formatKShort(obsBudget)}（${fmt(obsBudget)} tokens）${effTxt}${tTxt}`;
-    } else if (obsBudget > 0) {
-      const effTxt = obs.effort ? ` · ${formatEffortZh(obs.effort)}` : '';
-      observedText = isEnEval
-        ? `Historical only: ${fmt(obsBudget)} tokens${effTxt} (current setting unverified)`
-        : (isTwEval
-          ? `僅見歷史觀測 ${fmt(obsBudget)} tokens${effTxt}（目前設定尚無本次驗證）`
-          : `仅见历史观测 ${fmt(obsBudget)} tokens${effTxt}（当前设置尚无本次验证）`);
-    }
-
-    const convoId = evalCore.convoId || activeConvId || '—';
-
-    let status = evalCore.status;
-    let badge = t('models.status.savedPendingDispatch') || '已保存，下一次发送时尝试应用';
-    let pillClass = 'pill-muted';
-    let diagnosis = isEnEval
-      ? 'Saved target limit; it will be injected automatically on the next request.'
-      : (isTwEval
-        ? '已儲存目標參數，將在下次發起請求時自動注入並發送。'
-        : '已保存目标参数，将在下次发起请求时自动注入并发送。');
-
-    if (status === 'default') {
-      if (evalCore.diagnosisCode === 'default_confirmed') {
-        badge = t('status.savedDefault') || '使用模型默认值';
-        pillClass = 'pill-good';
-        diagnosis = isEnEval
-          ? `Passed through as client default (no override); reply confirmed ${fmt(obsBudget)} tokens.`
-          : (isTwEval
-            ? `本次請求已依用戶端預設透傳（未附加自訂覆寫），收到新回覆確認實際採用 ${fmt(obsBudget)} tokens。`
-            : `本次请求已按客户端默认透传（未附加自定义覆盖），收到新回复确认实际采用 ${fmt(obsBudget)} tokens。`);
-      } else {
-        badge = t('status.savedDefault') || '使用模型默认值';
-        pillClass = 'pill-muted';
-        diagnosis = isEnEval
-          ? 'Client default active (no override); verified on next request.'
-          : (isTwEval
-            ? '已還原/維持用戶端預設（不附加覆寫參數），將在下一次發送時生效並驗證實際採用值。'
-            : '已恢复/保持客户端默认（不附加覆盖参数），将在下一次发送时生效并验证实际采用值。');
-      }
-    } else if (status === 'send_failed') {
-      badge = isEnEval ? 'Send failed (unconfirmed)' : (isTwEval ? '發送失敗（未確認）' : '发送失败（未确认）');
-      pillClass = 'pill-bad';
-      const errMsg = evalCore.errorMessage ? translateBackendText(evalCore.errorMessage) : (isEnEval ? 'network or transport error' : (isTwEval ? '網路或傳輸錯誤' : '网络或传输错误'));
-      diagnosis = isEnEval
-        ? `Request failed (${errMsg}); actual budget could not be confirmed.`
-        : (isTwEval ? `本次請求發送失敗（${errMsg}），因此無法確認實際預算。` : `本次请求发送失败（${evalCore.errorMessage || '网络或传输错误'}），因此无法确认实际预算。`);
-    } else if (status === 'aborted') {
-      badge = isEnEval ? 'Aborted (unconfirmed)' : (isTwEval ? '已取消（未確認）' : '已取消（未确认）');
-      pillClass = 'pill-muted';
-      diagnosis = isEnEval ? 'Request was cancelled before a reply was received.' : (isTwEval ? '本次請求在完成前被取消，未收到新回覆。' : '本次请求在完成前被取消，未收到新回复。');
-    } else if (status === 'uninjectable') {
-      badge = isEnEval ? 'Not injected (passthrough)' : (isTwEval ? '本次未注入（已透傳）' : '本次未注入（已透传）');
-      pillClass = 'pill-warn';
-      const reasonTxt = evalCore.diagnosisCode || (isEnEval ? 'missing model identity or unsupported frame' : (isTwEval ? '缺少可靠模型身分或協定格式不支援' : '缺少可靠模型身份或协议格式不支持'));
-      diagnosis = isEnEval
-        ? `Could not inject override (${reasonTxt}); passed through unchanged.`
-        : (isTwEval ? `未能向本次請求自動注入參數（${reasonTxt}），已保持原樣透傳。` : `未能向本次请求自动注入参数（${evalCore.diagnosisCode || '缺少可靠模型身份或协议格式不支持'}），已保持原样透传。`);
-    } else if (status === 'confirmed') {
-      badge = t('models.status.confirmed') || '实际预算已确认';
-      pillClass = 'pill-good';
-      diagnosis = targetMode === 'dynamic'
-        ? (isEnEval ? `Dynamic mode active; observed response budget ${fmt(obsBudget)} tokens.` : (isTwEval ? `已啟用動態跟隨模式，本次發送後實測回傳預算 ${fmt(obsBudget)} tokens。` : `已启用动态跟随模式，本次发送后实测返回预算 ${fmt(obsBudget)} tokens。`))
-        : (isEnEval ? `Sent ${fmt(dispatched?.sentLimitTokens || targetLimit)}; server confirmed ${fmt(obsBudget)} tokens.` : (isTwEval ? `請求實際攜帶 ${fmt(dispatched?.sentLimitTokens || targetLimit)}，本次發送後伺服器端回傳預算 ${fmt(obsBudget)} tokens，完全吻合。` : `请求实际携带 ${fmt(dispatched?.sentLimitTokens || targetLimit)}，本次发送后服务端返回预算 ${fmt(obsBudget)} tokens，完全吻合。`));
-    } else if (status === 'clamped_by_model_limit') {
-      badge = isEnEval ? 'Clamped by model cap' : (isTwEval ? '受模型上限限制' : '受模型上限限制');
-      pillClass = 'pill-warn';
-      diagnosis = isEnEval
-        ? `Sent ${fmt(dispatched?.sentLimitTokens || targetLimit)} tokens, clamped to ${fmt(obsBudget)} tokens by known cap (${fmt(evalCore.knownCap)} tokens).`
-        : (isTwEval ? `請求攜帶 ${fmt(dispatched?.sentLimitTokens || targetLimit)} tokens，受已知模型/伺服器端上限（${fmt(evalCore.knownCap)} tokens）限制，實際採用 ${fmt(obsBudget)} tokens。` : `请求携带 ${fmt(dispatched?.sentLimitTokens || targetLimit)} tokens，受已知模型/服务端上限（${fmt(evalCore.knownCap)} tokens）限制，实际采用 ${fmt(obsBudget)} tokens。`);
-    } else if (status === 'mismatch') {
-      badge = t('models.status.mismatch') || '未生效：目标值与观测值不一致';
-      pillClass = 'pill-bad';
-      let detail = isEnEval
-        ? `Target (${fmt(targetLimit)} tokens) differs from observed budget (${fmt(obsBudget)} tokens).`
-        : (isTwEval ? `目標設定（${fmt(targetLimit)} tokens）與發送後實際觀測預算（${fmt(obsBudget)} tokens）不一致，原因待確認。` : `目标设置（${fmt(targetLimit)} tokens）与发送后实际观测预算（${fmt(obsBudget)} tokens）不一致，原因待确认。`);
-      if (product.unavailable && product.unavailabilityReason) {
-        detail += isEnEval ? ` (${product.unavailabilityReason})` : `（模型可用性說明：${product.unavailabilityReason}）`;
-      }
-      diagnosis = detail;
-    } else if (status === 'timeout_unconfirmed') {
-      badge = isEnEval ? 'Timed out (unconfirmed)' : (isTwEval ? '確認逾時（未觀測到新回覆）' : '确认超时（未观测到新回复）');
-      pillClass = 'pill-warn';
-      const secWait = Math.round(CTX_CONFIRM_TIMEOUT_MS / 1000);
-      diagnosis = targetMode === 'default'
-        ? (isEnEval ? `Sent with client default, but no budget confirmation arrived within ${secWait}s.` : (isTwEval ? `已依用戶端預設透傳發送請求，但超過 ${secWait} 秒未觀測到新回覆中的預算回傳。` : `已按客户端默认透传发送请求，但超过 ${Math.round(CTX_CONFIRM_TIMEOUT_MS / 1000)} 秒未观测到新回复中的预算回传。`))
-        : (isEnEval ? `Sent override (${dispatched?.sentLimitTokens ? `${fmt(dispatched.sentLimitTokens)} tokens` : 'Dynamic'}), but no reply arrived within ${secWait}s.` : (isTwEval ? `已在請求中攜帶設定（${dispatched?.sentLimitTokens ? `${fmt(dispatched.sentLimitTokens)} tokens` : '動態跟隨'}），但超過 ${secWait} 秒未觀測到新回覆中的預算回傳。` : `已在请求中携带设置（${dispatched?.sentLimitTokens ? `${fmt(dispatched.sentLimitTokens)} tokens` : '动态跟随'}），但超过 ${Math.round(CTX_CONFIRM_TIMEOUT_MS / 1000)} 秒未观测到新回复中的预算回传。`));
-    } else if (status === 'dispatched_pending_confirm') {
-      badge = targetMode === 'default'
-        ? (isEnEval ? 'Passthrough sent; awaiting confirm' : (isTwEval ? '已預設透傳，等待確認' : '已默认透传，等待确认'))
-        : (t('models.status.dispatchedPendingConfirm') || '已发送设置，等待确认');
-      pillClass = 'pill-warn';
-      diagnosis = targetMode === 'default'
-        ? (isEnEval ? 'Sent with client default (no override); awaiting reply to confirm allocated budget.' : (isTwEval ? '已依用戶端預設透傳發出請求（未附加覆寫參數），等待收到新回覆以確認伺服器端實際預算。' : '已按客户端默认透传发出请求（未附加覆盖参数），等待收到新回复以确认服务端实际预算。'))
-        : (isEnEval ? `Injected (${dispatched?.sentLimitTokens ? `${fmt(dispatched.sentLimitTokens)} tokens` : 'Dynamic'}); awaiting reply to confirm budget.` : (isTwEval ? `已在本次請求中成功注入參數（${dispatched?.sentLimitTokens ? `${fmt(dispatched.sentLimitTokens)} tokens` : '動態跟隨'}），等待收到新回覆以確認實際分配預算。` : `已在本次请求中成功注入参数（${dispatched?.sentLimitTokens ? `${fmt(dispatched.sentLimitTokens)} tokens` : '动态跟随'}），等待收到新回复以确认实际分配预算。`));
-    } else {
-      status = 'saved_pending_dispatch';
-      badge = t('models.status.savedPendingDispatch') || '已保存，下一次发送时尝试应用';
-      pillClass = 'pill-muted';
-      diagnosis = isEnEval
-        ? `Saved (${targetText}); will be injected on the next request for this model.`
-        : (isTwEval ? `已儲存目標設定（${targetText}），下一次在對應模型發起發送時將自動注入。` : `已保存目标设置（${targetText}），下一次在对应模型发起发送时将自动注入。`);
-    }
-
-    return {
-      status,
-      badge,
-      pillClass,
-      diagnosis,
-      targetText,
-      requestText,
-      observedText,
-      convoId
-    };
-  }
-
-  function renderModelDetailCard(product) {
-    if (!product) {
-      if (ctxCardProductName) ctxCardProductName.textContent = t('models.card.waiting');
-      if (ctxCardVendorName) ctxCardVendorName.textContent = '—';
-      if (ctxCardQuotaSlot) ctxCardQuotaSlot.hidden = true;
-      if (ctxCardEffortsList) ctxCardEffortsList.textContent = t('models.card.effortsEmpty');
-      if (ctxCardSessionEffort) ctxCardSessionEffort.hidden = true;
-      if (ctxConflictBanner) ctxConflictBanner.hidden = true;
-      if (ctxSummaryModelEl) ctxSummaryModelEl.textContent = t('models.summary.pendingConfirm');
-      if (ctxSummaryLengthEl) ctxSummaryLengthEl.textContent = '—';
-      if (ctxSummaryStatusPillEl) ctxSummaryStatusPillEl.hidden = true;
-      return;
-    }
-
-    const evalResult = evaluateModelContextStatus(product);
-    const pState = resolveProductPreferenceState(product);
-    if (ctxCardVendorDot?.style) {
-      ctxCardVendorDot.style.background = VENDOR_DOT_COLORS[product.vendor] || VENDOR_DOT_COLORS['其他'];
-    }
-    if (ctxCardVendorName) ctxCardVendorName.textContent = formatVendorLabel(product.vendor);
-    if (ctxCardQuotaSlot) {
-      const nowMs = Date.now();
-      const qSummary = resolveProductQuotaSummary(product, null, nowMs);
-      ctxCardQuotaSlot.hidden = false;
-      if (!ctxCardQuotaSlot._chipEl) {
-        ctxCardQuotaSlot._chipEl = createMiniQuotaChipElement(qSummary, { variant: 'card' });
-        if (typeof ctxCardQuotaSlot.replaceChildren === 'function') {
-          ctxCardQuotaSlot.replaceChildren(ctxCardQuotaSlot._chipEl);
-        } else {
-          ctxCardQuotaSlot.appendChild(ctxCardQuotaSlot._chipEl);
-        }
-      } else {
-        updateMiniQuotaChipElement(ctxCardQuotaSlot._chipEl, qSummary);
-      }
-    }
-    if (ctxCardProductName) {
-      if (product.unavailable) {
-        ctxCardProductName.textContent = `${product.productLabel} [${t('models.card.modelUnavailable') || '不可用'}]`;
-      } else {
-        ctxCardProductName.textContent = product.productLabel;
-      }
-    }
-
-    const efforts = product.members.map(m => m.effort).filter(Boolean);
-    if (ctxCardEffortsList) {
-      ctxCardEffortsList.textContent = efforts.length
-        ? t('models.card.effortsList', { list: efforts.map(formatEffortZh).join(' · ') })
-        : t('models.card.effortStandard');
-    }
-    if (ctxCardSessionEffort) {
-      if (activeSessionProductKey === product.productKey && activeSessionEffort) {
-        ctxCardSessionEffort.textContent = t('models.card.sessionEffort', { effort: formatEffortZh(activeSessionEffort) });
-        ctxCardSessionEffort.hidden = false;
-      } else if (activeSessionProductKey === product.productKey && activeSessionEffortUnknown) {
-        ctxCardSessionEffort.textContent = t('models.card.sessionEffort', { effort: t('models.card.unknownEffort') || '未知档位' });
-        ctxCardSessionEffort.hidden = false;
-      } else {
-        ctxCardSessionEffort.hidden = true;
-      }
-    }
-
-    // 旧档位冲突横幅
-    if (ctxConflictBanner && ctxConflictRows) {
-      if (pState.status === 'conflict' && pState.conflictEntries.length > 0) {
-        ctxConflictBanner.hidden = false;
-        if (typeof document !== 'undefined' && typeof document.createElement === 'function' && typeof ctxConflictRows.replaceChildren === 'function') {
-          const rows = [];
-          for (const ce of pState.conflictEntries) {
-            const r = document.createElement('div');
-            r.className = 'ctx-conflict-row';
-            const lbl = document.createElement('span');
-            lbl.textContent = `${ce.effortLabel} · ${formatSavedPrefLabel(ce)}`;
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'ctx-conflict-btn';
-            btn.textContent = t('models.conflict.useThis');
-            btn.addEventListener('click', () => { void resolveProductConflict(product, ce); });
-            r.appendChild(lbl);
-            r.appendChild(btn);
-            rows.push(r);
-          }
-          const selfRow = document.createElement('div');
-          selfRow.className = 'ctx-conflict-row';
-          const selfHint = document.createElement('span');
-          selfHint.textContent = t('models.conflict.orCustom');
-          const selfBtn = document.createElement('button');
-          selfBtn.type = 'button';
-          selfBtn.className = 'ctx-conflict-btn';
-          selfBtn.textContent = t('models.conflict.selfSet');
-          selfBtn.addEventListener('click', () => {
-            ctxCustomInput?.focus?.();
-          });
-          selfRow.appendChild(selfHint);
-          selfRow.appendChild(selfBtn);
-          rows.push(selfRow);
-          ctxConflictRows.replaceChildren(...rows);
-        }
-      } else {
-        ctxConflictBanner.hidden = true;
-      }
-    }
-
-    // 0. 模型能力参考卡片渲染（紧邻预算设置区，不隐藏；严格区分模型上限 / 客户端限制 / 运行策略默认预算 / 可采纳范围）
-    const capSummary = getProductCapabilitySummary(product);
-    const runtimePolicy = capSummary?.runtimePolicy || resolveRuntimeUnlockPolicyClient();
-    if (ctxCapWindowEl) {
-      ctxCapWindowEl.textContent = capSummary?.maxTokens ? `${fmt(capSummary.maxTokens)} tokens` : '未知（待获取元数据）';
-    }
-    if (ctxCapOutputEl) {
-      ctxCapOutputEl.textContent = capSummary?.maxOutputTokens != null ? `${fmt(capSummary.maxOutputTokens)} tokens` : '未知';
-    }
-    if (ctxCapModelMaxEl) {
-      ctxCapModelMaxEl.textContent = capSummary?.modelTheoreticalMaxTokens != null
-        ? `${fmt(capSummary.modelTheoreticalMaxTokens)} tokens`
-        : t('models.cap.metaUnknown');
-    }
-    if (ctxCapClientPolicyEl) {
-      if (!runtimePolicy || runtimePolicy.runtimeState === 'unknown') {
-        ctxCapClientPolicyEl.textContent = t('models.cap.policyUnknown');
-      } else if (runtimePolicy.runtimeState === 'pending_restart') {
-        ctxCapClientPolicyEl.textContent = t('models.cap.policyPendingRestart', { disk: formatDiskPolicyText(runtimePolicy) });
-      } else if (runtimePolicy.runtimeState === 'runtime_unconfirmed') {
-        ctxCapClientPolicyEl.textContent = t('models.cap.policyUnconfirmed', { disk: formatDiskPolicyText(runtimePolicy) });
-      } else if (runtimePolicy.runtimeState === 'partial') {
-        ctxCapClientPolicyEl.textContent = t('models.cap.policyPartial');
-      } else if (runtimePolicy.runtimeMode === 'dynamic') {
-        ctxCapClientPolicyEl.textContent = t('models.cap.policyDynamic');
-      } else if (runtimePolicy.runtimeMode === 'fixed' && runtimePolicy.currentClientLimitTokens != null) {
-        ctxCapClientPolicyEl.textContent = t('models.cap.policyFixed', { limit: fmt(runtimePolicy.currentClientLimitTokens) });
-      } else {
-        ctxCapClientPolicyEl.textContent = t('models.cap.policyDefault');
-      }
-    }
-    if (ctxCapDefaultEl) {
-      if (capSummary?.currentStrategyDefaultBudget != null && runtimePolicy?.policyKnown) {
-        let stratNote = '';
-        if (runtimePolicy.runtimeMode === 'dynamic') {
-          stratNote = t('models.cap.stratDynamic');
-        } else if (runtimePolicy.runtimeMode === 'fixed') {
-          stratNote = t('models.cap.stratFixed', { limit: fmt(runtimePolicy.currentClientLimitTokens) });
-        } else {
-          stratNote = t('models.cap.stratDefault');
-        }
-        ctxCapDefaultEl.textContent = `${fmt(capSummary.currentStrategyDefaultBudget)} tokens${stratNote}`;
-      } else if (runtimePolicy && !runtimePolicy.policyKnown) {
-        ctxCapDefaultEl.textContent = t('models.cap.defaultUnknownPolicy');
-      } else {
-        ctxCapDefaultEl.textContent = t('speed.unknown');
-      }
-    }
-    if (ctxCapRangeEl) {
-      if (capSummary?.maxAdjustableTokens != null) {
-        ctxCapRangeEl.textContent = `${fmt(capSummary.rangeMin || CTX_MIN_ENGINEERING_TOKENS)} – ${fmt(capSummary.maxAdjustableTokens)} tokens`;
-      } else if (runtimePolicy && !runtimePolicy.policyKnown) {
-        ctxCapRangeEl.textContent = capSummary?.modelTheoreticalMaxTokens != null
-          ? t('models.cap.rangeUnknownPolicyMax', { max: fmt(capSummary.modelTheoreticalMaxTokens) })
-          : t('models.cap.rangeUnknownPolicyEng', { min: fmt(CTX_MIN_ENGINEERING_TOKENS), max: fmt(CTX_MAX_ENGINEERING_TOKENS) });
-      } else {
-        ctxCapRangeEl.textContent = t('models.cap.rangeUnknownModelMax', { min: fmt(CTX_MIN_ENGINEERING_TOKENS), max: fmt(CTX_MAX_ENGINEERING_TOKENS) });
-      }
-    }
-    if (ctxCapFormulaEl) {
-      const parts = [];
-      if (capSummary?.sources?.length) {
-        const srcText = capSummary.sources.map(s => (
-          s === 'get_available_models'
-            ? (currentPanelLanguage === 'en' ? 'GetAvailableModels Catalog' : (currentPanelLanguage === 'zh-TW' ? 'GetAvailableModels 目錄' : 'GetAvailableModels 目录'))
-            : (s === 'step_model_info'
-              ? (currentPanelLanguage === 'en' ? 'Session Step ModelInfo' : (currentPanelLanguage === 'zh-TW' ? '工作階段 Step ModelInfo' : '会话 Step ModelInfo'))
-              : s)
-        )).join(' + ');
-        parts.push(currentPanelLanguage === 'en' ? `Source: ${srcText}` : `来源：${srcText}`);
-      }
-      if (capSummary?.formulaNote) {
-        parts.push(typeof translateBackendText === 'function' ? translateBackendText(capSummary.formulaNote) : capSummary.formulaNote);
-      } else {
-        parts.push(currentPanelLanguage === 'en'
-          ? 'Window & max output metadata not received for current account/step (never inferred from name).'
-          : (currentPanelLanguage === 'zh-TW'
-            ? '尚未取得目前帳號/步驟的模型視窗與最大輸出中繼資料（不依模型名稱推測上限）。'
-            : '尚未获取到当前账号/步骤的模型窗口与最大输出元数据（不按模型名称推测上限）。'));
-      }
-      if (capSummary?.policyNote) {
-        parts.push(typeof translateBackendText === 'function' ? translateBackendText(capSummary.policyNote) : capSummary.policyNote);
-      }
-      if (capSummary?.hasTierVariance) {
-        parts.push(currentPanelLanguage === 'en'
-          ? 'Note: effort tiers report varying window/output caps; adjustable limit uses safe intersection (see Tier Capabilities below).'
-          : (currentPanelLanguage === 'zh-TW'
-            ? '注意：該模型不同力度檔位回報了不同容量/最大輸出，可調上限取安全交集，詳情見下方「檔位能力」。'
-            : '注意：该模型不同力度档位报告了不同容量/最大输出，可调上限取安全交集，详情见下方「档位能力」。'));
-      }
-      if (runtimePolicy?.diskVsRuntimeMismatch) {
-        parts.push(currentPanelLanguage === 'en'
-          ? 'Disk config and running process not yet verified consistent: projections are treated as unconfirmed.'
-          : (currentPanelLanguage === 'zh-TW'
-            ? '磁碟設定與執行中程序尚未確認一致：以下預測與預設預算均依未確認處理，請勿當作已實機生效。'
-            : '磁盘配置与运行中进程尚未确认一致：以下预测与默认预算均按未确认处理，请勿当作已实机生效。'));
-      }
-      ctxCapFormulaEl.textContent = parts.join(currentPanelLanguage === 'en' ? '; ' : '；');
-    }
-    if (ctxRefSavedEl) {
-      const targetSavedLabel = getContextScopeMode() === 'unified'
-        ? formatSavedPrefLabel(contextUnifiedPreference)
-        : pState.displayText;
-      ctxRefSavedEl.textContent = targetSavedLabel;
-    }
-    if (ctxRefSentEl) {
-      ctxRefSentEl.textContent = evalResult.requestText || t('models.cap.noneVerified');
-    }
-    if (ctxRefAdoptedEl) {
-      ctxRefAdoptedEl.textContent = evalResult.observedText || t('models.cap.noneVerified');
-    }
-
-    if (ctxUnifiedProjEl) {
-      if (getContextScopeMode() === 'unified' && typeof budgetEngine.projectUnifiedBudgetForProducts === 'function') {
-        const allProducts = getKnownModelProducts().filter(p => p.inAccountCatalog);
-        const projections = budgetEngine.projectUnifiedBudgetForProducts(contextUnifiedPreference, allProducts, currentUnlockStatus, state.modelCapabilitiesById || null);
-        if (projections.length > 0 && typeof document !== 'undefined' && typeof document.createElement === 'function' && typeof ctxUnifiedProjEl.replaceChildren === 'function') {
-          const titleDiv = document.createElement('div');
-          titleDiv.className = 'ctx-unified-proj-title';
-          titleDiv.textContent = t('models.unified.projTitle');
-          const rowNodes = [titleDiv];
-          const isEnProj = currentPanelLanguage === 'en';
-          const isTwProj = currentPanelLanguage === 'zh-TW';
-          for (const pr of projections.slice(0, 8)) {
-            const row = document.createElement('div');
-            const isWarnRow = pr.outcome === 'clamped_to_model_max' || pr.outcome === 'exceeds_client_policy' || pr.outcome === 'clamped_by_client_policy' || pr.outcome === 'pending_restart_unconfirmed' || pr.outcome === 'partial_policy_unconfirmed' || pr.outcome === 'runtime_unconfirmed';
-            row.className = `ctx-unified-proj-row${isWarnRow ? ' is-clamped' : ''}`;
-            const lbl = document.createElement('span');
-            lbl.textContent = pr.productLabel;
-            const val = document.createElement('strong');
-            if (pr.outcome === 'clamped_to_model_max') {
-              val.textContent = isEnProj ? `Capped by model max -> ~${fmt(pr.projectedTokens)}` : (isTwProj ? `受模型上限限制 -> 預計 ${fmt(pr.projectedTokens)}（最大可用）` : `受模型上限限制 -> 预计 ${fmt(pr.projectedTokens)}（最大可用）`);
-            } else if (pr.outcome === 'exceeds_client_policy') {
-              val.textContent = isEnProj ? `Exceeds policy -> ~${fmt(pr.projectedTokens)} (limit ${fmt(pr.clientLimitTokens)})` : `超出当前客户端限制 -> 预计仅保底 ${fmt(pr.projectedTokens)}（策略上限 ${fmt(pr.clientLimitTokens)}）`;
-            } else if (pr.outcome === 'clamped_by_client_policy') {
-              val.textContent = isEnProj ? `Capped by policy -> ~${fmt(pr.projectedTokens)} (limit ${fmt(pr.clientLimitTokens)})` : `受当前客户端限制 -> 预计 ${fmt(pr.projectedTokens)}（策略上限 ${fmt(pr.clientLimitTokens)}）`;
-            } else if (pr.outcome === 'pending_restart_unconfirmed') {
-              val.textContent = isEnProj ? 'Pending restart (disk updated)' : (isTwProj ? '待重啟確認（磁碟已改）' : '待验证（磁盘已改，客户端未重启）');
-            } else if (pr.outcome === 'runtime_unconfirmed') {
-              val.textContent = isEnProj ? 'Pending (runtime unconfirmed)' : (isTwProj ? '待驗證（執行中程序未確認）' : '待验证（运行中进程未确认）');
-            } else if (pr.outcome === 'partial_policy_unconfirmed') {
-              val.textContent = t('models.cap.policyPartial');
-            } else if (pr.outcome === 'unknown_policy') {
-              val.textContent = t('models.cap.policyUnknown');
-            } else if (pr.outcome === 'unknown_cap') {
-              val.textContent = isEnProj ? 'Model cap unknown' : '模型上限未知';
-            } else if (pr.outcome === 'client_default' && pr.projectedTokens != null) {
-              val.textContent = isEnProj ? `~${fmt(pr.projectedTokens)} tokens (Policy default)` : `预计 ${fmt(pr.projectedTokens)} tokens（当前策略默认）`;
-            } else if (pr.outcome === 'dynamic_follow' && pr.projectedTokens != null) {
-              val.textContent = isEnProj ? `~${fmt(pr.projectedTokens)} tokens (Dynamic default)` : `预计 ${fmt(pr.projectedTokens)} tokens（Dynamic 默认）`;
-            } else if (pr.projectedTokens != null) {
-              val.textContent = isEnProj ? `~${fmt(pr.projectedTokens)} tokens` : `预计 ${fmt(pr.projectedTokens)} tokens`;
-            } else {
-              val.textContent = t('models.summary.pendingConfirm');
-            }
-            row.appendChild(lbl);
-            row.appendChild(val);
-            rowNodes.push(row);
-          }
-          ctxUnifiedProjEl.replaceChildren(...rowNodes);
-          ctxUnifiedProjEl.hidden = false;
-        } else {
-          ctxUnifiedProjEl.hidden = true;
-        }
-      } else {
-        ctxUnifiedProjEl.hidden = true;
-      }
-    }
-
-    if (ctxCardTierCapsRowEl && ctxCardTierCapsEl) {
-      if (capSummary?.tierDetails?.length) {
-        ctxCardTierCapsRowEl.hidden = false;
-        const lines = capSummary.tierDetails.map(td => {
-          const tierName = td.effort ? formatEffortZh(td.effort) : (td.modelId || t('models.cap.tierStandard'));
-          const winTxt = td.maxTokens ? t('models.cap.tierWin', { val: fmt(td.maxTokens) }) : t('models.cap.tierWinUnk');
-          const outTxt = td.maxOutputTokens != null ? t('models.cap.tierOut', { val: fmt(td.maxOutputTokens) }) : t('models.cap.tierOutUnk');
-          const maxInTxt = (td.maxTokens && td.maxOutputTokens != null && td.maxTokens > td.maxOutputTokens)
-            ? t('models.cap.tierAdj', { val: fmt(td.maxTokens - td.maxOutputTokens) })
-            : t('models.cap.tierAdjUnk');
-          return `${tierName}：${winTxt} / ${outTxt} / ${maxInTxt}`;
-        });
-        if (typeof document !== 'undefined' && typeof document.createElement === 'function' && typeof ctxCardTierCapsEl.replaceChildren === 'function') {
-          ctxCardTierCapsEl.replaceChildren(...lines.map(l => {
-            const d = document.createElement('div');
-            d.textContent = l;
-            return d;
-          }));
-        } else {
-          ctxCardTierCapsEl.textContent = lines.join(' | ');
-        }
-      } else {
-        ctxCardTierCapsRowEl.hidden = true;
-      }
-    }
-
-    // 1. 目标值（已保存）
-    if (ctxCardSavedEl) {
-      ctxCardSavedEl.textContent = pState.displayText;
-      ctxCardSavedEl.title = (pState.pref?.mode === 'fixed' && pState.pref.limitTokens)
-        ? `${fmt(pState.pref.limitTokens)} tokens`
-        : '';
-    }
-
-    // 2. 本次请求携带值
-    if (ctxCardRequestEl) {
-      ctxCardRequestEl.textContent = evalResult.requestText;
-      ctxCardRequestEl.title = evalResult.requestText;
-    }
-
-    // 3. 对应会话
-    if (ctxCardConvoEl) {
-      ctxCardConvoEl.textContent = evalResult.convoId;
-      ctxCardConvoEl.title = evalResult.convoId;
-    }
-
-    // 4. 生效诊断
-    if (ctxCardDiagnosisEl) {
-      ctxCardDiagnosisEl.textContent = evalResult.diagnosis;
-      ctxCardDiagnosisEl.title = evalResult.diagnosis;
-      ctxCardDiagnosisEl.className = `ctx-metric-value ctx-metric-diagnosis-val is-${evalResult.status}`;
-    }
-
-    // 5. 底座引擎（严格区分磁盘配置与当前运行进程已加载状态）
-    const statusInfo = mapUnlockDisplayStatus(currentUnlockStatus);
-    if (ctxCardClientEl) {
-      if (unlockStatusFetchError) {
-        ctxCardClientEl.textContent = t('status.badge.unavailable');
-      } else if (!currentUnlockStatus) {
-        ctxCardClientEl.textContent = t('status.badge.reading');
-      } else if (runtimePolicy?.runtimeState === 'pending_restart') {
-        ctxCardClientEl.textContent = t('models.cap.diskPending', { disk: formatDiskPolicyText(runtimePolicy) });
-      } else if (runtimePolicy?.runtimeState === 'runtime_unconfirmed') {
-        ctxCardClientEl.textContent = t('models.cap.diskUnconfirmed', { disk: formatDiskPolicyText(runtimePolicy) });
-      } else if (runtimePolicy?.runtimeState === 'partial') {
-        ctxCardClientEl.textContent = t('models.cap.clientPartialAlert');
-      } else if (runtimePolicy?.policyKnown && runtimePolicy.runtimeMode === 'dynamic') {
-        ctxCardClientEl.textContent = t('models.cap.clientDynamicOk');
-      } else if (runtimePolicy?.policyKnown && runtimePolicy.runtimeMode === 'fixed' && runtimePolicy.currentClientLimitTokens != null) {
-        ctxCardClientEl.textContent = t('models.cap.fixedAdvice', { val: formatKShort(runtimePolicy.currentClientLimitTokens) });
-      } else {
-        ctxCardClientEl.textContent = describeClientModeValue(currentUnlockStatus);
-      }
-    }
-    if (ctxCardClientTagEl) {
-      if (unlockStatusFetchError || !currentUnlockStatus) {
-        ctxCardClientTagEl.hidden = true;
-      } else {
-        ctxCardClientTagEl.hidden = false;
-        ctxCardClientTagEl.textContent = statusInfo.badge;
-        ctxCardClientTagEl.className = `key-pill ${statusInfo.pillClass}`;
-      }
-    }
-
-    // 6. 实测预算 + 独立 serviceLimit
-    const { latestBudgetObs, latestServiceLimitObs } = findLatestProductObservation(product);
-    const preObs = findPreRestartBudgetForProduct(product);
-    if (ctxCardObservedBudgetEl) {
-      if (pendingRestartVerification && !latestBudgetObs && preObs) {
-        ctxCardObservedBudgetEl.textContent = t('models.card.observedWaitRestart');
-        ctxCardObservedBudgetEl.title = '';
-      } else if (latestBudgetObs?.budget > 0) {
-        const effTxt = latestBudgetObs.effort ? ` · ${formatEffortZh(latestBudgetObs.effort)}` : '';
-        const tTxt = latestBudgetObs.ts ? ` · ${formatMonthDayTime(latestBudgetObs.ts)}` : '';
-        ctxCardObservedBudgetEl.textContent = `${formatKShort(latestBudgetObs.budget)}${effTxt}${tTxt}`;
-        ctxCardObservedBudgetEl.title = t('models.card.observedTitle', { val: fmt(latestBudgetObs.budget) });
-      } else {
-        ctxCardObservedBudgetEl.textContent = t('models.card.observedBudgetNone');
-        ctxCardObservedBudgetEl.title = '';
-      }
-    }
-    if (ctxCardPreRestartBudgetEl) {
-      if (!latestBudgetObs && preObs?.budget > 0) {
-        const effTxt = preObs.effort ? ` · ${formatEffortZh(preObs.effort)}` : '';
-        const tTxt = preObs.ts ? ` · ${formatMonthDayTime(preObs.ts)}` : '';
-        ctxCardPreRestartBudgetEl.textContent = `${t('models.card.preRestartTitle', { val: formatKShort(preObs.budget) }).replace(/ tokens$/, '')}${effTxt}${tTxt}`;
-        ctxCardPreRestartBudgetEl.title = t('models.card.preRestartTitle', { val: fmt(preObs.budget) });
-        ctxCardPreRestartBudgetEl.hidden = false;
-      } else {
-        ctxCardPreRestartBudgetEl.title = '';
-        ctxCardPreRestartBudgetEl.hidden = true;
-      }
-    }
-    if (ctxCardServiceLimitEl) {
-      if (latestServiceLimitObs?.serviceLimit > 0) {
-        const tTxt = latestServiceLimitObs.ts ? `（${formatMonthDayTime(latestServiceLimitObs.ts)}）` : '';
-        ctxCardServiceLimitEl.textContent = `${t('models.card.serviceLimit', { val: formatKShort(latestServiceLimitObs.serviceLimit) })}${tTxt}`;
-        ctxCardServiceLimitEl.title = t('models.card.serviceLimitTitle', { val: fmt(latestServiceLimitObs.serviceLimit) });
-        ctxCardServiceLimitEl.hidden = false;
-      } else {
-        ctxCardServiceLimitEl.title = '';
-        ctxCardServiceLimitEl.hidden = true;
-      }
-    }
-
-    // 7. 实测速度（按档位逐行显示中位数、样本数、时间，不跨档位借用）
-    if (ctxCardObservedSpeedEl) {
-      const mergedCalls = mergeAvailableSpeedCalls();
-      const summaryRows = typeof summarizeSpeedByModel === 'function'
-        ? summarizeSpeedByModel(mergedCalls, { days: 'all', cascadeModelConfigs: state.cascadeModelConfigs || state.scan?.cascadeModelConfigs || [] })
-        : [];
-      const summaryByExact = new Map(summaryRows.map(r => [r.modelExactId, r]));
-      const members = product.members?.length ? product.members : [{ modelId: product.productKey, label: product.productLabel, effort: null }];
-      const lines = [];
-      for (const m of members) {
-        const stat = summaryByExact.get(m.modelId);
-        const prefix = m.effort ? `${formatEffortZh(m.effort)} ` : '';
-        if (stat && stat.medianTps != null) {
-          const tStr = stat.maxTs ? ` · ${formatMonthDayTime(stat.maxTs)}` : '';
-          const lowNote = stat.lowSample ? t('models.card.lowSampleParen') : '';
-          lines.push(t('models.card.speedLineText', { prefix, tps: stat.medianTps, count: stat.count, low: lowNote, ts: tStr }));
-        } else {
-          lines.push(`${prefix}${t('models.card.observedSpeedNone')}`);
-        }
-      }
-      if (typeof document !== 'undefined' && typeof document.createElement === 'function' && typeof ctxCardObservedSpeedEl.replaceChildren === 'function') {
-        const lineNodes = lines.map(txt => {
-          const d = document.createElement('div');
-          d.textContent = txt;
-          return d;
-        });
-        ctxCardObservedSpeedEl.replaceChildren(...lineNodes);
-      } else {
-        ctxCardObservedSpeedEl.textContent = lines.join(' | ');
-      }
-    }
-
-    // 8. 提示规则与 Notice 说明
-    if (ctxCardHintsEl) {
-      const hints = [];
-      if (product.notice) {
-        const nText = typeof product.notice === 'string' ? product.notice : (product.notice.message || JSON.stringify(product.notice));
-        hints.push(`模型提示：${nText}`);
-      }
-      if (product.unavailable && product.unavailabilityReason) {
-        hints.push(`不可用原因：${product.unavailabilityReason}`);
-      } else if (product.partialUnavailable && product.unavailabilityReason) {
-        hints.push(`部分档位受限：${product.unavailabilityReason}`);
-      }
-      if (
-        currentUnlockStatus?.configuredMode === 'fixed' &&
-        currentUnlockStatus.configuredLimitTokens &&
-        pState.pref &&
-        !(pState.pref.mode === 'fixed' && Number(pState.pref.limitTokens) === Number(currentUnlockStatus.configuredLimitTokens))
-      ) {
-        hints.push(t('models.card.hintDiffClient'));
-      }
-      if (pState.pref?.mode === 'dynamic') {
-        hints.push(t('models.validation.dynamicDesc'));
-      }
-      if (
-        currentUnlockStatus?.configuredMode === 'fixed' &&
-        currentUnlockStatus.configuredLimitTokens > 0 &&
-        latestBudgetObs?.budget > 0 &&
-        latestBudgetObs.budget < currentUnlockStatus.configuredLimitTokens
-      ) {
-        hints.push(t('models.card.hintBelowSet'));
-      }
-      if (hints.length > 0) {
-        ctxCardHintsEl.hidden = false;
-        if (typeof document !== 'undefined' && typeof document.createElement === 'function' && typeof ctxCardHintsEl.replaceChildren === 'function') {
-          const nodes = hints.map(h => {
-            const div = document.createElement('div');
-            div.className = 'ctx-card-hint-item';
-            div.textContent = h;
-            return div;
-          });
-          ctxCardHintsEl.replaceChildren(...nodes);
-        } else {
-          ctxCardHintsEl.textContent = hints.join(' ');
-        }
-      } else {
-        ctxCardHintsEl.hidden = true;
-      }
-    }
-
-    // 9. 精简主界面展示：当前模式、当前模型、目标设置与状态
-    if (ctxSummaryModeEl) {
-      ctxSummaryModeEl.textContent = contextScopeMode === 'unified'
-        ? (t('models.mode.unifiedTitle') || '所有模型统一设置')
-        : (t('models.mode.perModelTitle') || '按模型分别设置');
-    }
-    if (ctxSummaryModelEl) {
-      if (contextScopeMode === 'unified') {
-        ctxSummaryModelEl.textContent = t('models.summary.unifiedTarget') || '所有模型（统一生效）';
-      } else if (activeSessionModelConfirmed && activeSessionProductKey === product.productKey) {
-        ctxSummaryModelEl.textContent = product.productLabel;
-      } else if (activeSessionModelConfirmed && activeSessionProductKey) {
-        const cur = getKnownModelProducts().find(p => p.productKey === activeSessionProductKey);
-        ctxSummaryModelEl.textContent = cur ? cur.productLabel : product.productLabel;
-      } else if (product) {
-        ctxSummaryModelEl.textContent = product.productLabel;
-      } else {
-        ctxSummaryModelEl.textContent = t('models.summary.pendingConfirm');
-      }
-    }
-    if (ctxSummaryLengthEl) {
-      ctxSummaryLengthEl.textContent = evalResult.targetText;
-    }
-    if (ctxSummaryStatusPillEl) {
-      if (needsRestartAfterApply) {
-        ctxSummaryStatusPillEl.hidden = false;
-        ctxSummaryStatusPillEl.textContent = t('models.summary.pendingRestart') || '待重启生效';
-        ctxSummaryStatusPillEl.className = 'key-pill pill-warn';
-      } else {
-        ctxSummaryStatusPillEl.hidden = false;
-        ctxSummaryStatusPillEl.textContent = evalResult.badge;
-        ctxSummaryStatusPillEl.className = `key-pill ${evalResult.pillClass}`;
-      }
-    }
-
-    if (btnSaveModelCtx) btnSaveModelCtx.disabled = (contextScopeMode === 'unified') ? false : !product;
-    if (btnResetModelCtx) btnResetModelCtx.disabled = (contextScopeMode === 'unified') ? false : !product;
-  }
-
-  function renderPresetSelectionUI() {
-    const targetMode = ctxDraft.mode;
-    const targetLimit = ctxDraft.limitTokens;
-    const isUnified = contextScopeMode === 'unified';
-    const currentProd = isUnified ? null : getSelectedProductObj();
-    const capSummary = currentProd ? getProductCapabilitySummary(currentProd) : null;
-    const knownEnvMax = (!isUnified && capSummary?.maxAdjustableTokens != null) ? capSummary.maxAdjustableTokens : null;
-    const knownModelMax = (!isUnified && capSummary?.modelTheoreticalMaxTokens != null) ? capSummary.modelTheoreticalMaxTokens : null;
-    const rp = capSummary?.runtimePolicy || resolveRuntimeUnlockPolicyClient();
-    const policyKnown = Boolean(rp?.policyKnown);
-
-    if (ctxPresetModelMaxSubEl) {
-      if (isUnified) {
-        ctxPresetModelMaxSubEl.textContent = t('models.preset.unifiedDisabled');
-      } else if (knownEnvMax != null) {
-        ctxPresetModelMaxSubEl.textContent = t('models.preset.envMax', { val: fmt(knownEnvMax) });
-      } else if (!policyKnown && knownModelMax != null) {
-        ctxPresetModelMaxSubEl.textContent = t('models.preset.policyUnconfirmed', { val: fmt(knownModelMax) });
-      } else {
-        ctxPresetModelMaxSubEl.textContent = t('models.preset.metaPending');
-      }
-    }
-
-    const btns = ctxPresetGrid?.children || [];
-    const applyPresetState = btn => {
-      if (!btn) return;
-      const bMode = btn.getAttribute?.('data-ctx-mode') || btn.dataset?.ctxMode;
-      const bLimRaw = btn.getAttribute?.('data-ctx-limit') ?? btn.dataset?.ctxLimit;
-      const bLim = bLimRaw ? Number(bLimRaw) : null;
-
-      let disabled = false;
-      let disableReason = '';
-      const isEnPre = currentPanelLanguage === 'en';
-      const isTwPre = currentPanelLanguage === 'zh-TW';
-      if (bMode === 'model_max') {
-        if (isUnified) {
-          disabled = true;
-          disableReason = isEnPre
-            ? 'Max capacity varies per model in unified mode. Switch to Per-Model or enter a specific number.'
-            : (isTwPre
-              ? '統一模式下各模型最大可用上限不同，請切換為依模型個別設定或填寫具體數值。'
-              : '统一模式下各模型最大可用上限不同，请切换到按模型分别设置或填写具体数值。');
-        } else if (knownModelMax == null) {
-          disabled = true;
-          disableReason = isEnPre
-            ? 'Context window and max output metadata not loaded yet for this model.'
-            : (isTwPre
-              ? '尚未取得此模型的上下文視窗與最大輸出中繼資料，無法計算最大可用值。'
-              : '尚未获取到该模型的上下文窗口与最大输出元数据，无法计算最大可用值。');
-        } else if (!policyKnown || knownEnvMax == null) {
-          disabled = true;
-          disableReason = isEnPre
-            ? 'Client runtime policy is unknown or pending restart; environment max cannot be verified yet.'
-            : (isTwPre
-              ? '目前用戶端執行策略未知或待重啟確認，暫無法確定目前環境最大可用上限。'
-              : '当前客户端运行策略未知或待重启确认，暂无法确定当前环境最大可用上限。');
-        }
-      } else if (bMode === 'fixed' && bLim && knownModelMax != null && bLim > knownModelMax) {
-        disabled = true;
-        disableReason = isEnPre
-          ? `Preset ${fmt(bLim)} exceeds model theoretical input cap ${fmt(knownModelMax)} (window - max output).`
-          : (isTwPre
-            ? `預設 ${fmt(bLim)} 超出目前模型理論輸入上限 ${fmt(knownModelMax)}（總視窗 - 最大輸出）。`
-            : `预设 ${fmt(bLim)} 超出当前模型理论输入上限 ${fmt(knownModelMax)}（总窗口 - 最大输出）。`);
-      }
-
-      if ('disabled' in btn) btn.disabled = disabled;
-      if (btn.classList) {
-        if (disabled) btn.classList.add('is-disabled');
-        else btn.classList.remove('is-disabled');
-      }
-      if ('title' in btn) btn.title = disableReason;
-
-      const matched = !disabled && (
-        (bMode === 'model_max' && targetMode === 'fixed' && knownEnvMax != null && targetLimit === knownEnvMax) ||
-        (bMode === targetMode && (targetMode !== 'fixed' || bLim === targetLimit))
-      );
-      if (btn.classList) {
-        if (matched) btn.classList.add('active');
-        else btn.classList.remove('active');
-      }
-      btn.setAttribute?.('aria-pressed', String(Boolean(matched)));
-    };
-    if (typeof ctxPresetGrid?.querySelectorAll === 'function') {
-      const list = ctxPresetGrid.querySelectorAll('.ctx-preset-btn');
-      if (list && typeof list.length === 'number') {
-        for (let i = 0; i < list.length; i++) applyPresetState(list[i]);
-      }
-    } else if (Array.isArray(btns)) {
-      for (const b of btns) applyPresetState(b);
-    }
-
-    if (ctxCustomInput && 'value' in ctxCustomInput) {
-      if (targetMode === 'dynamic') {
-        ctxCustomInput.value = '';
-        ctxCustomInput.placeholder = t('models.input.phFollow');
-      } else if (targetMode === 'default') {
-        ctxCustomInput.value = '';
-        ctxCustomInput.placeholder = t('models.input.phDefault');
-      } else if (targetLimit != null) {
-        const cleanVal = String(targetLimit);
-        if (ctxCustomInput.value !== cleanVal && !ctxDraftDirty) {
-          ctxCustomInput.value = cleanVal;
-        }
-      }
-    }
-    updateValidationMessageUI();
-  }
-
-  function updateValidationMessageUI() {
-    if (!ctxValidationEl) return;
-    if (ctxDraft.mode === 'dynamic') {
-      ctxValidationEl.className = 'ctx-validation-msg';
-      ctxValidationEl.textContent = t('models.validation.dynamicDesc');
-      return;
-    }
-    if (ctxDraft.mode === 'default') {
-      ctxValidationEl.className = 'ctx-validation-msg';
-      ctxValidationEl.textContent = t('models.validation.defaultDesc');
-      return;
-    }
-    const rawVal = ctxCustomInput && 'value' in ctxCustomInput && ctxCustomInput.value !== ''
-      ? ctxCustomInput.value
-      : ctxDraft.limitTokens;
-    const val = validateCustomLimitClient(rawVal, 'fixed');
-    if (!val.ok) {
-      ctxValidationEl.className = 'ctx-validation-msg is-error';
-      ctxValidationEl.textContent = val.error;
-      return;
-    }
-    if (val.warnings && val.warnings.length > 0) {
-      ctxValidationEl.className = 'ctx-validation-msg is-warn';
-      ctxValidationEl.textContent = val.warnings.join(' ');
-      return;
-    }
-    ctxValidationEl.className = 'ctx-validation-msg';
-    ctxValidationEl.textContent = t('models.input.validFixed', { short: formatKShort(val.limitTokens), full: fmt(val.limitTokens) });
-  }
-
-  function loadDraftFromSelectedModel(forceResetDraft = false) {
-    if (!ctxDraftDirty || forceResetDraft) {
-      if (contextScopeMode === 'unified') {
-        const pref = contextUnifiedPreference;
-        if (pref && pref.mode) {
-          ctxDraft = {
-            mode: pref.mode || 'default',
-            limitTokens: pref.mode === 'fixed' ? (pref.limitTokens || null) : null
-          };
-        } else {
-          ctxDraft = { mode: 'default', limitTokens: null };
-        }
-      } else {
-        const prod = getSelectedProductObj();
-        const pState = resolveProductPreferenceState(prod);
-        const pref = pState.pref;
-        if (pref) {
-          ctxDraft = {
-            mode: pref.mode || 'default',
-            limitTokens: pref.mode === 'fixed' ? (pref.limitTokens || null) : null
-          };
-        } else {
-          const rp = resolveRuntimeUnlockPolicyClient();
-          if (rp?.policyKnown && rp.runtimeMode !== 'unknown' && rp.runtimeMode !== 'partial') {
-            ctxDraft = {
-              mode: rp.runtimeMode,
-              limitTokens: rp.runtimeMode === 'fixed' ? (rp.currentClientLimitTokens ?? null) : null
-            };
-          } else {
-            ctxDraft = { mode: 'default', limitTokens: null };
-          }
-        }
-      }
-      ctxDraftDirty = false;
-      if (ctxCustomInput && 'value' in ctxCustomInput) {
-        ctxCustomInput.value = (ctxDraft.mode === 'fixed' && ctxDraft.limitTokens != null) ? String(ctxDraft.limitTokens) : '';
-      }
-    }
-    renderModelSettingsTab();
-    renderPresetSelectionUI();
-  }
-
-  function renderModelSettingsTab() {
-    const products = getKnownModelProducts();
-    const currentProd = getSelectedProductObj();
-    if (btnModeUnified) {
-      if (contextScopeMode === 'unified') addClass(btnModeUnified, 'is-active');
-      else removeClass(btnModeUnified, 'is-active');
-      btnModeUnified.setAttribute('aria-checked', contextScopeMode === 'unified' ? 'true' : 'false');
-    }
-    if (btnModePerModel) {
-      if (contextScopeMode === 'per_model') addClass(btnModePerModel, 'is-active');
-      else removeClass(btnModePerModel, 'is-active');
-      btnModePerModel.setAttribute('aria-checked', contextScopeMode === 'per_model' ? 'true' : 'false');
-    }
-    if (ctxModelsToolbar) {
-      ctxModelsToolbar.hidden = (contextScopeMode === 'unified');
-    }
-    if (ctxModelListEl) {
-      ctxModelListEl.hidden = (contextScopeMode === 'unified');
-    }
-    renderCompactSessionCard();
-    renderClientStatusBar();
-    renderModelListGroup(products);
-    renderModelDetailCard(currentProd);
-    renderPresetSelectionUI();
-  }
-
-  function recordObservationFromSummary(summary, convoId, opts = {}) {
-    if (!summary) return;
-    const rawId = resolveStableModelKeyClient(summary);
-    if (!rawId && !summary.model) return;
-    const g = groupProductSafe({
-      modelId: rawId || summary.model,
-      label: summary.model || rawId,
-      modelOrAlias: summary.modelOrAlias,
-      effort: summary.effort
-    });
-    if (!g?.productKey) return;
-
-    if (budgetTracker && (summary.budget > 0 || summary.serviceLimit > 0 || opts.callId)) {
-      budgetTracker.recordObservation({
-        convoId: convoId || state.activeConversationId || state.route || null,
-        productKey: g.productKey,
-        modelId: rawId || g.productKey,
-        modelLabel: summary.model || g.productLabel,
-        effort: g.effort || summary.effort || null,
-        budget: Number(summary.budget || 0),
-        serviceLimit: Number(summary.serviceLimit || 0),
-        callId: opts.callId || null,
-        stepCount: Number.isFinite(opts.stepCount) ? opts.stepCount : -1,
-        ts: opts.ts || 0
-      });
-    }
-  }
-
   function syncContextModelSelectionFromState() {
-    const prevProd = activeSessionProductKey;
     const activeConvId = state.activeConversationId || state.conversationId || state.route || null;
 
     // 1. 最高优先级：宿主输入框旁真实选中的模型（排除插件自身 DOM）
@@ -13704,7 +9934,6 @@
       activeSessionModelUnknown = Boolean(hostSelected?.isUnknownModel);
       activeSessionModelRole = hostSelected?.role || null;
       activeSessionModelConfirmed = true;
-      // 严禁在此处用 Date.now() 伪造观测时间戳；仅当无观测记录且有明确后端快照时保留已有真实观测
     } else {
       activeSessionModelConfirmed = false;
       activeSessionModelKey = null;
@@ -13716,72 +9945,8 @@
       activeSessionModelRole = null;
     }
 
-    if (activeSessionModelConfirmed && activeSessionProductKey && !activeSessionModelUnknown && (!manualModelSelection || !selectedProductKey)) {
-      const switched = prevProd !== activeSessionProductKey || selectedProductKey !== activeSessionProductKey;
-      selectedProductKey = activeSessionProductKey;
-      selectedEditModelKey = activeSessionModelKey;
-      if (switched) {
-        ctxDraftDirty = false;
-        loadDraftFromSelectedModel(true);
-      }
-    }
-    renderHeaderModelDropdown();
-    renderCompactSessionCard();
     if (typeof renderQuotaBoard === 'function') renderQuotaBoard();
-    if (!isContextSettingsView && activeContextTab === 'models') {
-      renderModelSettingsTab();
-    } else if (!isContextSettingsView && activeContextTab === 'speed') {
-      renderSpeedComparisonTab();
-    }
   }
-
-  ctxPresetGrid?.addEventListener('click', (e) => {
-    const btn = e?.target?.closest?.('.ctx-preset-btn');
-    if (!btn || btn.disabled) return;
-    userActionSeq++;
-    const mode = btn.getAttribute?.('data-ctx-mode') || btn.dataset?.ctxMode || 'default';
-    const rawLim = btn.getAttribute?.('data-ctx-limit') ?? btn.dataset?.ctxLimit;
-    ctxDraftDirty = true;
-    if (mode === 'dynamic') {
-      ctxDraft = { mode: 'dynamic', limitTokens: null };
-    } else if (mode === 'default') {
-      ctxDraft = { mode: 'default', limitTokens: null };
-    } else if (mode === 'model_max') {
-      const prod = contextScopeMode === 'unified' ? null : getSelectedProductObj();
-      const cap = prod ? getProductCapabilitySummary(prod) : null;
-      if (!cap || !cap.runtimePolicy?.policyKnown || cap.maxAdjustableTokens == null) {
-        updateValidationMessageUI();
-        return;
-      }
-      ctxDraft = { mode: 'fixed', limitTokens: cap.maxAdjustableTokens };
-    } else {
-      const lim = Number(rawLim || 512000);
-      ctxDraft = { mode: 'fixed', limitTokens: lim };
-    }
-    if (ctxCustomInput && 'value' in ctxCustomInput) {
-      ctxCustomInput.value = (ctxDraft.mode === 'fixed' && ctxDraft.limitTokens != null) ? String(ctxDraft.limitTokens) : '';
-    }
-    if (ctxResetNoticeEl) ctxResetNoticeEl.hidden = true;
-    renderPresetSelectionUI();
-  });
-
-  ctxCustomInput?.addEventListener('input', () => {
-    userActionSeq++;
-    const rawStr = String(ctxCustomInput.value || '').trim();
-    ctxDraftDirty = true;
-    if (ctxResetNoticeEl) ctxResetNoticeEl.hidden = true;
-    if (!rawStr) {
-      ctxDraft = { mode: 'fixed', limitTokens: null };
-      renderPresetSelectionUI();
-      return;
-    }
-    const val = validateCustomLimitClient(rawStr, 'fixed');
-    ctxDraft = {
-      mode: 'fixed',
-      limitTokens: val.ok ? val.limitTokens : null
-    };
-    renderPresetSelectionUI();
-  });
 
   async function saveSettingsPayloadBridge(payload = {}) {
     const ipcFn = window.contextMeterAPI?.saveSettings
@@ -13808,262 +9973,6 @@
     return result;
   }
 
-  function showUnlockResultBox(isSuccess, html, opts = {}) {
-    if (!unlockResultBox || !unlockResultText) return;
-    unlockResultBox.style.display = 'block';
-    unlockResultBox.className = `unlock-result-box ${isSuccess ? 'result-success' : 'result-error'}`;
-    unlockResultText.innerHTML = html;
-    const canRestartHost = Boolean(hostSupportsRestart);
-    const needRestart = Boolean(opts.needsRestart);
-    const showRetry = Boolean(opts.showRetry);
-    if (btnUnlockResultRestart) btnUnlockResultRestart.hidden = !(needRestart && canRestartHost);
-    if (btnUnlockResultRetry) btnUnlockResultRetry.hidden = !showRetry;
-    if (unlockResultManual) unlockResultManual.hidden = !(needRestart && !canRestartHost);
-    if (unlockResultActions) unlockResultActions.hidden = !((needRestart && canRestartHost) || showRetry);
-  }
-
-  async function saveCurrentProductDraft() {
-    userActionSeq++;
-    if (contextScopeMode === 'unified') {
-      const rawLimit = ctxDraft.mode === 'fixed'
-        ? (ctxCustomInput && 'value' in ctxCustomInput && ctxCustomInput.value !== '' ? ctxCustomInput.value : ctxDraft.limitTokens)
-        : ctxDraft.limitTokens;
-      const val = validateCustomLimitClient(rawLimit, ctxDraft.mode);
-      if (!val.ok) {
-        updateValidationMessageUI();
-        return { ok: false, error: val.error };
-      }
-      contextUnifiedPreference = {
-        modelId: 'unified',
-        mode: val.mode,
-        limitTokens: val.limitTokens,
-        updatedAt: new Date().toISOString()
-      };
-      const res = await saveSettingsPayloadBridge({
-        contextUnifiedPreference,
-        contextScopeMode: 'unified'
-      });
-      if (!res || !res.ok) {
-        return { ok: false, error: translateBackendText(res?.error) || t('msg.saveFail') };
-      }
-      syncContextPreferencesCache(contextPreferencesMap);
-      ctxDraftDirty = false;
-      renderModelSettingsTab();
-      let notice = null;
-      if (val.mode === 'fixed' && typeof budgetEngine.projectUnifiedBudgetForProducts === 'function') {
-        const projs = budgetEngine.projectUnifiedBudgetForProducts(contextUnifiedPreference, getKnownModelProducts().filter(p => p.inAccountCatalog), currentUnlockStatus, state.modelCapabilitiesById || null);
-        const clampedModel = projs.filter(p => p.outcome === 'clamped_to_model_max');
-        const clampedClient = projs.filter(p => p.outcome === 'exceeds_client_policy' || p.outcome === 'clamped_by_client_policy');
-        const unconfirmed = projs.filter(p => p.outcome === 'pending_restart_unconfirmed' || p.outcome === 'runtime_unconfirmed' || p.outcome === 'partial_policy_unconfirmed' || p.outcome === 'unknown_policy');
-        const msgParts = [];
-        if (clampedModel.length > 0) {
-          msgParts.push(`部分模型低于统一值：${clampedModel.map(c => `${c.productLabel}(上限 ${fmt(c.projectedTokens)})`).join('、')} 预计仅采用各自最大可用上限`);
-        }
-        if (clampedClient.length > 0) {
-          msgParts.push(`当前客户端限制为 ${fmt(clampedClient[0].clientLimitTokens)} tokens，超限模型预计仅保底 ${clampedClient.map(c => `${c.productLabel}(${fmt(c.projectedTokens)})`).join('、')}`);
-        }
-        if (unconfirmed.length > 0) {
-          msgParts.push('当前客户端运行策略尚未确认/待重启，统一值能否实机采用需后续发送请求验证');
-        }
-        if (msgParts.length > 0) {
-          notice = `已保存统一目标 ${fmt(val.limitTokens)} tokens。注意：${msgParts.join('；')}。`;
-        }
-      }
-      return { ok: true, prod: null, val, notice };
-    }
-
-    const prod = getSelectedProductObj();
-    if (!prod) {
-      return { ok: false, error: t('msg.noModelsDetected') };
-    }
-    const rawLimit = ctxDraft.mode === 'fixed'
-      ? (ctxCustomInput && 'value' in ctxCustomInput && ctxCustomInput.value !== '' ? ctxCustomInput.value : ctxDraft.limitTokens)
-      : ctxDraft.limitTokens;
-    const val = validateCustomLimitClient(rawLimit, ctxDraft.mode, prod);
-    if (!val.ok) {
-      updateValidationMessageUI();
-      return { ok: false, error: val.error };
-    }
-    if (val.exceedsModelLimit) {
-      updateValidationMessageUI();
-      const capSummary = getProductCapabilitySummary(prod);
-      const modelMaxCap = capSummary?.modelTheoreticalMaxTokens ?? val.adoptableTokens;
-      const capText = modelMaxCap != null ? `${fmt(modelMaxCap)} tokens` : '已知模型理论上限';
-      return {
-        ok: false,
-        error: `输入 ${fmt(val.limitTokens)} 超出 ${prod.productLabel} 模型理论输入上限 ${capText}（依据元数据：总窗口 - 最大输出）。请修改为 <= ${capText} 或重新选择合法档位，系统不会静默改写数值。`
-      };
-    }
-    const legacyKeys = resolveProductPreferenceState(prod).legacyKeys;
-    const thisSaveSeq = ++contextPrefSaveSeq;
-    const res = await saveSettingsPayloadBridge({
-      contextPreference: {
-        scope: 'product',
-        productKey: prod.productKey,
-        modelId: prod.productKey,
-        label: prod.productLabel,
-        mode: val.mode,
-        limitTokens: val.limitTokens,
-        clearLegacyKeys: legacyKeys
-      }
-    });
-    if (thisSaveSeq !== contextPrefSaveSeq) return { ok: false, stale: true };
-    if (!res || !res.ok) {
-      return { ok: false, error: translateBackendText(res?.error) || t('msg.saveFail') };
-    }
-    if (res.contextPreferences && typeof res.contextPreferences === 'object') {
-      contextPreferencesMap = { ...res.contextPreferences };
-    } else {
-      for (const lk of legacyKeys) delete contextPreferencesMap[lk];
-      contextPreferencesMap[prod.productKey] = {
-        scope: 'product',
-        productKey: prod.productKey,
-        modelId: prod.productKey,
-        label: prod.productLabel,
-        mode: val.mode,
-        limitTokens: val.limitTokens,
-        updatedAt: new Date().toISOString()
-      };
-    }
-    syncContextPreferencesCache(contextPreferencesMap);
-    ctxDraftDirty = false;
-    renderHeaderModelDropdown();
-    renderModelSettingsTab();
-    return { ok: true, prod, val };
-  }
-
-  btnSaveModelCtx?.addEventListener('click', async () => {
-    if (ctxResetNoticeEl) ctxResetNoticeEl.hidden = true;
-    const res = await saveCurrentProductDraft();
-    if (res.stale) return;
-    if (!res.ok) {
-      showUnlockResultBox(false, res.error);
-      return;
-    }
-    showUnlockResultBox(true, res.notice || t('models.status.savedPendingDispatch') || '已保存，下一次发送时尝试应用');
-  });
-
-  btnResetModelCtx?.addEventListener('click', async () => {
-    userActionSeq++;
-    if (contextScopeMode === 'unified') {
-      contextUnifiedPreference = {
-        modelId: 'unified',
-        mode: 'default',
-        limitTokens: null,
-        updatedAt: new Date().toISOString()
-      };
-      const res = await saveSettingsPayloadBridge({
-        contextUnifiedPreference: { mode: 'default' },
-        contextScopeMode: 'unified'
-      });
-      if (!res || !res.ok) {
-        showUnlockResultBox(false, t('msg.clearFail', { err: translateBackendText(res?.error) || t('msg.unknownErr') }));
-        return;
-      }
-      syncContextPreferencesCache(contextPreferencesMap);
-      ctxDraft = { mode: 'default', limitTokens: null };
-      ctxDraftDirty = false;
-      if (ctxCustomInput && 'value' in ctxCustomInput) ctxCustomInput.value = '';
-      renderModelSettingsTab();
-      renderPresetSelectionUI();
-      showUnlockResultBox(true, t('models.summary.modelDefault') || '已恢复默认值');
-      return;
-    }
-
-    const prod = getSelectedProductObj();
-    if (!prod) return;
-    const pState = resolveProductPreferenceState(prod);
-    const oldSavedPref = pState.pref;
-    const clearAll = [prod.productKey, ...pState.legacyKeys];
-    const thisSaveSeq = ++contextPrefSaveSeq;
-    const res = await saveSettingsPayloadBridge({
-      clearContextPreferences: clearAll
-    });
-    if (thisSaveSeq !== contextPrefSaveSeq) return;
-    if (!res || !res.ok) {
-      showUnlockResultBox(false, t('msg.clearFail', { err: translateBackendText(res?.error) || t('msg.unknownErr') }));
-      return;
-    }
-    if (res.contextPreferences && typeof res.contextPreferences === 'object') {
-      contextPreferencesMap = { ...res.contextPreferences };
-    } else {
-      for (const k of clearAll) delete contextPreferencesMap[k];
-    }
-    syncContextPreferencesCache(contextPreferencesMap);
-    ctxDraft = { mode: 'default', limitTokens: null };
-    ctxDraftDirty = false;
-    if (ctxCustomInput && 'value' in ctxCustomInput) ctxCustomInput.value = '';
-    renderHeaderModelDropdown();
-    renderModelSettingsTab();
-    renderPresetSelectionUI();
-
-    if (ctxResetNoticeEl) {
-      const clientUsingSame = oldSavedPref && currentUnlockStatus && (
-        (oldSavedPref.mode === 'dynamic' && currentUnlockStatus.configuredMode === 'dynamic') ||
-        (oldSavedPref.mode === 'fixed' && currentUnlockStatus.configuredMode === 'fixed' && Number(oldSavedPref.limitTokens) === Number(currentUnlockStatus.configuredLimitTokens))
-      );
-      if (clientUsingSame) {
-        const curVal = describeClientModeValue(currentUnlockStatus);
-        ctxResetNoticeEl.textContent = t('msg.resetStillUsing', { val: curVal });
-        ctxResetNoticeEl.hidden = false;
-      } else {
-        ctxResetNoticeEl.hidden = true;
-      }
-    }
-    showUnlockResultBox(true, t('msg.resetDefault'));
-  });
-
-  function setScopeMode(newMode) {
-    userActionSeq++;
-    contextScopeMode = newMode === 'per_model' ? 'per_model' : 'unified';
-    if (btnModeUnified) {
-      if (contextScopeMode === 'unified') addClass(btnModeUnified, 'is-active');
-      else removeClass(btnModeUnified, 'is-active');
-      btnModeUnified.setAttribute('aria-checked', contextScopeMode === 'unified' ? 'true' : 'false');
-    }
-    if (btnModePerModel) {
-      if (contextScopeMode === 'per_model') addClass(btnModePerModel, 'is-active');
-      else removeClass(btnModePerModel, 'is-active');
-      btnModePerModel.setAttribute('aria-checked', contextScopeMode === 'per_model' ? 'true' : 'false');
-    }
-    if (ctxModelsToolbar) {
-      ctxModelsToolbar.hidden = (contextScopeMode === 'unified');
-    }
-    if (ctxModelListEl) {
-      ctxModelListEl.hidden = (contextScopeMode === 'unified');
-    }
-    syncContextPreferencesCache(contextPreferencesMap);
-    void saveSettingsPayloadBridge({ contextScopeMode });
-    loadDraftFromSelectedModel(true);
-    const prod = getSelectedProductObj();
-    if (prod) renderModelDetailCard(prod);
-  }
-
-  btnModeUnified?.addEventListener('click', () => setScopeMode('unified'));
-  btnModePerModel?.addEventListener('click', () => setScopeMode('per_model'));
-
-  async function invokeUnlockApi(endpoint, payload = {}) {
-    const ipcMap = {
-      status: window.contextMeterAPI?.getContextUnlockStatus,
-      apply: window.contextMeterAPI?.applyContextUnlock,
-      restore: window.contextMeterAPI?.restoreContextUnlock
-    };
-    const ipcFn = typeof ipcMap[endpoint] === 'function' ? () => ipcMap[endpoint](payload) : null;
-    if (!ipcFn && !hasLiveHttpBridge()) {
-      return { ok: false, error: t('models.err.noApplyBridge') };
-    }
-    try {
-      const out = await callBackendWithPriority({
-        ipcCall: ipcFn,
-        liveRoute: `/context-unlock-${endpoint}`,
-        liveBody: payload
-      });
-      return out.result || { ok: false, error: t('models.err.noApplyBridge') };
-    } catch (e) {
-      return { ok: false, error: e?.message || t('models.err.noApplyBridge') };
-    }
-  }
-
   async function invokeRestartHostApi() {
     if (typeof window !== 'undefined' && typeof window.contextMeterAPI?.restartHost === 'function') {
       return await window.contextMeterAPI.restartHost();
@@ -14076,36 +9985,6 @@
       }
     }
     return { ok: true, supported: false };
-  }
-
-  async function invokeEnhanceApi(endpoint, payload = {}) {
-    const ipcMap = {
-      status: window.contextMeterAPI?.getEnhanceStatus,
-      apply: window.contextMeterAPI?.applyEnhancePatch,
-      restore: window.contextMeterAPI?.restoreAllEnhance,
-      'restart-ls': window.contextMeterAPI?.restartLanguageServers
-    };
-    const routeMap = {
-      status: '/enhance-status',
-      apply: '/enhance-apply',
-      restore: '/enhance-restore',
-      'restart-ls': '/restart-language-servers'
-    };
-    const ipcFn = typeof ipcMap[endpoint] === 'function' ? () => ipcMap[endpoint](payload) : null;
-    const liveRoute = routeMap[endpoint] || '';
-    if ((!ipcFn && !hasLiveHttpBridge()) || !liveRoute) {
-      return { ok: false, errorKey: 'enhance.result.noBridge', error: t('enhance.result.noBridge'), unavailable: true };
-    }
-    try {
-      const out = await callBackendWithPriority({
-        ipcCall: ipcFn,
-        liveRoute,
-        liveBody: payload
-      });
-      return out.result || { ok: false, errorKey: 'enhance.result.noBridge', error: t('enhance.result.noBridge'), unavailable: true };
-    } catch (e) {
-      return { ok: false, error: e?.message || t('enhance.result.noBridge') };
-    }
   }
 
   async function invokeRehydrateApi(endpoint, payload = {}) {
@@ -14141,150 +10020,6 @@
   }
 
 
-  async function invokeModulesApi(action, name, enable, opts = {}) {
-    const ipcFn = (action === 'status' && typeof window.contextMeterAPI?.getModulesStatus === 'function')
-      ? () => window.contextMeterAPI.getModulesStatus()
-      : ((action === 'toggle' && typeof window.contextMeterAPI?.toggleModule === 'function')
-        ? () => window.contextMeterAPI.toggleModule(name, enable, opts)
-        : null);
-    const liveRoute = action === 'status' ? '/modules-status' : '/toggle-module';
-    const liveBody = action === 'status' ? {} : { name, enable, opts };
-    if (!ipcFn && !hasLiveHttpBridge()) {
-      return { ok: false, error: t('msg.noHostBridge'), unavailable: true };
-    }
-    try {
-      const out = await callBackendWithPriority({
-        ipcCall: ipcFn,
-        liveRoute,
-        liveBody
-      });
-      return out.result || { ok: false, error: t('msg.noHostBridge'), unavailable: true };
-    } catch (e) {
-      return { ok: false, error: e?.message || t('msg.noHostBridge') };
-    }
-  }
-
-  async function refreshUnlockStatus() {
-    const thisSeq = ++unlockReqSeq;
-    try {
-      const currentObservedBudget = (state.latest?.budget && state.latest.budget > 0)
-        ? state.latest.budget
-        : undefined;
-      const res = await invokeUnlockApi('status', { currentBudget: currentObservedBudget });
-      if (thisSeq !== unlockReqSeq) return;
-
-      if (!res || !res.ok || !res.data) {
-        unlockStatusFetchError = true;
-        currentUnlockStatus = null;
-        syncRecommendedCheckboxes();
-        if (unlockStatusDesc) unlockStatusDesc.textContent = t('status.client.unavailable');
-        renderCompactSessionCard();
-        renderClientStatusBar();
-        if (!isContextSettingsView && activeContextTab === 'models') renderModelSettingsTab();
-        return;
-      }
-
-      unlockStatusFetchError = false;
-      const data = res.data;
-      currentUnlockStatus = data;
-      syncRecommendedCheckboxes();
-      lastPartialReason = data.partialMatchReason || data.error || '';
-      if (typeof data.hostSupportsRestart === 'boolean') {
-        hostSupportsRestart = data.hostSupportsRestart;
-      }
-      if (data.status === 'patched_pending_restart') {
-        needsRestartAfterApply = true;
-      } else if (data.status === 'patched_loaded' || data.status === 'not_patched') {
-        needsRestartAfterApply = false;
-      }
-
-      // 重启后校验核对
-      if (pendingRestartVerification) {
-        if (data.runtimeEvidence?.restartDetected === true) {
-          if (data.status === 'patched_loaded' && doesClientMatchVerification(data, pendingRestartVerification)) {
-            restartMismatchNotice = '';
-          } else {
-            restartMismatchNotice = t('models.status.restartMismatch', { actual: describeClientModeValue(data) });
-          }
-          pendingRestartVerification = null;
-          void saveSettingsPayloadBridge({ uiPreferences: { restartVerification: null } });
-        }
-      }
-
-      const statusInfo = mapUnlockDisplayStatus(data);
-      if (unlockStatusDesc) {
-        unlockStatusDesc.textContent = t('models.status.line', { badge: statusInfo.badge, mode: describeClientModeValue(data) });
-      }
-      if (unlockMetaMode) {
-        unlockMetaMode.textContent = `${describeClientModeValue(data)}（${statusInfo.badge}）`;
-      }
-      if (unlockMetaTarget) {
-        unlockMetaTarget.textContent = data.arch ? t('models.meta.targetDesktopArch', { arch: data.arch }) : t('models.meta.targetDesktop');
-      }
-      if (unlockMetaArch) unlockMetaArch.textContent = data.arch || t('models.meta.archUnknown');
-      if (unlockMetaBackup) {
-        unlockMetaBackup.textContent = data.hasBackup
-          ? (data.backupStaleReason ? t('models.meta.backupStale') : t('models.meta.backupReady'))
-          : t('models.meta.backupNone');
-      }
-
-      if (btnApplyUnlock) {
-        const writableStatuses = new Set(['not_patched', 'patched_runtime_unconfirmed', 'patched_pending_restart', 'patched_loaded']);
-        const archSupported = data.isPlatformSupported !== false && (!data.arch || data.arch === 'x86-64' || data.arch === 'arm64');
-        if (writableStatuses.has(data.status) && archSupported) {
-          btnApplyUnlock.disabled = false;
-          btnApplyUnlock.textContent = t('models.btn.saveApply');
-        } else if (data.status === 'partial_match') {
-          btnApplyUnlock.disabled = true;
-          btnApplyUnlock.textContent = t('models.btn.partialBlocked');
-        } else if (data.status === 'failed') {
-          btnApplyUnlock.disabled = false;
-          btnApplyUnlock.textContent = t('models.btn.retryApply');
-        } else {
-          btnApplyUnlock.disabled = true;
-          btnApplyUnlock.textContent = t('models.btn.unsupported');
-        }
-      }
-
-      if (btnRestoreUnlock) {
-        btnRestoreUnlock.disabled = !(
-          (data.hasBackup && data.backupValidForCurrentBinary !== false) ||
-          data.hasMatchingGate3BSidecar ||
-          (data.status && data.status !== 'not_patched' && data.status !== 'unsupported')
-        );
-      }
-
-      if (data.status === 'partial_match' && unlockResultBox && (!unlockResultBox.style.display || unlockResultBox.style.display === 'none')) {
-        showUnlockResultBox(
-          false,
-          t('models.card.partialFailDetail', { reason: translateBackendText(lastPartialReason) || '' }),
-          { showRetry: true }
-        );
-      }
-
-      if (!ctxDraftDirty && !resolveProductPreferenceState(getSelectedProductObj()).pref) {
-        loadDraftFromSelectedModel(false);
-      } else {
-        renderCompactSessionCard();
-        renderClientStatusBar();
-        if (!isContextSettingsView && activeContextTab === 'models') renderModelSettingsTab();
-      }
-      if (typeof syncEnhanceInteractiveDisabledState === 'function') {
-        syncEnhanceInteractiveDisabledState();
-      }
-    } catch {
-      if (thisSeq !== unlockReqSeq) return;
-      unlockStatusFetchError = true;
-      currentUnlockStatus = null;
-      renderCompactSessionCard();
-      renderClientStatusBar();
-    }
-  }
-
-  btnRefreshUnlock?.addEventListener('click', () => {
-    void refreshUnlockStatus();
-  });
-
   function yieldForSettingsPaint() {
     if (typeof requestAnimationFrame === 'function') {
       return new Promise((resolve) => requestAnimationFrame(resolve));
@@ -14299,78 +10034,14 @@
     return Promise.resolve();
   }
 
-  btnApplyUnlock?.addEventListener('click', async () => {
-    if (isUnlocking) return;
-    if (ctxResetNoticeEl) ctxResetNoticeEl.hidden = true;
-    const saved = await saveCurrentProductDraft();
-    if (saved.stale) return;
-    if (!saved.ok) {
-      showUnlockResultBox(false, saved.error);
-      return;
-    }
-
-    isUnlocking = true;
-    if (btnApplyUnlock) btnApplyUnlock.disabled = true;
-    if (btnRestoreUnlock) btnRestoreUnlock.disabled = true;
-    showUnlockResultBox(true, t('mod.processing'));
-    needsRestartAfterApply = false;
-    restartMismatchNotice = '';
-
-    try {
-      await yieldForSettingsPaint();
-      // ELV-41: 底座统一应用为动态透传模式 (mov esi, edx)，使各模型设置能够独立生效，绝不把单一模型的数值固化进二进制
-      const res = await invokeUnlockApi('apply', {
-        mode: 'dynamic',
-        limitTokens: null,
-        serviceLimit: state.latest?.serviceLimit || undefined
-      });
-      if (!res || !res.ok) {
-        needsRestartAfterApply = false;
-        showUnlockResultBox(false, buildFriendlyWriteError(res?.error), { showRetry: true });
-        return;
-      }
-      if (res.needsRestart === true) {
-        needsRestartAfterApply = true;
-        showUnlockResultBox(true, t('msg.appliedRestart'), { needsRestart: true });
-      } else if (res.alreadyMatched) {
-        needsRestartAfterApply = false;
-        showUnlockResultBox(true, '底座引擎已处于动态跟随状态。当前模型设置已保存，下一次发送时尝试应用。');
-      } else {
-        needsRestartAfterApply = false;
-        showUnlockResultBox(true, '已应用底座配置。当前模型设置已保存，下一次发送时尝试应用。');
-      }
-    } catch (e) {
-      needsRestartAfterApply = false;
-      showUnlockResultBox(false, buildFriendlyWriteError(e?.message), { showRetry: true });
-    } finally {
-      isUnlocking = false;
-      if (btnApplyUnlock) btnApplyUnlock.disabled = false;
-      if (btnRestoreUnlock) btnRestoreUnlock.disabled = false;
-      await refreshUnlockStatus();
-      if (!needsRestartAfterApply && currentUnlockStatus?.status === 'patched_pending_restart') {
-        needsRestartAfterApply = true;
-        renderClientStatusBar();
-      }
-    }
-  });
-
   let isRestartInProgress = false;
 
-  async function executeClientRestart(fromModal = false) {
+  async function executeClientRestart() {
     if (isRestartInProgress) return;
     isRestartInProgress = true;
     if (btnModalRestartConfirm) btnModalRestartConfirm.disabled = true;
-    if (btnRestartConfirmGo) btnRestartConfirmGo.disabled = true;
 
-    // 记录重启前的观测快照（不保存草稿）
-    try {
-      const obsObj = budgetTracker ? { ...budgetTracker.exportAllObservationsByProduct() } : {};
-      for (const [mid, val] of observedByModelId.entries()) obsObj[mid] = val;
-      preRestartSnapshot = { requestedAt: new Date().toISOString(), observations: obsObj };
-      localStorage?.setItem(CTX_PRE_RESTART_OBS_KEY, JSON.stringify(preRestartSnapshot));
-    } catch { }
-
-    const feedbackEl = fromModal ? modalRestartFeedback : (modalRestartFeedback || ctxRestartFeedback);
+    const feedbackEl = modalRestartFeedback;
     if (feedbackEl) {
       feedbackEl.textContent = t('client.restart.triggering');
       feedbackEl.hidden = false;
@@ -14385,8 +10056,6 @@
       }
       isRestartInProgress = false;
       if (btnModalRestartConfirm) btnModalRestartConfirm.disabled = false;
-      if (btnRestartConfirmGo) btnRestartConfirmGo.disabled = false;
-      renderClientStatusBar();
       return;
     }
     if (res.ok === false) {
@@ -14396,7 +10065,6 @@
       }
       isRestartInProgress = false;
       if (btnModalRestartConfirm) btnModalRestartConfirm.disabled = false;
-      if (btnRestartConfirmGo) btnRestartConfirmGo.disabled = false;
       return;
     }
 
@@ -14412,7 +10080,6 @@
       }
       isRestartInProgress = false;
       if (btnModalRestartConfirm) btnModalRestartConfirm.disabled = false;
-      if (btnRestartConfirmGo) btnRestartConfirmGo.disabled = false;
     }, 15000);
   }
 
@@ -14472,7 +10139,6 @@
   function openClientRestartConfirmFlow() {
     if (isRestartInProgress || globalRestartModal?.open) return;
     if (!hostSupportsRestart) {
-      showUnlockResultBox(true, t('client.restart.hostNotSupported'), { needsRestart: true });
       const upStatusEl = el('up-pop-status');
       const upPop = el('update-popover');
       if (upStatusEl && upPop && upPop.style.display === 'block') {
@@ -14511,20 +10177,8 @@
           }
         }, 0);
       } catch { }
-      return;
-    }
-    if (ctxRestartConfirm) {
-      ctxRestartConfirm.hidden = false;
-      if (ctxRestartFeedback) ctxRestartFeedback.hidden = true;
     }
   }
-
-  btnRestartHost?.addEventListener('click', openClientRestartConfirmFlow);
-  btnUnlockResultRestart?.addEventListener('click', openClientRestartConfirmFlow);
-  btnUnlockResultRetry?.addEventListener('click', () => {
-    if (unlockResultBox) unlockResultBox.style.display = 'none';
-    void refreshUnlockStatus();
-  });
 
   function closeClientRestartConfirm() {
     if (!globalRestartModal) return;
@@ -14553,66 +10207,12 @@
 
   btnModalRestartConfirm?.addEventListener('click', (e) => {
     e?.stopPropagation?.();
-    void executeClientRestart(true);
-  });
-
-  btnRestartCancel?.addEventListener('click', () => {
-    if (ctxRestartConfirm) ctxRestartConfirm.hidden = true;
-  });
-
-  btnRestartConfirmGo?.addEventListener('click', () => executeClientRestart(false));
-
-  btnRestoreUnlock?.addEventListener('click', async () => {
-    if (isUnlocking) return;
-    isUnlocking = true;
-    if (btnRestoreUnlock) btnRestoreUnlock.disabled = true;
-    if (btnApplyUnlock) btnApplyUnlock.disabled = true;
-    showUnlockResultBox(true, t('mod.processing'));
-
-    try {
-      await yieldForSettingsPaint();
-      const res = await invokeUnlockApi('restore');
-      if (!res || !res.ok) {
-        showUnlockResultBox(false, buildFriendlyWriteError(res?.error || t('msg.restoreFail')), { showRetry: true });
-        return;
-      }
-      needsRestartAfterApply = true;
-      showUnlockResultBox(true, t('msg.restoredRestart'), { needsRestart: true });
-    } catch (e) {
-      showUnlockResultBox(false, buildFriendlyWriteError(e?.message), { showRetry: true });
-    } finally {
-      isUnlocking = false;
-      if (btnRestoreUnlock) btnRestoreUnlock.disabled = false;
-      if (btnApplyUnlock) btnApplyUnlock.disabled = false;
-      await refreshUnlockStatus();
-    }
+    void executeClientRestart();
   });
 
   // -----------------------------------------------------------------------
   // 速度对比分页与纯 SVG 图表渲染
   // -----------------------------------------------------------------------
-  function isValidSpeedSampleSafe(c) {
-    if (typeof isValidSpeedSample === 'function') return isValidSpeedSample(c);
-    return Boolean(c && c.status === 'final' && !c.estimated && Number(c.outputTokens) > 0 && Number(c.durationSec) > 0 && Number(c.tps) > 0);
-  }
-
-  function mergeAvailableSpeedCalls() {
-    const byId = new Map();
-    const hist = Array.isArray(ANTIGRAVITY_TOKEN_DATA.speedRecords) ? ANTIGRAVITY_TOKEN_DATA.speedRecords : [];
-    for (const r of hist) {
-      if (r && r.callId) byId.set(r.callId, r);
-    }
-    const cur = Array.isArray(state.sessionCalls) ? state.sessionCalls : [];
-    for (const r of cur) {
-      if (!r || !r.callId) continue;
-      const prev = byId.get(r.callId);
-      if (!prev || (!isValidSpeedSampleSafe(prev) && isValidSpeedSampleSafe(r)) || Number(r.outputTokens || 0) > Number(prev.outputTokens || 0)) {
-        byId.set(r.callId, r);
-      }
-    }
-    return Array.from(byId.values());
-  }
-
   function createSvgEl(tag, attrs = {}) {
     const doc = typeof document !== 'undefined' ? document : null;
     if (!doc) return null;
@@ -14626,1671 +10226,11 @@
     return node;
   }
 
-  function renderSpeedBarChart(groups) {
-    const svg = el('speed-bar-svg');
-    const wrap = el('speed-bar-chart-wrap');
-    const emptyEl = el('speed-bar-empty');
-    const tooltip = el('speed-bar-tooltip');
-    const titleEl = el('speed-bar-title');
-
-    const metricTitleMap = { tps: t('speed.barTitle.tps'), ttft: t('speed.barTitle.ttft'), duration: t('speed.barTitle.duration') };
-    if (titleEl) titleEl.textContent = metricTitleMap[speedMetric] || t('speed.barTitle.tps');
-
-    if (!groups.length) {
-      if (emptyEl) emptyEl.hidden = false;
-      if (wrap) wrap.hidden = true;
-      return;
-    }
-    if (emptyEl) emptyEl.hidden = true;
-    if (wrap) wrap.hidden = false;
-    if (!svg || typeof svg.replaceChildren !== 'function') return;
-
-    const width = 420;
-    const rowH = 34;
-    const padTop = 8;
-    const padBottom = 10;
-    const labelW = 148;
-    const valW = 86;
-    const barAreaW = width - labelW - valW - 12;
-    const height = padTop + padBottom + groups.length * rowH;
-
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('width', String(width));
-    svg.setAttribute('height', String(height));
-
-    const getVal = g => speedMetric === 'ttft' ? g.medianTtft : speedMetric === 'duration' ? g.medianDuration : g.medianTps;
-    const maxVal = Math.max(...groups.map(g => getVal(g) || 0), 0.1);
-
-    const nodes = [];
-    groups.forEach((g, idx) => {
-      const y = padTop + idx * rowH;
-      const val = getVal(g) || 0;
-      const w = Math.max(4, (val / maxVal) * barAreaW);
-      const displayLabel = formatProductDisplayWithEffort(g.productLabel, g.effort);
-      const unitStr = speedMetric === 'tps' ? `${val} tok/s` : t('speed.unitSec', { val });
-
-      const rowGrp = createSvgEl('g', { style: 'cursor:pointer' });
-      const bgHit = createSvgEl('rect', { x: 0, y, width, height: rowH - 4, rx: 4, fill: 'transparent' });
-      const dot = createSvgEl('circle', {
-        cx: 7,
-        cy: y + 14,
-        r: 3.5,
-        fill: VENDOR_DOT_COLORS[g.vendor] || '#8a8a94'
-      });
-      const lbl = createSvgEl('text', {
-        x: 15,
-        y: y + 18,
-        fill: 'var(--ag-text-primary, #ececef)',
-        'font-size': '10.5'
-      });
-      if (lbl) lbl.textContent = displayLabel.length > 20 ? displayLabel.slice(0, 19) + '…' : displayLabel;
-
-      const track = createSvgEl('rect', {
-        x: labelW,
-        y: y + 7,
-        width: barAreaW,
-        height: 14,
-        rx: 3,
-        fill: 'var(--ag-track-bg, rgba(255,255,255,0.08))'
-      });
-      const bar = createSvgEl('rect', {
-        x: labelW,
-        y: y + 7,
-        width: w.toFixed(1),
-        height: 14,
-        rx: 3,
-        fill: VENDOR_DOT_COLORS[g.vendor] || 'var(--ag-custom-speed, #38bdf8)',
-        opacity: g.lowSample ? '0.45' : '0.92'
-      });
-      const valTxt = createSvgEl('text', {
-        x: labelW + barAreaW + 6,
-        y: y + 18,
-        fill: g.lowSample ? 'var(--ag-text-muted, #8a8a94)' : 'var(--ag-text-secondary, #c8c8d0)',
-        'font-size': '10'
-      });
-      if (valTxt) valTxt.textContent = `${unitStr}${g.lowSample ? ` ${t('speed.lowSample')}` : ''}`;
-
-      if (rowGrp) {
-        if (bgHit) rowGrp.appendChild(bgHit);
-        if (dot) rowGrp.appendChild(dot);
-        if (lbl) rowGrp.appendChild(lbl);
-        if (track) rowGrp.appendChild(track);
-        if (bar) rowGrp.appendChild(bar);
-        if (valTxt) rowGrp.appendChild(valTxt);
-        rowGrp.addEventListener?.('mouseenter', () => {
-          if (!tooltip) return;
-          const rangeTxt = g.minTs && g.maxTs
-            ? `${formatMonthDayTime(g.minTs)} ~ ${formatMonthDayTime(g.maxTs)}`
-            : '—';
-          tooltip.innerHTML =
-            `<strong>${displayLabel}</strong><br>` +
-            `${t('speed.tip.samples', { n: g.count, low: g.lowSample ? t('models.card.lowSampleParen') : '' })}<br>` +
-            `${t('speed.tip.timeRange', { range: rangeTxt })}<br>` +
-            `${t('speed.tip.medOut', { val: fmt(g.medianOutputTokens) })}<br>` +
-            `${t('speed.tip.medIn', { val: fmt(g.medianInputTokens) })}`;
-          tooltip.hidden = false;
-          if (tooltip.style) {
-            tooltip.style.top = `${Math.max(4, y - 4)}px`;
-            tooltip.style.right = '8px';
-          }
-        });
-        rowGrp.addEventListener?.('mouseleave', () => {
-          if (tooltip) tooltip.hidden = true;
-        });
-        rowGrp.addEventListener?.('click', () => {
-          selectedSpeedExactModelId = g.modelExactId;
-          renderSpeedComparisonTab();
-        });
-        nodes.push(rowGrp);
-      }
-    });
-    svg.replaceChildren(...nodes);
-  }
-
-  function renderSpeedLineChart(selectedGroup) {
-    const svg = el('speed-line-svg');
-    const wrap = el('speed-line-chart-wrap');
-    const emptyEl = el('speed-line-empty');
-    const tooltip = el('speed-line-tooltip');
-
-    const samples = (selectedGroup?.samples || []).slice(-200).filter(s => s && s.tps > 0);
-    if (!samples.length) {
-      if (emptyEl) emptyEl.hidden = false;
-      if (wrap) wrap.hidden = true;
-      return;
-    }
-    if (emptyEl) emptyEl.hidden = true;
-    if (wrap) wrap.hidden = false;
-    if (!svg || typeof svg.replaceChildren !== 'function') return;
-
-    const width = 420;
-    const height = 148;
-    const padL = 38;
-    const padR = 14;
-    const padT = 14;
-    const padB = 24;
-    const plotW = width - padL - padR;
-    const plotH = height - padT - padB;
-
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('width', String(width));
-    svg.setAttribute('height', String(height));
-
-    const maxTps = Math.max(...samples.map(s => Number(s.tps) || 0), 10);
-    const minTps = Math.max(0, Math.min(...samples.map(s => Number(s.tps) || 0)) * 0.8);
-    const spanTps = Math.max(1, maxTps - minTps);
-
-    const nodes = [];
-    // Y 轴参考线与刻度
-    [0, 0.5, 1].forEach(ratio => {
-      const y = padT + plotH * (1 - ratio);
-      const val = Math.round(minTps + spanTps * ratio);
-      const grid = createSvgEl('line', {
-        x1: padL, y1: y.toFixed(1), x2: width - padR, y2: y.toFixed(1),
-        stroke: 'var(--ag-border-subtle, rgba(255,255,255,0.08))', 'stroke-width': 1
-      });
-      const txt = createSvgEl('text', {
-        x: padL - 5, y: (y + 3).toFixed(1), 'text-anchor': 'end',
-        fill: 'var(--ag-text-muted, #8a8a94)', 'font-size': '9.5'
-      });
-      if (txt) txt.textContent = String(val);
-      if (grid) nodes.push(grid);
-      if (txt) nodes.push(txt);
-    });
-
-    const pts = samples.map((s, idx) => {
-      const x = samples.length === 1 ? padL + plotW / 2 : padL + (idx / (samples.length - 1)) * plotW;
-      const y = padT + plotH * (1 - ((Number(s.tps) - minTps) / spanTps));
-      return { x, y, sample: s };
-    });
-
-    if (pts.length >= 2) {
-      const dAttr = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-      const path = createSvgEl('path', {
-        d: dAttr, fill: 'none',
-        stroke: VENDOR_DOT_COLORS[selectedGroup.vendor] || 'var(--ag-custom-speed, #38bdf8)',
-        'stroke-width': 1.8
-      });
-      if (path) nodes.push(path);
-    }
-
-    pts.forEach((pt, idx) => {
-      const circle = createSvgEl('circle', {
-        cx: pt.x.toFixed(1),
-        cy: pt.y.toFixed(1),
-        r: 3.5,
-        fill: VENDOR_DOT_COLORS[selectedGroup.vendor] || 'var(--ag-custom-speed, #38bdf8)',
-        stroke: 'var(--ag-bg-panel, #181818)',
-        'stroke-width': 1.2,
-        style: 'cursor:pointer'
-      });
-      if (circle) {
-        circle.addEventListener?.('mouseenter', () => {
-          if (!tooltip) return;
-          const s = pt.sample;
-          const originTxt = s.origin === 'speed-test' ? t('speed.originProbe') : t('speed.origin.chat');
-          const ttftTxt = s.ttftSec != null ? t('speed.unitSec', { val: s.ttftSec }) : t('speed.unknown');
-          tooltip.innerHTML =
-            `<strong>${t('speed.tip.tpsLine', { idx: idx + 1, tps: s.tps })}</strong><br>` +
-            `${t('speed.tip.time', { val: formatMonthDayTime(s.ts || s.createdAt) || '—' })}<br>` +
-            `${t('speed.tip.output', { val: fmt(s.outputTokens) })}<br>` +
-            `${t('speed.tip.ttft', { val: ttftTxt })}<br>` +
-            `${t('speed.tip.origin', { val: originTxt })}`;
-          tooltip.hidden = false;
-          if (tooltip.style) {
-            tooltip.style.top = '6px';
-            tooltip.style.right = '8px';
-          }
-        });
-        circle.addEventListener?.('mouseleave', () => {
-          if (tooltip) tooltip.hidden = true;
-        });
-        nodes.push(circle);
-      }
-    });
-
-    const firstLbl = createSvgEl('text', { x: padL, y: height - 6, fill: 'var(--ag-text-muted, #8a8a94)', 'font-size': '9.5' });
-    if (firstLbl) firstLbl.textContent = formatMonthDayTime(samples[0].ts || samples[0].createdAt) || '#1';
-    const lastLbl = createSvgEl('text', { x: width - padR, y: height - 6, 'text-anchor': 'end', fill: 'var(--ag-text-muted, #8a8a94)', 'font-size': '9.5' });
-    if (lastLbl && samples.length > 1) lastLbl.textContent = formatMonthDayTime(samples[samples.length - 1].ts || samples[samples.length - 1].createdAt) || `#${samples.length}`;
-    if (firstLbl) nodes.push(firstLbl);
-    if (lastLbl) nodes.push(lastLbl);
-
-    svg.replaceChildren(...nodes);
-  }
-
-  let lastSpeedGroups = [];
-
-  // =========================================================================
-  // 速度对比页（原型移植）：PK 对比台 + 多系列走势 + 全量排行
-  // =========================================================================
-  let speedPkSelection = [];
-  let speedPkUserCleared = false;
-  let speedPkInitialized = false;
-  let speedRankSort = 'tps';
-  let speedRankQuery = '';
-
-  const SPEED_SERIES_COLORS = ['accent', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'];
-
-  const speedSeriesColor = (index) => `var(--spd-${SPEED_SERIES_COLORS[index % SPEED_SERIES_COLORS.length]})`;
-
-  let speedAlgorithm = 'median';
-
-  const speedResolvedMetrics = (group) => {
-    const empty = { tps: null, ttft: null, duration: null };
-    if (!group) return empty;
-    const samples = Array.isArray(group.samples) ? group.samples : [];
-    const meanOf = (pick) => {
-      const list = samples.map(pick).map(Number).filter(v => Number.isFinite(v) && v > 0);
-      return list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
-    };
-    const medianTps = Number.isFinite(group.medianTps) ? group.medianTps : null;
-    const medianTtft = Number.isFinite(group.medianTtft) ? group.medianTtft : null;
-    const medianDuration = Number.isFinite(group.medianDuration) ? group.medianDuration : null;
-    let tps = medianTps;
-    let ttft = medianTtft;
-    let duration = medianDuration;
-    if (speedAlgorithm === 'mean') {
-      tps = meanOf(s => s.tps);
-      if (!Number.isFinite(tps)) tps = medianTps;
-      ttft = meanOf(s => s.ttftSec);
-      if (!Number.isFinite(ttft)) ttft = medianTtft;
-      duration = meanOf(s => s.durationSec);
-      if (!Number.isFinite(duration)) duration = medianDuration;
-    } else if (speedAlgorithm === 'composite') {
-      // 综合效率：500 token 等效输出速率 500 / (TTFT + 500 / tok_s)，无 TTFT 时优雅回退
-      if (Number.isFinite(medianTps) && medianTps > 0) {
-        tps = (Number.isFinite(medianTtft) && medianTtft > 0)
-          ? 500 / (medianTtft + 500 / medianTps)
-          : medianTps;
-      }
-    }
-    return { tps, ttft, duration };
-  };
-
-  const speedMetricValue = (group) => {
-    if (!group) return null;
-    const resolved = speedResolvedMetrics(group);
-    if (speedMetric === 'ttft') return Number.isFinite(resolved.ttft) ? resolved.ttft : null;
-    if (speedMetric === 'duration') return Number.isFinite(resolved.duration) ? resolved.duration : null;
-    return Number.isFinite(resolved.tps) ? resolved.tps : null;
-  };
-
-  const speedMetricUnit = () => (speedAlgorithm === 'composite' || speedMetric === 'tps' ? 'tok/s' : 's');
-
-  const speedSampleValue = (sample) => {
-    if (!sample) return null;
-    if (speedMetric === 'ttft') return Number.isFinite(Number(sample.ttftSec)) && Number(sample.ttftSec) > 0 ? Number(sample.ttftSec) : null;
-    if (speedMetric === 'duration') return Number.isFinite(Number(sample.durationSec)) && Number(sample.durationSec) > 0 ? Number(sample.durationSec) : null;
-    const tps = Number(sample.tps);
-    if (!(Number.isFinite(tps) && tps > 0)) return null;
-    if (speedAlgorithm === 'composite') {
-      const ttft = Number(sample.ttftSec);
-      if (Number.isFinite(ttft) && ttft > 0) return 500 / (ttft + 500 / tps);
-    }
-    return tps;
-  };
-
-  const formatSpeedMetricValue = (value) => {
-    if (!Number.isFinite(value)) return '—';
-    return speedMetric === 'tps' ? Number(value).toFixed(1) : `${Number(value).toFixed(2)}s`;
-  };
-
-  const speedEffortShortLabel = (effort) => {
-    const raw = String(effort || '').trim();
-    if (!raw) return '';
-    const zh = formatEffortZh(raw) || '';
-    // formatEffortZh 形如「中（Medium）」，速度对比页严格零括号，只取中文短档位
-    return String(zh).split(/[（(]/)[0].trim();
-  };
-
-  const stripTrailingBracket = (text) => String(text || '').replace(/\s*[（(][^（()）]*[)）]\s*$/, '').trim();
-
-  /**
-   * 速度对比页专用模型显示名：严格零中英文括号，档位用中点连接
-   */
-  const speedDisplayName = (group) => {
-    if (!group) return '';
-    const raw = String(group.productLabel || group.modelLabel || group.modelExactId || '').trim();
-    const base = stripTrailingBracket(raw);
-    const shortEffort = speedEffortShortLabel(group.effort);
-    const composed = [base, shortEffort].filter(Boolean).join(' · ');
-    return composed.replace(/[（()）]/g, '').replace(/\s{2,}/g, ' ').trim();
-  };
-
-  const resolveSpeedCurrentModelId = () => {
-    const latest = state.latest || state.scan?.latest || null;
-    const raw = latest?.modelExactId || latest?.modelLabel || latest?.model || '';
-    return String(raw || '').trim().toLowerCase();
-  };
-
-  const ensureSpeedPkSelection = (groups) => {
-    const validIds = new Set((groups || []).map(g => g.modelExactId));
-    speedPkSelection = speedPkSelection.filter(id => validIds.has(id));
-    if (speedPkSelection.length) return speedPkSelection;
-    // 用户主动清空或逐个删光后绝不自动回填，只有首次未初始化才给默认 3 款
-    if (speedPkUserCleared) return speedPkSelection;
-    const currentId = resolveSpeedCurrentModelId();
-    const picked = [];
-    const currentGroup = groups.find(g => g.modelExactId === currentId);
-    if (currentGroup) picked.push(currentGroup.modelExactId);
-    for (const g of groups) {
-      if (picked.length >= 3) break;
-      if (!picked.includes(g.modelExactId)) picked.push(g.modelExactId);
-    }
-    speedPkSelection = picked.slice(0, 3);
-    speedPkInitialized = true;
-    return speedPkSelection;
-  };
-
-  const renderSpeedPkChips = (groups) => {
-    const wrap = el('speed-pk-chips');
-    if (!wrap) return;
-    wrap.replaceChildren();
-    const picked = ensureSpeedPkSelection(groups);
-    picked.forEach((id, index) => {
-      const group = groups.find(g => g.modelExactId === id);
-      if (!group) return;
-      const chip = document.createElement('span');
-      chip.className = 'ctx-speed-chip';
-      chip.setAttribute('data-pk-id', id);
-      const dot = document.createElement('span');
-      dot.className = 'ctx-speed-chip-dot';
-      dot.style.background = speedSeriesColor(index);
-      const label = document.createElement('span');
-      label.className = 'ctx-speed-chip-label';
-      label.textContent = speedDisplayName(group);
-      const xBtn = document.createElement('button');
-      xBtn.type = 'button';
-      xBtn.className = 'ctx-speed-chip-x';
-      xBtn.textContent = '×';
-      xBtn.setAttribute('aria-label', t('speed.hero.clear'));
-      xBtn.addEventListener('click', (ev) => {
-        ev?.stopPropagation?.();
-        speedPkUserCleared = true;
-speedPkSelection = speedPkSelection.filter(v => v !== id);
-        renderSpeedProto();
-      });
-      chip.appendChild(dot);
-      chip.appendChild(label);
-      chip.appendChild(xBtn);
-      wrap.appendChild(chip);
-    });
-  };
-
-  function renderSpeedPkCards(groups) {
-    const grid = el('speed-pk-cards');
-    const picked = ensureSpeedPkSelection(groups);
-    const pickedGroups = picked.map(id => groups.find(g => g.modelExactId === id)).filter(Boolean);
-    const countEl = el('speed-pk-count');
-    if (countEl) countEl.textContent = String(pickedGroups.length);
-    if (!grid) return;
-    grid.replaceChildren();
-    if (!pickedGroups.length) {
-      const empty = document.createElement('div');
-      empty.className = 'ctx-speed-empty-cell';
-      empty.textContent = t('speed.empty');
-      grid.appendChild(empty);
-      return;
-    }
-    const values = pickedGroups.map(speedMetricValue);
-    const nums = values.filter(v => Number.isFinite(v) && v > 0);
-    const bestValue = nums.length
-      ? (speedMetric === 'tps' ? Math.max(...nums) : Math.min(...nums))
-      : null;
-    const ttftBest = (() => {
-      const list = pickedGroups.map(g => g.medianTtft).filter(v => Number.isFinite(v) && v > 0);
-      return list.length ? Math.min(...list) : null;
-    })();
-    const currentId = resolveSpeedCurrentModelId();
-
-    pickedGroups.forEach((group, index) => {
-      const value = values[index];
-      const isActive = group.modelExactId === currentId;
-      const card = document.createElement('div');
-      card.className = 'ctx-speed-pk-card';
-      card.setAttribute('data-pk-id', group.modelExactId);
-      card.setAttribute('data-pk-rank', String(index));
-      if (isActive) card.setAttribute('data-pk-active', 'true');
-
-      const top = document.createElement('div');
-      top.className = 'ctx-speed-pk-top';
-      // 冠军按当前指标动态判定：tps 越大越快，ttft / duration 越小越快；绝不把 current 硬编码成最快
-      const championId = (() => {
-        const scored = pickedGroups
-          .map((g, i) => ({ id: g.modelExactId, v: values[i] }))
-          .filter(x => Number.isFinite(x.v));
-        if (!scored.length) return null;
-        scored.sort((a, b) => (speedMetric === 'tps' ? b.v - a.v : a.v - b.v));
-        return scored[0].id;
-      })();
-      const isChampion = championId != null && group.modelExactId === championId;
-      if (isChampion) {
-        const badge = document.createElement('span');
-        badge.className = 'ctx-speed-pk-badge';
-        badge.textContent = isActive ? t('speed.hero.fastest') : t('speed.hero.champion');
-        top.appendChild(badge);
-        const base = document.createElement('span');
-        base.className = 'ctx-speed-pk-base';
-        base.textContent = t('speed.hero.base', { x: '1.00' });
-        top.appendChild(base);
-      } else {
-        if (isActive) {
-          const cur = document.createElement('span');
-          cur.className = 'ctx-speed-pk-rank';
-          cur.textContent = t('speed.hero.current');
-          top.appendChild(cur);
-        }
-        const rank = document.createElement('span');
-        rank.className = 'ctx-speed-pk-rank';
-        rank.textContent = t('speed.hero.rankN', { n: index + 1 });
-        top.appendChild(rank);
-        const delta = document.createElement('span');
-        delta.className = 'ctx-speed-pk-rank';
-        if (Number.isFinite(value) && Number.isFinite(bestValue) && bestValue > 0) {
-          const pct = Math.abs(((value - bestValue) / bestValue) * 100);
-          const slower = speedMetric === 'tps' ? value < bestValue : value > bestValue;
-          delta.textContent = slower
-            ? t('speed.hero.slower', { pct: pct.toFixed(1) })
-            : t('speed.hero.faster', { pct: pct.toFixed(1) });
-        } else {
-          delta.textContent = '—';
-        }
-        top.appendChild(delta);
-      }
-      card.appendChild(top);
-
-      const name = document.createElement('div');
-      name.className = 'ctx-speed-pk-name';
-      name.textContent = speedDisplayName(group);
-      name.title = speedDisplayName(group);
-      card.appendChild(name);
-
-      const sub = document.createElement('div');
-      sub.className = 'ctx-speed-pk-sub';
-      const vendorText = String(group.vendor || '').trim();
-      const effortText = String(group.effort || '').trim();
-      sub.textContent = [vendorText, effortText].filter(Boolean).join(' · ') || String(group.productKey || '');
-      card.appendChild(sub);
-
-      const valueEl = document.createElement('div');
-      valueEl.className = 'ctx-speed-pk-value';
-      valueEl.textContent = formatSpeedMetricValue(value);
-      const unit = document.createElement('span');
-      unit.className = 'ctx-speed-pk-unit';
-      unit.textContent = speedMetricUnit();
-      valueEl.appendChild(unit);
-      card.appendChild(valueEl);
-
-      const bar = document.createElement('div');
-      bar.className = 'ctx-speed-pk-bar';
-      const fill = document.createElement('div');
-      fill.className = 'ctx-speed-pk-bar-fill';
-      const ratio = Number.isFinite(value) && Number.isFinite(bestValue) && Math.max(...nums, 0) > 0
-        ? (speedMetric === 'tps'
-          ? Math.max(0.04, Math.min(1, value / Math.max(...nums)))
-          : Math.max(0.04, Math.min(1, Math.max(...nums) > 0 ? (1 - value / Math.max(...nums)) : 0.04)))
-        : 0.04;
-      fill.style.width = `${Math.round(ratio * 100)}%`;
-      fill.style.background = speedSeriesColor(index);
-      bar.appendChild(fill);
-      card.appendChild(bar);
-
-      const metrics = document.createElement('div');
-      metrics.className = 'ctx-speed-pk-metrics';
-      const addMetricRow = (labelKey, valueText, extraNode) => {
-        const row = document.createElement('div');
-        row.className = 'ctx-speed-pk-metric';
-        const lbl = document.createElement('span');
-        lbl.textContent = t(labelKey);
-        const val = document.createElement('b');
-        val.textContent = valueText;
-        if (extraNode) val.appendChild(extraNode);
-        row.appendChild(lbl);
-        row.appendChild(val);
-        metrics.appendChild(row);
-      };
-      const ttftExtra = (Number.isFinite(ttftBest) && Number.isFinite(group.medianTtft) && group.medianTtft === ttftBest)
-        ? (() => {
-          const pill = document.createElement('span');
-          pill.className = 'ctx-speed-tag ctx-speed-tag-accent';
-          pill.textContent = ` · ${t('speed.hero.firstBest')}`;
-          return pill;
-        })()
-        : null;
-      addMetricRow('speed.hero.ttft', Number.isFinite(group.medianTtft) ? `${Number(group.medianTtft).toFixed(1)}s` : '—', ttftExtra);
-      addMetricRow('speed.hero.medianOut', Number.isFinite(group.medianOutputTokens) ? `${Math.round(group.medianOutputTokens).toLocaleString()} tok` : '—');
-      const sampleExtra = group.lowSample
-        ? (() => {
-          const pill = document.createElement('span');
-          pill.className = 'ctx-speed-pill-low';
-          pill.textContent = ` · ${t('speed.hero.lowSample', { n: group.count })}`;
-          return pill;
-        })()
-        : null;
-      addMetricRow('speed.hero.samples',
-        group.lowSample ? '' : t('speed.hero.sampleCount', { n: group.count }),
-        sampleExtra);
-      card.appendChild(metrics);
-
-      card.addEventListener('click', () => {
-        if (speedPkSelection.includes(group.modelExactId)) return;
-        speedPkSelection = [...speedPkSelection, group.modelExactId];
-        renderSpeedProto();
-      });
-      grid.appendChild(card);
-    });
-  }
-
-  function speedTrendLegendSuffixes(groups) {
-    const byName = new Map();
-    for (const group of groups) {
-      const name = speedDisplayName(group);
-      if (!byName.has(name)) byName.set(name, []);
-      byName.get(name).push(group.modelExactId);
-    }
-    const suffixes = new Map();
-    const used = new Set(byName.keys());
-    for (const [name, ids] of byName) {
-      if (ids.length < 2) continue;
-      const tails = ids.map(id => id.replace(/[（）()]/g, '').split(/[-_:/]+/).pop().slice(-16));
-      ids.slice().sort().forEach((id, index) => {
-        const tail = tails[ids.indexOf(id)];
-        let suffix = tail && tails.indexOf(tail) === tails.lastIndexOf(tail) ? tail : `#${index + 1}`;
-        while (used.has(`${name} · ${suffix}`)) suffix += ` · #${index + 1}`;
-        used.add(`${name} · ${suffix}`);
-        suffixes.set(id, ` · ${suffix}`);
-      });
-    }
-    return suffixes;
-  }
-
-  const SPEED_MINUTE_MS = 60000;
-  const SPEED_HOUR_MS = 60 * SPEED_MINUTE_MS;
-  const speedLocalDay = (timestamp) => {
-    const ts = timestamp - new Date(timestamp).getTimezoneOffset() * SPEED_MINUTE_MS;
-    return Math.floor(ts / 86400000);
-  };
-  const speedLocalHour = (ts) => {
-    const date = new Date(ts);
-    return ts - date.getMinutes() * SPEED_MINUTE_MS - date.getSeconds() * 1000 - date.getMilliseconds();
-  };
-
-  function buildSpeedTrend(picked) {
-    const days = new Set();
-    let first = Infinity;
-    let last = -Infinity;
-    const series = picked.map((group, index) => {
-      const points = [];
-      for (const sample of group.samples || []) {
-        const ts = Number(sample.ts);
-        const val = speedSampleValue(sample);
-        if (!(ts > 0 && Number.isFinite(ts) && Number.isFinite(val))) continue;
-        days.add(speedLocalDay(ts));
-        first = Math.min(first, ts);
-        last = Math.max(last, ts);
-        points.push({ ts, val });
-      }
-      return { group, color: speedSeriesColor(index), points };
-    }).filter(entry => entry.points.length);
-    const granularity = last - first > 90 * 86400000 ? 'week'
-      : days.size > 2 ? 'day' : last - first >= SPEED_HOUR_MS ? 'hour' : 'sample';
-    const bucketKey = granularity === 'week' ? (ts => Math.floor((speedLocalDay(ts) + 3) / 7) * 7 - 3)
-      : granularity === 'day' ? speedLocalDay : speedLocalHour;
-    for (const entry of series) {
-      if (granularity !== 'sample') {
-        const buckets = new Map();
-        for (const { ts, val } of entry.points) {
-          const key = bucketKey(ts);
-          if (!buckets.has(key)) buckets.set(key, []);
-          buckets.get(key).push(val);
-        }
-        entry.points = Array.from(buckets, ([ts, values]) => {
-          const val = speedAlgorithm === 'mean'
-            ? values.reduce((sum, value) => sum + value, 0) / values.length
-            : computeMedian(values);
-          return { ts, val };
-        });
-      }
-      entry.points.sort((a, b) => a.ts - b.ts);
-      if (entry.points.length >= 4) {
-        const sortedVals = entry.points.map(point => point.val).sort((a, b) => a - b);
-        const index = Math.min(sortedVals.length - 1, Math.floor(sortedVals.length * 0.95));
-        const cap = sortedVals[index];
-        for (const pt of entry.points) {
-          if (pt.val > cap) pt.val = cap;
-        }
-      }
-    }
-    return { granularity, series };
-  }
-
-  function speedTrendTimeAxis(granularity, min, max, maxTicks) {
-    const span = max - min;
-    const unit = granularity === 'week' ? 7 : granularity === 'day' ? 1 : SPEED_HOUR_MS;
-    const step = granularity === 'sample'
-      ? ([1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000]
-        .find(interval => interval >= span / (maxTicks - 1)) || 900000)
-      : Math.max(1, Math.ceil(span / unit / (maxTicks - 1))) * unit;
-    const count = Math.max(3, Math.ceil(span / step) + 1);
-    const ticks = Array.from({ length: count }, (_, index) => min + step * index);
-    const twoDigits = (value) => String(value).padStart(2, '0');
-    const dateLabel = (month, day) => `${twoDigits(month + 1)}-${twoDigits(day)}`;
-    const today = speedLocalDay(Date.now());
-    const format = (ts, full = false) => {
-      if (granularity === 'day' || granularity === 'week') {
-        const date = new Date(ts * 86400000);
-        return ts === today ? t('speed.trend.today') : dateLabel(date.getUTCMonth(), date.getUTCDate());
-      }
-      const date = new Date(ts);
-      const time = `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
-      const withSeconds = granularity === 'sample' && (step < SPEED_MINUTE_MS || full);
-      const clock = withSeconds ? `${time}:${twoDigits(date.getSeconds())}` : time;
-      return full ? `${dateLabel(date.getMonth(), date.getDate())} · ${clock}` : clock;
-    };
-    return { ticks, end: ticks[ticks.length - 1], format };
-  }
-
-  function renderSpeedTrendLegend(series, suffixes) {
-    const legend = el('speed-trend-legend');
-    const titleEl = el('speed-trend-title');
-    if (titleEl) {
-      const key = speedMetric === 'ttft'
-        ? 'speed.trend.titleTtft'
-        : (speedMetric === 'duration' ? 'speed.trend.titleDuration' : 'speed.trend.title');
-      titleEl.textContent = t(key);
-    }
-    if (!legend) return;
-    legend.replaceChildren();
-    for (const { group, color } of series) {
-      const item = document.createElement('span');
-      item.className = 'ctx-speed-legend-item';
-      const line = document.createElement('span');
-      line.className = 'ctx-speed-legend-line';
-      line.style.background = color;
-      const text = document.createElement('span');
-      text.textContent = speedDisplayName(group);
-      text.textContent += suffixes.get(group.modelExactId) || '';
-      item.appendChild(line);
-      item.appendChild(text);
-      legend.appendChild(item);
-    }
-  }
-
-  function renderSpeedMultiSeriesChart(series, granularity, suffixes) {
-    const svg = el('speed-line-svg');
-    const wrap = el('speed-line-chart-wrap');
-    if (!svg || !wrap) return;
-    // 测试沙箱没有 createElementNS，保留既有单模型折线图节点，避免破坏既有断言
-    if (typeof document?.createElementNS !== 'function') return;
-    wrap.hidden = !series.length;
-    const W = Math.max(220, wrap.clientWidth || 520);
-    const H = 200, PAD_L = 40, PAD_R = 32, PAD_T = 12, PAD_B = 27;
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.replaceChildren();
-    const emptyEl = el('speed-line-empty');
-    if (emptyEl) emptyEl.hidden = series.length > 0;
-    const foot = el('speed-trend-foot');
-    foot?.replaceChildren();
-    const tooltip = el('speed-line-tooltip');
-    if (tooltip) {
-      tooltip.hidden = true;
-      svg.onpointermove = null;
-      svg.onpointerleave = null;
-    }
-    if (!series.length) return;
-
-    let rawMin = Infinity;
-    let rawMax = -Infinity;
-    const timestamps = new Set();
-    for (const { points } of series) {
-      for (const { ts, val } of points) {
-        timestamps.add(ts);
-        rawMin = Math.min(rawMin, val);
-        rawMax = Math.max(rawMax, val);
-      }
-    }
-    const sortedTimes = Array.from(timestamps).sort((a, b) => a - b);
-    const minTs = sortedTimes[0];
-    const plotW = W - PAD_L - PAD_R;
-    const axis = speedTrendTimeAxis(granularity, minTs, sortedTimes[sortedTimes.length - 1],
-      Math.max(3, Math.min(7, Math.floor(plotW / 57) + 1)));
-    const span = Math.max(rawMax - rawMin, 1);
-    // Y 轴下限严格锁死 0，绝不出现负数刻度
-    const yMin = Math.max(0, rawMin - span * 0.15);
-    const yMax = Math.max(yMin + 1, rawMax + span * 0.15);
-    const xOf = ts => PAD_L + ((ts - minTs) / (axis.end - minTs)) * plotW;
-    const yOf = v => PAD_T + (1 - (v - yMin) / Math.max(1e-6, yMax - yMin)) * (H - PAD_T - PAD_B);
-
-    // 网格与 Y 轴刻度
-    for (let i = 0; i <= 3; i++) {
-      const v = yMin + ((yMax - yMin) * i) / 3;
-      const y = yOf(v);
-      svg.appendChild(createSvgEl('line', { x1: PAD_L, x2: W - PAD_R, y1: y, y2: y, class: 'ctx-speed-gridline' }));
-      const label = createSvgEl('text', { x: PAD_L - 7, y: y + 3, 'text-anchor': 'end', class: 'ctx-speed-y-tick' });
-      label.textContent = speedMetric === 'tps' ? v.toFixed(0) : v.toFixed(1);
-      svg.appendChild(label);
-    }
-
-    for (const ts of axis.ticks) {
-      const x = xOf(ts);
-      svg.appendChild(createSvgEl('line', { x1: x, x2: x, y1: H - PAD_B, y2: H - PAD_B + 5, class: 'ctx-speed-gridline' }));
-      const label = createSvgEl('text', { x, y: H - 8, 'text-anchor': 'middle', class: 'ctx-speed-x-tick' });
-      label.textContent = axis.format(ts);
-      svg.appendChild(label);
-    }
-
-    series.forEach(({ points, color }, index) => {
-      svg.appendChild(createSvgEl('polyline', {
-        fill: 'none', stroke: color, 'stroke-width': index === 0 ? 2 : 1.5,
-        'stroke-linejoin': 'round', 'stroke-linecap': 'round',
-        'stroke-dasharray': index >= SPEED_SERIES_COLORS.length ? '4 3' : null,
-        points: points.map(p => `${xOf(p.ts).toFixed(1)},${yOf(p.val).toFixed(1)}`).join(' ')
-      }));
-      const marks = points.length <= 16 ? points : points.slice(-1);
-      for (const point of marks) {
-        svg.appendChild(createSvgEl('circle', { cx: xOf(point.ts), cy: yOf(point.val), r: 2.5, fill: color }));
-      }
-    });
-
-    if (tooltip) {
-      const byTime = new Map();
-      for (const { group, color, points } of series) {
-        const label = speedDisplayName(group) + (suffixes.get(group.modelExactId) || '');
-        for (const point of points) {
-          if (!byTime.has(point.ts)) byTime.set(point.ts, []);
-          byTime.get(point.ts).push({ label, color, val: point.val });
-        }
-      }
-      svg.onpointermove = (ev) => {
-        const rect = svg.getBoundingClientRect();
-        if (!rect.width) return;
-        const offset = ev.clientX - rect.left;
-        const ratioX = (offset * W / rect.width - PAD_L) / plotW;
-        const ts = minTs + ratioX * (axis.end - minTs);
-        let nearest = minTs;
-        for (let index = 1; index < sortedTimes.length; index++) {
-          const time = sortedTimes[index];
-          if (Math.abs(time - ts) >= Math.abs(nearest - ts)) break;
-          nearest = time;
-        }
-        const stamp = document.createElement('strong');
-        stamp.textContent = axis.format(nearest, true);
-        tooltip.replaceChildren(stamp);
-        for (const { label, color, val } of byTime.get(nearest)) {
-          const row = document.createElement('div');
-          row.className = 'ctx-speed-tooltip-row';
-          const swatch = document.createElement('i');
-          swatch.style.background = color;
-          const name = document.createElement('span');
-          name.textContent = label;
-          const value = document.createElement('b');
-          value.textContent = formatSpeedMetricValue(val);
-          row.append(swatch, name, value);
-          tooltip.appendChild(row);
-        }
-        tooltip.hidden = false;
-        tooltip.style.left = `${Math.round(Math.max(4, Math.min(rect.width - tooltip.offsetWidth - 4, offset)))}px`;
-        tooltip.style.top = '6px';
-      };
-      svg.onpointerleave = () => { tooltip.hidden = true; };
-    }
-
-    if (foot) {
-      const note = document.createElement('span');
-      note.textContent = t(`speed.trend.granularity.${granularity}`);
-      foot.appendChild(note);
-      const primary = series[0];
-      if (primary && primary.points.length >= 2) {
-        const vals = primary.points.map(p => p.val);
-        const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-        const variance = vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length;
-        const cv = mean > 0 ? Math.sqrt(variance) / mean : 0;
-        const stability = Math.max(0, Math.min(100, 100 - cv * 100));
-        const stable = document.createElement('span');
-        stable.textContent = `${String(primary.group.productLabel || '').split('·')[0].trim()} ${t('speed.trend.stability')} · ${stability.toFixed(1)}%`;
-        foot.appendChild(stable);
-      }
-    }
-  }
-
-  function renderSpeedRankRows(groups) {
-    const rowsWrap = el('speed-rank-rows');
-    if (!rowsWrap) return;
-    rowsWrap.replaceChildren();
-    const countEl = el('speed-rank-count');
-    if (countEl) countEl.textContent = t('speed.rank.countTotal', { n: groups.length });
-
-    const query = String(speedRankQuery || '').trim().toLowerCase();
-    let list = groups.filter((g) => {
-      if (!query) return true;
-      const hay = [g.productLabel, g.modelLabel, g.modelExactId, g.vendor, g.effort, g.productKey]
-        .filter(Boolean).join(' ').toLowerCase();
-      return hay.includes(query);
-    });
-    const sorters = {
-      tps: (a, b) => (Number(b.medianTps) || -1) - (Number(a.medianTps) || -1),
-      ttft: (a, b) => (Number.isFinite(a.medianTtft) ? a.medianTtft : Infinity) - (Number.isFinite(b.medianTtft) ? b.medianTtft : Infinity),
-      samples: (a, b) => (Number(b.count) || 0) - (Number(a.count) || 0)
-    };
-    list = list.slice().sort(sorters[speedRankSort] || sorters.tps);
-
-    if (!list.length) {
-      const empty = document.createElement('div');
-      empty.className = 'ctx-speed-empty-cell';
-      empty.textContent = t('speed.rank.empty');
-      rowsWrap.appendChild(empty);
-      return;
-    }
-    const maxTps = list.reduce((m, g) => Math.max(m, Number(g.medianTps) || 0), 0) || 1;
-    const currentId = resolveSpeedCurrentModelId();
-
-    for (const group of list) {
-      const row = document.createElement('div');
-      row.className = 'ctx-speed-rank-row';
-      row.setAttribute('data-rank-id', group.modelExactId);
-
-      const pickWrap = document.createElement('div');
-      pickWrap.className = 'ctx-speed-rank-pick';
-      const check = document.createElement('input');
-      check.type = 'checkbox';
-      check.className = 'ctx-speed-rank-check';
-      check.checked = speedPkSelection.includes(group.modelExactId);
-      check.setAttribute('aria-label', t('speed.rank.colPick'));
-      check.addEventListener('change', () => {
-        if (check.checked) {
-          if (!speedPkSelection.includes(group.modelExactId)) {
-            speedPkSelection = [...speedPkSelection, group.modelExactId];
-          }
-        } else {
-          speedPkUserCleared = true;
-          speedPkSelection = speedPkSelection.filter(v => v !== group.modelExactId);
-        }
-        renderSpeedProto();
-      });
-      const dot = document.createElement('span');
-      dot.className = 'ctx-speed-rank-dot';
-      const dotIdx = speedPkSelection.indexOf(group.modelExactId);
-      dot.style.background = dotIdx >= 0 ? speedSeriesColor(dotIdx) : 'var(--spd-muted)';
-      pickWrap.appendChild(check);
-      pickWrap.appendChild(dot);
-      row.appendChild(pickWrap);
-
-      const modelWrap = document.createElement('div');
-      modelWrap.className = 'ctx-speed-rank-model';
-      const nameEl = document.createElement('span');
-      nameEl.className = 'ctx-speed-rank-name';
-      nameEl.textContent = speedDisplayName(group);
-      modelWrap.appendChild(nameEl);
-      const tags = document.createElement('div');
-      tags.className = 'ctx-speed-rank-tags';
-      const pushTag = (text, accent) => {
-        if (!text) return;
-        const tag = document.createElement('span');
-        tag.className = accent ? 'ctx-speed-tag ctx-speed-tag-accent' : 'ctx-speed-tag';
-        tag.textContent = text;
-        tags.appendChild(tag);
-      };
-      pushTag(group.vendor || '', false);
-      if (group.lowSample) pushTag(t('speed.hero.lowSample', { n: group.count }), false);
-      if (group.modelExactId === currentId) pushTag(t('speed.rank.current').replace('· ', ''), true);
-      modelWrap.appendChild(tags);
-      row.appendChild(modelWrap);
-
-      const distWrap = document.createElement('div');
-      distWrap.className = 'ctx-speed-rank-dist';
-      const bar = document.createElement('div');
-      bar.className = 'ctx-speed-rank-bar';
-      const fill = document.createElement('div');
-      fill.className = 'ctx-speed-rank-bar-fill';
-      fill.style.width = `${Math.max(3, Math.round(((Number(group.medianTps) || 0) / maxTps) * 100))}%`;
-      fill.style.background = speedSeriesColor(Math.max(0, speedPkSelection.indexOf(group.modelExactId)));
-      bar.appendChild(fill);
-      const num = document.createElement('span');
-      num.className = 'ctx-speed-rank-num';
-      num.textContent = Number.isFinite(group.medianTps) ? Number(group.medianTps).toFixed(1) : '—';
-      distWrap.appendChild(bar);
-      distWrap.appendChild(num);
-      row.appendChild(distWrap);
-
-      const metricWrap = document.createElement('div');
-      metricWrap.className = 'ctx-speed-rank-metric';
-      const tpsText = document.createElement('span');
-      tpsText.className = 'ctx-speed-rank-num';
-      tpsText.textContent = Number.isFinite(group.medianTps) ? `${Number(group.medianTps).toFixed(1)} tok/s` : '—';
-      const ttftText = document.createElement('span');
-      ttftText.className = 'ctx-speed-rank-ttft';
-      ttftText.textContent = `TTFT ${Number.isFinite(group.medianTtft) ? `${Number(group.medianTtft).toFixed(1)}s` : '—'}`;
-      const sampleTag = document.createElement('span');
-      sampleTag.className = group.lowSample ? 'ctx-speed-pill-low' : 'ctx-speed-tag';
-      sampleTag.textContent = group.lowSample
-        ? t('speed.hero.lowSample', { n: group.count })
-        : t('speed.hero.samples') + ` ${group.count}`;
-      metricWrap.appendChild(tpsText);
-      metricWrap.appendChild(ttftText);
-      metricWrap.appendChild(sampleTag);
-      row.appendChild(metricWrap);
-
-      rowsWrap.appendChild(row);
-    }
-  }
-
-  function renderSpeedProto() {
-    const groups = Array.isArray(lastSpeedGroups) ? lastSpeedGroups : [];
-    const byId = new Map(groups.map(group => [group.modelExactId, group]));
-    const picked = ensureSpeedPkSelection(groups).map(id => byId.get(id));
-    const { series, granularity } = buildSpeedTrend(picked);
-    const suffixes = speedTrendLegendSuffixes(groups);
-    renderSpeedPkChips(groups);
-    renderSpeedPkCards(groups);
-    renderSpeedTrendLegend(series, suffixes);
-    renderSpeedRankRows(groups);
-    renderSpeedMultiSeriesChart(series, granularity, suffixes);
-  }
-
-  function resetSpeedFilters() {
-    speedRankQuery = '';
-    speedRankSort = 'tps';
-    speedPkUserCleared = false;
-    speedPkSelection = [];
-    const search = el('speed-rank-search');
-    if (search) search.value = '';
-    const sortWrap = el('speed-rank-sort');
-    if (sortWrap) {
-      for (const btn of Array.from(sortWrap.children || [])) {
-        const on = btn.getAttribute?.('data-rank-sort') === 'tps';
-        btn.classList?.toggle?.('active', on);
-        btn.setAttribute?.('aria-pressed', on ? 'true' : 'false');
-      }
-    }
-    speedRangeDays = '7';
-    speedDateRange = null;
-    speedOriginFilter = 'all';
-    speedMetric = 'tps';
-    speedAlgorithm = 'median';
-    const dateErrorEl = el('speed-date-error');
-    if (dateErrorEl) dateErrorEl.hidden = true;
-    const syncSegActive = (map, activeId) => {
-      for (const id of Object.keys(map)) {
-        const btn = el(id);
-        if (!btn) continue;
-        const on = id === activeId;
-        btn.classList?.toggle?.('active', on);
-        btn.setAttribute?.('aria-pressed', on ? 'true' : 'false');
-      }
-    };
-    syncSegActive(SPEED_RANGE_MAP, 'speed-range-7d');
-    syncSegActive(SPEED_ORIGIN_MAP, 'speed-origin-all');
-    syncSegActive(SPEED_METRIC_MAP, 'speed-metric-tps');
-    syncSegActive(SPEED_ALGO_MAP, 'speed-algo-median');
-    renderSpeedComparisonTab();
-  }
-
-  function exportSpeedCsv() {
-    const groups = Array.isArray(lastSpeedGroups) ? lastSpeedGroups : [];
-    if (!groups.length) return;
-    const header = ['model', 'samples', 'medianTps', 'medianTtft', 'medianDuration', 'medianOutputTokens', 'lowSample'];
-    const lines = [header.join(',')].concat(groups.map(g => [
-      `"${String(g.productLabel || g.modelExactId || '').replace(/"/g, '""')}"`,
-      g.count,
-      Number.isFinite(g.medianTps) ? g.medianTps : '',
-      Number.isFinite(g.medianTtft) ? g.medianTtft : '',
-      Number.isFinite(g.medianDuration) ? g.medianDuration : '',
-      Number.isFinite(g.medianOutputTokens) ? g.medianOutputTokens : '',
-      g.lowSample ? 'true' : 'false'
-    ].join(',')));
-    const csv = lines.join('\n');
-    try {
-      const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `speed-${speedRangeDays}d.csv`;
-      a.style.display = 'none';
-      (document.body || document.documentElement)?.appendChild?.(a);
-      a.click?.();
-      a.remove?.();
-      setTimeout(() => { try { URL.revokeObjectURL(url); } catch { } }, 4000);
-    } catch {
-      try { void navigator?.clipboard?.writeText?.(csv); } catch { }
-    }
-    showSpeedToast(t('speed.rank.exportOk', { n: groups.length }));
-  }
-
-  function showSpeedToast(text) {
-    const toast = el('cli-launch-toast');
-    if (!toast) return;
-    toast.hidden = false;
-    toast.setAttribute?.('data-tone', 'info');
-    toast.textContent = text;
-    if (toast.__speedTimer) clearTimeout(toast.__speedTimer);
-    toast.__speedTimer = setTimeout(() => { toast.hidden = true; }, 2600);
-  }
-
-  function renderSpeedComparisonTab() {
-    const rangeForm = el('speed-custom-dates');
-    if (rangeForm) rangeForm.hidden = speedRangeDays !== 'custom';
-    const customButton = el('speed-range-custom');
-    if (customButton) setPillActive(customButton, speedRangeDays === 'custom');
-    const mergedCalls = mergeAvailableSpeedCalls();
-    const bounds = speedRangeDays === 'custom' ? parseSpeedDateRange?.(speedDateRange) : null;
-    const groups = typeof summarizeSpeedByModel === 'function'
-      ? summarizeSpeedByModel(mergedCalls, {
-        days: speedRangeDays,
-        calendarDays: true,
-        fullHistory: true,
-        ...(bounds || {}),
-        origin: speedOriginFilter,
-        metric: speedMetric,
-        cascadeModelConfigs: state.cascadeModelConfigs || state.scan?.cascadeModelConfigs || []
-      })
-      : [];
-    lastSpeedGroups = groups;
-
-    renderSpeedBarChart(groups);
-
-    if (!selectedSpeedExactModelId || !groups.some(g => g.modelExactId === selectedSpeedExactModelId)) {
-      selectedSpeedExactModelId = groups[0]?.modelExactId || null;
-    }
-    const chosenGroup = groups.find(g => g.modelExactId === selectedSpeedExactModelId) || null;
-    const speedDropLabel = el('speed-model-dropdown-label');
-    if (speedDropLabel) {
-      if (chosenGroup) {
-        speedDropLabel.textContent = formatProductDisplayWithEffort(chosenGroup.productLabel, chosenGroup.effort);
-      } else {
-        speedDropLabel.textContent = t('speed.lineNoModel');
-      }
-    }
-
-    if (!speedModelDropdownCtrl && typeof initDropdownController === 'function' && el('speed-model-dropdown-wrap')) {
-      speedModelDropdownCtrl = initDropdownController({
-        wrapId: 'speed-model-dropdown-wrap',
-        triggerId: 'speed-model-dropdown-trigger',
-        labelId: 'speed-model-dropdown-label',
-        menuId: 'speed-model-dropdown-menu',
-        emptyLabel: () => t('speed.lineNoModel'),
-        searchPlaceholder: () => t('dropdown.speedSearch'),
-        emptyText: () => t('dropdown.speedEmpty'),
-        getSelectedValue: () => selectedSpeedExactModelId || '',
-        onSelect: (opt) => {
-          const val = opt?.value || '';
-          if (!val) return;
-          selectedSpeedExactModelId = val;
-          renderSpeedComparisonTab();
-        },
-        getOptions: () => lastSpeedGroups.map(g => {
-          return {
-            value: g.modelExactId,
-            label: formatProductDisplayWithEffort(g.productLabel, g.effort),
-            displayRight: t('speed.samples', { n: g.count })
-          };
-        })
-      });
-    } else if (speedModelDropdownCtrl && typeof speedModelDropdownCtrl.refresh === 'function') {
-      speedModelDropdownCtrl.refresh();
-    }
-
-    if (typeof document.createElementNS !== 'function') renderSpeedLineChart(chosenGroup);
-    // 原型化 PK 台 / 多系列走势 / 全量排行
-    try { renderSpeedProto(); } catch { }
-  }
-
-  const SPEED_RANGE_MAP = {
-    'speed-range-1d': '1', 'speed-range-3d': '3', 'speed-range-5d': '5', 'speed-range-7d': '7',
-    'speed-range-30d': '30', 'speed-range-all': 'all'
-  };
-  const SPEED_ORIGIN_MAP = { 'speed-origin-all': 'all', 'speed-origin-chat': 'chat' };
-  const SPEED_ALGO_MAP = { 'speed-algo-median': 'median', 'speed-algo-mean': 'mean', 'speed-algo-composite': 'composite' };
-  bindSpeedFilterGroup(SPEED_ALGO_MAP, v => { speedAlgorithm = v; });
-
-  const SPEED_METRIC_MAP = { 'speed-metric-tps': 'tps', 'speed-metric-ttft': 'ttft', 'speed-metric-duration': 'duration' };
-
-  function bindSpeedFilterGroup(map, onPick) {
-    const ids = Object.keys(map);
-    ids.forEach(id => {
-      el(id)?.addEventListener('click', () => {
-        const val = map[id];
-        onPick(val);
-        ids.forEach(k => setPillActive(el(k), map[k] === val));
-        renderSpeedComparisonTab();
-      });
-    });
-  }
-
-  bindSpeedFilterGroup(SPEED_RANGE_MAP, v => { speedRangeDays = v; });
-  el('speed-range-custom')?.addEventListener('click', () => {
-    const form = el('speed-custom-dates');
-    if (!form) return;
-    form.hidden = false;
-    const start = el('speed-date-start');
-    const end = el('speed-date-end');
-    if (speedDateRange) {
-      start.value = speedDateRange.start;
-      end.value = speedDateRange.end;
-    }
-    start.focus();
-  });
-  el('speed-custom-dates')?.addEventListener('submit', event => {
-    event.preventDefault();
-    const range = { start: el('speed-date-start').value.trim(), end: el('speed-date-end').value.trim() };
-    const error = el('speed-date-error');
-    const valid = Boolean(parseSpeedDateRange?.(range));
-    error.hidden = valid;
-    if (!valid) return;
-    speedDateRange = range;
-    speedRangeDays = 'custom';
-    syncAllViewPrefControlsUi();
-    renderSpeedComparisonTab();
-  });
-  bindSpeedFilterGroup(SPEED_ORIGIN_MAP, v => { speedOriginFilter = v; });
-  bindSpeedFilterGroup(SPEED_METRIC_MAP, v => { speedMetric = v; });
-
-  // 原型交互：搜索 / 排序 / 清空 / 添加 / 导出 / 重置
-  el('speed-rank-search')?.addEventListener('input', (e) => {
-    speedRankQuery = String(e?.target?.value || '');
-    renderSpeedRankRows(Array.isArray(lastSpeedGroups) ? lastSpeedGroups : []);
-  });
-  el('speed-rank-sort')?.addEventListener('click', (e) => {
-    const btn = e?.target?.closest?.('[data-rank-sort]');
-    const next = btn?.getAttribute?.('data-rank-sort');
-    if (!next) return;
-    speedRankSort = next;
-    const wrap = el('speed-rank-sort');
-    for (const child of Array.from(wrap?.children || [])) {
-      const on = child.getAttribute?.('data-rank-sort') === next;
-      child.classList?.toggle?.('active', on);
-      child.setAttribute?.('aria-pressed', on ? 'true' : 'false');
-    }
-    renderSpeedRankRows(Array.isArray(lastSpeedGroups) ? lastSpeedGroups : []);
-  });
-  el('speed-pk-clear')?.addEventListener('click', () => {
-    speedPkUserCleared = true;
-    speedPkSelection = [];
-    renderSpeedProto();
-  });
-  el('speed-pk-add')?.addEventListener('click', () => {
-    const search = el('speed-rank-search');
-    search?.focus?.();
-    search?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-  });
-  el('speed-rank-export')?.addEventListener('click', () => { exportSpeedCsv(); });
-  el('speed-rank-reset')?.addEventListener('click', () => { resetSpeedFilters(); });
-
   applyContextViewVisibility();
 
-  const UNLOCK_POST_URL = 'https://linux.do/t/topic/3117832';
-  let unlockToastTimer = null;
-
-  function showUnlockToast(msg) {
-    if (!unlockLinkToast) return;
-    if (unlockToastTimer) clearTimeout(unlockToastTimer);
-    unlockLinkToast.textContent = msg;
-    unlockLinkToast.style.display = 'block';
-    unlockToastTimer = setTimeout(() => {
-      unlockLinkToast.style.display = 'none';
-    }, 4500);
-  }
-
-  async function openUnlockAuthorPost() {
-    let opened = false;
-    try {
-      if (window.contextMeterAPI?.openExternal) {
-        const res = await window.contextMeterAPI.openExternal(UNLOCK_POST_URL);
-        if (res && res.ok) opened = true;
-      }
-    } catch { }
-
-    if (!opened) {
-      try {
-        const w = window.open(UNLOCK_POST_URL, '_blank');
-        if (w) opened = true;
-      } catch { }
-    }
-
-    if (opened) {
-      showUnlockToast(t('models.linkOpened'));
-    } else {
-      copyUnlockPostUrl(true);
-    }
-  }
-
-  function copyUnlockPostUrl(fromFailedOpen = false) {
-    let copied = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(UNLOCK_POST_URL);
-        copied = true;
-      }
-    } catch { }
-    if (!copied) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = UNLOCK_POST_URL;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        copied = true;
-      } catch { }
-    }
-    showUnlockToast(fromFailedOpen
-      ? t('models.linkCopyFallback')
-      : t('models.copyOk'));
-  }
-
-  linkUnlockAuthor?.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    void openUnlockAuthorPost();
-  });
-
-  linkUnlockAuthor?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      e.stopPropagation();
-      void openUnlockAuthorPost();
-    }
-  });
-
-  btnCopyUnlockLink?.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    copyUnlockPostUrl(false);
-  });
-
   // -------------------------------------------------------------
+  // 模块 3.5: 系统增强、提示词档位与推荐配置控制器
   // -------------------------------------------------------------
-  // 模块 1.5: 插件面板语言 (Context Meter) 与客户端语言 (Antigravity)
-  // -------------------------------------------------------------
-  const panelLangBtns = {
-    'zh-CN': el('btn-panel-lang-zh-CN'),
-    'zh-TW': el('btn-panel-lang-zh-TW'),
-    en: el('btn-panel-lang-en')
-  };
-  const panelTopLangBtns = {
-    'zh-CN': el('btn-top-lang-zh-CN'),
-    'zh-TW': el('btn-top-lang-zh-TW'),
-    en: el('btn-top-lang-en')
-  };
-  const panelLangSaveBadge = el('panel-lang-save-badge');
-  const btnClientLangZhCn = el('btn-client-lang-zh-CN');
-  const btnClientLangEn = el('btn-client-lang-en');
-  let selectedClientLanguage = null;
-  let clientLangExplicitlyPicked = false;
-  let isClientLangBusy = false;
-  let hasExplicitPanelLanguage = Boolean(resolveExplicitPanelLanguagePref());
-
-  function syncPanelLanguageButtons(lang) {
-    const normalized = normalizePanelLanguage(lang);
-    for (const [k, btn] of Object.entries(panelLangBtns)) {
-      if (!btn) continue;
-      const active = k === normalized;
-      if (active) addClass(btn, 'active');
-      else removeClass(btn, 'active');
-      btn.setAttribute?.('aria-pressed', String(active));
-    }
-    for (const [k, btn] of Object.entries(panelTopLangBtns)) {
-      if (!btn) continue;
-      const active = k === normalized;
-      if (active) addClass(btn, 'active');
-      else removeClass(btn, 'active');
-      btn.setAttribute?.('aria-pressed', String(active));
-      btn.setAttribute?.('aria-selected', String(active));
-    }
-  }
-
-  function syncClientLanguageButtons() {
-    const activeClientLang = selectedClientLanguage || (currentChineseEnabled ? 'zh-CN' : 'en');
-    const isZh = activeClientLang === 'zh-CN';
-    if (btnClientLangZhCn) {
-      if (isZh) addClass(btnClientLangZhCn, 'active');
-      else removeClass(btnClientLangZhCn, 'active');
-      btnClientLangZhCn.setAttribute?.('aria-pressed', String(isZh));
-    }
-    if (btnClientLangEn) {
-      if (!isZh) addClass(btnClientLangEn, 'active');
-      else removeClass(btnClientLangEn, 'active');
-      btnClientLangEn.setAttribute?.('aria-pressed', String(!isZh));
-    }
-  }
-
-  async function applyPanelLanguage(lang, opts = {}) {
-    const nextLang = normalizePanelLanguage(lang);
-    const persist = opts.persist !== false;
-    setPanelLanguageInternal(nextLang);
-    syncPanelLanguageButtons(nextLang);
-    applyStaticPanelTranslations(shadow);
-    if (radialShadow) {
-      applyStaticPanelTranslations(radialShadow);
-    }
-    if (composerSummary && composerSummary.parentElement !== shadow) {
-      applyStaticPanelTranslations(composerSummary);
-    }
-    const hsRoot = hostSettingsCtrl?.getPageRoot?.();
-    if (hsRoot && hsRoot !== shadow) {
-      applyStaticPanelTranslations(hsRoot);
-    }
-    syncHostSettingsUi();
-    renderComposerStatusBar();
-
-    try {
-      if (colorDrawerArrow && colorDrawerBody) {
-        const open = colorDrawerBody.style.display === 'block';
-        colorDrawerArrow.textContent = open ? t('drawer.colors.collapse') : t('drawer.colors.expand');
-      }
-      if (drawerArrow && drawerBody) {
-        const open = drawerBody.style.display === 'block';
-        drawerArrow.textContent = open ? t('session.techDrawer.collapse') : t('session.techDrawer.expand');
-      }
-      if (tokenColorDrawerArrow && tokenColorDrawerBody) {
-        const open = tokenColorDrawerBody.style.display === 'block';
-        tokenColorDrawerArrow.textContent = open ? t('drawer.colors.collapse') : t('drawer.colors.expand');
-      }
-      if (cardDrawerArrow && cardDrawerBody) {
-        const open = cardDrawerBody.style.display === 'block';
-        cardDrawerArrow.textContent = open ? t('session.techDrawer.collapse') : t('session.techDrawer.expand');
-      }
-      if (unlockDrawerArrow && unlockDrawerBody) {
-        const open = unlockDrawerBody.style.display === 'block';
-        unlockDrawerArrow.textContent = open ? t('drawer.collapse') : t('drawer.expand');
-      }
-      if (proxyDrawerArrow && proxyDrawerBody) {
-        const open = proxyDrawerBody.style.display === 'block';
-        proxyDrawerArrow.textContent = open ? t('drawer.shortCollapse') : t('drawer.shortExpand');
-      }
-      if (chineseDrawerArrow && chineseDrawerBody) {
-        const open = chineseDrawerBody.style.display === 'block';
-        chineseDrawerArrow.textContent = open ? t('drawer.collapse') : t('drawer.expand');
-      }
-      const btnCostDet = el('btn-cost-details-toggle');
-      const costDetBody = el('cost-details-pane');
-      if (btnCostDet && costDetBody) {
-        const open = costDetBody.style.display === 'block';
-        btnCostDet.textContent = open ? t('cost.btnCollapse') : t('cost.btnExpand');
-      }
-      const btnPlanDet = el('btn-plan-detail-toggle');
-      if (btnPlanDet) {
-        btnPlanDet.textContent = planDetailExpanded ? t('plan.detail.toggleClose') : t('plan.detail.toggleOpen');
-      }
-    } catch { }
-    try { if (typeof applyTheme === 'function') applyTheme(); } catch { }
-    try { render(); } catch { }
-    try { renderSessionCost(); } catch { }
-    try { if (typeof renderQuotaBoard === 'function') renderQuotaBoard(); } catch { }
-    try { renderHeaderModelDropdown(); } catch { }
-    try { renderModelSettingsTab(); } catch { }
-    try { renderSpeedComparisonTab(); } catch { }
-    try { if (currentUnlockStatus) { renderClientStatusBar(); renderCompactSessionCard(); } } catch { }
-    try {
-      if (typeof renderPlanDetail === 'function' && ANTIGRAVITY_TOKEN_DATA?.planStatus) {
-        renderPlanDetail(ANTIGRAVITY_TOKEN_DATA.planStatus);
-      } else {
-        const pv = el('plan-summary-price-val');
-        if (pv && /^\$19\.99\/(月|mo)$/.test(String(pv.textContent || '').trim())) {
-          pv.textContent = `$19.99${t('plan.summary.perMonth')}`;
-        }
-      }
-      const countryInp = el('input-custom-country');
-      if (countryInp && countryInp.value) {
-        const locCountry = localizeRegionDisplayValue(countryInp.value);
-        if (locCountry) countryInp.value = locCountry;
-      }
-      const regInp = el('input-custom-region');
-      if (regInp && regInp.value) {
-        const locReg = localizeRegionDisplayValue(regInp.value);
-        if (locReg) regInp.value = locReg;
-      }
-      if (typeof refreshRegionPresetSelectOptions === 'function') refreshRegionPresetSelectOptions();
-      if (typeof refreshDirectPlanTierDisplay === 'function') refreshDirectPlanTierDisplay();
-      if (typeof refreshDirectCountryDisplay === 'function') refreshDirectCountryDisplay();
-      if (typeof refreshDirectRegionDisplay === 'function') refreshDirectRegionDisplay();
-      if (typeof refreshDirectCurrencyDisplay === 'function') refreshDirectCurrencyDisplay();
-      if (typeof refreshValidEndDatePicker === 'function') refreshValidEndDatePicker();
-      if (typeof updateRegionCnyPreviewFromForm === 'function') updateRegionCnyPreviewFromForm();
-      if (typeof syncAllNativeSelectDropdowns === 'function') syncAllNativeSelectDropdowns();
-      if (typeof applyCockpitLayoutToDom === 'function') applyCockpitLayoutToDom();
-      if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
-      if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
-      if (typeof renderCrossSessionInsightsSection === 'function') renderCrossSessionInsightsSection();
-    } catch { }
-    try {
-      if (typeof renderEnhanceSectionUI === 'function') renderEnhanceSectionUI();
-      if (typeof rerenderSettingsFeedbacks === 'function') rerenderSettingsFeedbacks();
-      if (typeof renderAccountsOverviewSection === 'function' && accountsUiState?.overview) {
-        renderAccountsOverviewSection();
-      }
-    } catch { }
-    try {
-      if (isChineseExpanded || isProxyExpanded || isContextSettingsView) {
-        void refreshModulesDisplay();
-      }
-      if (isContextSettingsView && typeof refreshEnhanceStatus === 'function') {
-        void refreshEnhanceStatus(false);
-      }
-      if (isContextSettingsView && typeof refreshRehydrateStatus === 'function') {
-        void refreshRehydrateStatus();
-      }
-    } catch { }
-    try {
-      const basePayload = ANTIGRAVITY_TOKEN_DATA?.rawPayload || ANTIGRAVITY_TOKEN_DATA;
-      if (typeof applyTokenHistoryPayload === 'function' && basePayload) {
-        applyTokenHistoryPayload(basePayload);
-      }
-    } catch { }
-    try {
-      renderPricingSyncUiState();
-      updatePricingSyncButtonTooltip();
-      renderComposerStatusBar();
-      if (activeTokenView === 'requests') {
-        renderRequestsLiveView({ force: true });
-      }
-    } catch { }
-
-    if (persist) {
-      hasExplicitPanelLanguage = true;
-      userActionSeq++;
-      try { localStorage?.setItem('ag_panel_language', nextLang); } catch { }
-      const res = await saveSettingsPayloadBridge({
-        panelLanguage: nextLang,
-        uiPreferences: { panelLanguage: nextLang }
-      });
-      if (panelLangSaveBadge) {
-        panelLangSaveBadge.textContent = res?.ok ? t('settings.panelLang.saved') : t('settings.panelLang.saveLocal');
-        panelLangSaveBadge.className = `key-pill ${res?.ok ? 'pill-ok' : 'pill-warn'}`;
-        panelLangSaveBadge.hidden = false;
-      }
-    }
-  }
-
-  function setPanelLanguageInternal(lang) {
-    currentPanelLanguage = normalizePanelLanguage(lang);
-  }
-
-  for (const [langCode, btn] of Object.entries(panelLangBtns)) {
-    btn?.addEventListener('click', () => {
-      void applyPanelLanguage(langCode, { persist: true });
-    });
-  }
-
-  for (const [langCode, btn] of Object.entries(panelTopLangBtns)) {
-    btn?.addEventListener('click', () => {
-      void applyPanelLanguage(langCode, { persist: true });
-    });
-  }
-
-  // 模块 2: 客户端界面汉化 (AntigravityChinese)
-  // -------------------------------------------------------------
-  const btnToggleChinese = el('btn-toggle-chinese');
-  const chineseDrawerBody = el('chinese-drawer-body');
-  const chineseDrawerArrow = el('chinese-drawer-arrow');
-  const chineseBadge = el('chinese-badge');
-  const chineseStatusDesc = el('chinese-status-desc');
-  const btnToggleChineseModule = el('btn-toggle-chinese-module');
-
-  let isChineseExpanded = false;
-  let currentChineseEnabled = false;
-
-  btnToggleChinese?.addEventListener('click', () => {
-    isChineseExpanded = !isChineseExpanded;
-    if (chineseDrawerBody) chineseDrawerBody.style.display = isChineseExpanded ? 'block' : 'none';
-    if (chineseDrawerArrow) chineseDrawerArrow.textContent = isChineseExpanded ? t('drawer.collapse') : t('drawer.expand');
-    btnToggleChinese?.setAttribute('aria-expanded', String(isChineseExpanded));
-    if (isChineseExpanded) {
-      void refreshModulesDisplay();
-    }
-  });
-
-  // -------------------------------------------------------------
-  // 模块 3: 免 TUN 网络直连 (AntigravityProxyNoTun)
-  // -------------------------------------------------------------
-  const btnToggleProxy = el('btn-toggle-proxy');
-  const proxyDrawerBody = el('proxy-drawer-body');
-  const proxyDrawerArrow = el('proxy-drawer-arrow');
-  const proxyBadge = el('proxy-badge');
-  const proxyStatusDesc = el('proxy-status-desc');
-  const inputProxyUrl = el('input-proxy-url');
-  const inputProxyBypass = el('input-proxy-bypass');
-  const btnTestProxy = el('btn-test-proxy');
-  const btnSaveProxyConfig = el('btn-save-proxy-config');
-  const btnToggleProxyModule = el('btn-toggle-proxy-module');
-  const proxyTestResult = el('proxy-test-result');
-
-  let isProxyExpanded = false;
-  let currentProxyEnabled = false;
-  let proxyInputDirty = false;
-  let savedProxyUrl = '';
-  let savedProxyBypass = '';
-  let isProxyBusy = false;
-  let modulesStatusReqSeq = 0;
-
-  function proxyInputsDifferFromSaved() {
-    const curUrl = String(inputProxyUrl?.value ?? '').trim();
-    const curBypass = String(inputProxyBypass?.value ?? '').trim();
-    return Boolean(
-      (curUrl && curUrl !== savedProxyUrl) ||
-      (curBypass !== savedProxyBypass)
-    );
-  }
-
-  function syncProxySaveButtonState() {
-    if (!btnSaveProxyConfig) return;
-    const show = Boolean(currentProxyEnabled && (proxyInputDirty || proxyInputsDifferFromSaved()));
-    btnSaveProxyConfig.hidden = !show;
-    btnSaveProxyConfig.disabled = Boolean(isProxyBusy);
-    btnSaveProxyConfig.textContent = isProxyBusy ? t('mod.proxy.btnSaving') : t('mod.proxy.btnSave');
-  }
-
-  inputProxyUrl?.addEventListener('input', () => {
-    proxyInputDirty = true;
-    syncProxySaveButtonState();
-  });
-  inputProxyBypass?.addEventListener('input', () => {
-    proxyInputDirty = true;
-    syncProxySaveButtonState();
-  });
-
-  async function invokeTestProxyApi(proxyUrl) {
-    const ipcFn = (typeof window !== 'undefined' && typeof window.contextMeterAPI?.testProxy === 'function')
-      ? () => window.contextMeterAPI.testProxy(proxyUrl)
-      : null;
-    if (!ipcFn && !hasLiveHttpBridge()) {
-      return { ok: false, error: t('msg.noHostBridge'), unavailable: true };
-    }
-    try {
-      const out = await callBackendWithPriority({
-        ipcCall: ipcFn,
-        liveRoute: '/test-proxy',
-        liveBody: { proxyUrl }
-      });
-      return out.result || { ok: false, error: t('msg.noHostBridge'), unavailable: true };
-    } catch (e) {
-      return { ok: false, error: e?.message || t('msg.noHostBridge') };
-    }
-  }
-
-  btnToggleProxy?.addEventListener('click', () => {
-    isProxyExpanded = !isProxyExpanded;
-    if (proxyDrawerBody) proxyDrawerBody.style.display = isProxyExpanded ? 'block' : 'none';
-    if (proxyDrawerArrow) proxyDrawerArrow.textContent = isProxyExpanded ? t('drawer.shortCollapse') : t('drawer.shortExpand');
-    btnToggleProxy?.setAttribute('aria-expanded', String(isProxyExpanded));
-    if (isProxyExpanded) {
-      void refreshModulesDisplay();
-    }
-  });
-
-  // -------------------------------------------------------------
-  // 模块 3.5: 系统增强、提示词档位、品牌与推荐配置控制器 (PR #3 / PR #4 融合)
-  // -------------------------------------------------------------
-  const btnEnhancePresetApply = el('btn-enhance-preset-apply');
-  const btnEnhanceRestoreAll = el('btn-enhance-restore-all');
-  const enhanceGlobalBadge = el('enhance-global-badge');
-  const enhancePresetConfirm = el('enhance-preset-confirm');
-  const enhanceConfirmTitle = el('enhance-preset-confirm-text');
-  const btnEnhanceConfirmCancel = el('btn-enhance-confirm-cancel');
-  const btnEnhanceConfirmGo = el('btn-enhance-confirm-go');
-  const enhanceGlobalResult = el('enhance-global-result');
-  const enhanceResultText = el('enhance-global-result-text');
-  const enhanceResultActions = el('enhance-global-result-actions');
-  const enhanceManualNote = el('enhance-global-manual-note');
-  const btnEnhanceRestartHost = el('btn-enhance-restart-host');
-  const btnEnhanceRestartLs = el('btn-enhance-restart-ls');
-
-  const chkPresetPrompt = el('chk-rec-prompt');
-  const chkPresetTitle = el('chk-rec-title');
-  const chkPresetLang = el('chk-rec-lang');
-  const chkPresetCtx = el('chk-rec-ctx');
-  const chkPresetRehydrate = el('chk-rec-rehydrate');
-
-  const brandTitleBtns = {
-    english: el('btn-brand-english'),
-    hidden: el('btn-brand-hidden'),
-    translated: el('btn-brand-translated')
-  };
-
-  const enhancePromptBadge = el('enhance-prompt-badge');
-  const enhanceStatPrompt = el('enhance-stat-prompt');
-  const enhanceStatTitle = el('enhance-stat-title');
-  const enhanceStatSlots = el('enhance-stat-slots');
-  const enhanceStatBackup = el('enhance-stat-backup');
-  const enhanceTierGrid = el('enhance-tier-grid');
-  const enhanceTierBtns = [0, 1, 2, 3, 4].map(n =>
-    el(`enhance-tier-${n}`) || enhanceTierGrid?.querySelector?.(`[data-enhance-tier="${n}"]`) || null
-  );
-  const enhanceTierSummary = el('enhance-tier-matrix-title');
-  const enhanceTierCurrentDesc = el('enhance-tier-current-desc');
-  const enhanceTierKeeps = el('enhance-tier-keeps');
-  const enhanceTierClears = el('enhance-tier-clears');
-  const enhanceTierReplaces = el('enhance-tier-replaces');
-  const enhanceTierMeaning = el('enhance-tier-meaning');
-  const btnApplyBrandTitle = el('btn-apply-brand-title');
-  const brandApplyFeedback = el('brand-apply-feedback');
-  const enhanceChineseTitleCheck = el('chk-enhance-chinese-title');
-  const btnApplyEnhancePrompt = el('btn-enhance-apply-prompt');
-  const btnRefreshEnhance = el('btn-enhance-refresh');
-  const enhancePromptResult = el('enhance-prompt-result');
-  const enhancePromptResultText = el('enhance-prompt-result-text');
-  const btnToggleEnhanceDetails = el('btn-toggle-enhance-details');
-  const enhanceDetailsBody = el('enhance-details-body');
-  const enhanceDetailsArrow = el('enhance-details-arrow');
-  const enhanceBinaryList = el('enhance-binary-list');
-
-  let currentBrandTitle = 'english';
-  let currentEnhanceStatus = null;
-  let selectedEnhanceTier = 0;
-  let enhanceTitleDraft = false;
-  let enhanceTierDirty = false;
-  let enhanceTitleDirty = false;
-  let enhanceStatusReqSeq = 0;
-  let pendingEnhanceConfirmMode = null; // 'preset' | 'restore' | null
-  let isEnhanceBusy = false;
-  let isLsRestartBusy = false;
-  let hasPendingLsReload = false;
-  let enhanceGlobalResultState = null; // { ok, resolveMessage, opts }
-  let enhancePromptResultState = null; // { ok, resolveMessage }
-  let brandFeedbackState = null;       // { mode, isSuccess, resolveMessage, isApplied }
-  let lastProxyTestState = null;       // { pending, thrownErr, res }
-
   const rehydrateBadge = el('rehydrate-badge');
   const rehydrateStatHook = el('rehydrate-stat-hook');
   const rehydrateStatScript = el('rehydrate-stat-script');
@@ -16362,251 +10302,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       copyUrlWithToast(targetUrl, showToastFn, true);
     }
   }
-  const recDirty = { prompt: false, title: false, lang: false, ctx: false, rehydrate: false };
-
-  function recommendedPromptOn() {
-    const s = currentEnhanceStatus?.summary || currentEnhanceStatus;
-    return Number(s?.promptTier) === 4;
-  }
-  function recommendedTitleOn() {
-    const s = currentEnhanceStatus?.summary || currentEnhanceStatus;
-    return s?.chineseTitleMode === 'zh';
-  }
-  function recommendedLangOn() {
-    return Boolean(currentChineseEnabled);
-  }
-  function recommendedCtxOn() {
-    return currentUnlockStatus?.configuredMode === 'dynamic';
-  }
-  function recommendedRehydrateOn() {
-    return Boolean(currentRehydrateStatus?.status === 'enabled');
-  }
-
-  function getRecommendedDiff() {
-    const diff = [];
-    if (Boolean(chkPresetPrompt?.checked) !== recommendedPromptOn()) diff.push({ key: 'prompt', enable: Boolean(chkPresetPrompt?.checked) });
-    if (Boolean(chkPresetTitle?.checked) !== recommendedTitleOn()) diff.push({ key: 'title', enable: Boolean(chkPresetTitle?.checked) });
-    if (Boolean(chkPresetLang?.checked) !== recommendedLangOn()) diff.push({ key: 'lang', enable: Boolean(chkPresetLang?.checked) });
-    if (Boolean(chkPresetCtx?.checked) !== recommendedCtxOn()) diff.push({ key: 'ctx', enable: Boolean(chkPresetCtx?.checked) });
-    if (Boolean(chkPresetRehydrate?.checked) !== recommendedRehydrateOn()) diff.push({ key: 'rehydrate', enable: Boolean(chkPresetRehydrate?.checked) });
-    return diff;
-  }
-
-  function syncRecommendedCheckboxes({ force = false } = {}) {
-    const unsupported = Boolean(currentEnhanceStatus && currentEnhanceStatus.supported === false);
-    const ctxUnsupported = Boolean(
-      currentUnlockStatus &&
-      currentUnlockStatus.isPlatformSupported === false &&
-      currentUnlockStatus.status === 'unsupported'
-    );
-    if (chkPresetPrompt && (force || !recDirty.prompt)) {
-      chkPresetPrompt.checked = !unsupported && recommendedPromptOn();
-      if (force) recDirty.prompt = false;
-    }
-    if (chkPresetTitle && (force || !recDirty.title)) {
-      chkPresetTitle.checked = !unsupported && recommendedTitleOn();
-      if (force) recDirty.title = false;
-    }
-    if (chkPresetLang && (force || !recDirty.lang)) {
-      chkPresetLang.checked = recommendedLangOn();
-      if (force) recDirty.lang = false;
-    }
-    if (chkPresetCtx && (force || !recDirty.ctx)) {
-      chkPresetCtx.checked = !ctxUnsupported && recommendedCtxOn();
-      if (force) recDirty.ctx = false;
-    }
-    if (chkPresetRehydrate && (force || !recDirty.rehydrate)) {
-      chkPresetRehydrate.checked = recommendedRehydrateOn();
-      if (force) recDirty.rehydrate = false;
-    }
-  }
-
-  function syncBrandTitleButtons(mode = currentBrandTitle) {
-    for (const [k, btn] of Object.entries(brandTitleBtns)) {
-      if (!btn) continue;
-      const active = k === mode;
-      if (active) addClass(btn, 'active');
-      else removeClass(btn, 'active');
-      btn.setAttribute?.('aria-pressed', String(active));
-    }
-  }
-
-  function renderEnhancePromptMatrix(tier = selectedEnhanceTier) {
-    const idx = [0, 1, 2, 3, 4].includes(Number(tier)) ? Number(tier) : 0;
-    const allTierBtns = enhanceTierGrid?.querySelectorAll?.('[data-enhance-tier]') || enhanceTierBtns.filter(Boolean);
-    allTierBtns.forEach?.((btn) => {
-      const bIdx = Number(btn.getAttribute?.('data-enhance-tier'));
-      const active = bIdx === idx;
-      if (active) addClass(btn, 'active');
-      else removeClass(btn, 'active');
-      btn.setAttribute?.('aria-pressed', String(active));
-    });
-    if (enhanceTierSummary) enhanceTierSummary.textContent = t(`enhance.tier.${idx}.desc`);
-    if (enhanceTierCurrentDesc) enhanceTierCurrentDesc.textContent = t(`enhance.tier.${idx}.desc`);
-    if (enhanceTierKeeps) enhanceTierKeeps.textContent = t(`enhance.tier.${idx}.keeps`);
-    if (enhanceTierClears) enhanceTierClears.textContent = t(`enhance.tier.${idx}.clears`);
-    if (enhanceTierReplaces) enhanceTierReplaces.textContent = t(`enhance.tier.${idx}.replaces`);
-    if (enhanceTierMeaning) enhanceTierMeaning.textContent = t(`enhance.tier.${idx}.meaning`);
-  }
-
-  function syncEnhanceInteractiveDisabledState() {
-    const unsupported = Boolean(currentEnhanceStatus && currentEnhanceStatus.supported === false);
-    const lockPromptControls = Boolean(isEnhanceBusy || unsupported);
-    const allTierBtns = enhanceTierGrid?.querySelectorAll?.('[data-enhance-tier]') || enhanceTierBtns.filter(Boolean);
-    allTierBtns.forEach?.((btn) => {
-      btn.disabled = lockPromptControls;
-    });
-    if (enhanceChineseTitleCheck) enhanceChineseTitleCheck.disabled = lockPromptControls;
-    if (btnApplyEnhancePrompt) btnApplyEnhancePrompt.disabled = lockPromptControls;
-    if (btnRefreshEnhance) btnRefreshEnhance.disabled = Boolean(isEnhanceBusy);
-    if (btnEnhancePresetApply) btnEnhancePresetApply.disabled = Boolean(isEnhanceBusy);
-    if (btnEnhanceRestoreAll) btnEnhanceRestoreAll.disabled = Boolean(isEnhanceBusy);
-    if (btnEnhanceConfirmGo) btnEnhanceConfirmGo.disabled = Boolean(isEnhanceBusy);
-
-    if (currentEnhanceStatus) {
-      if (chkPresetPrompt) {
-        if (unsupported) chkPresetPrompt.checked = false;
-        chkPresetPrompt.disabled = lockPromptControls;
-      }
-      if (chkPresetTitle) {
-        if (unsupported) chkPresetTitle.checked = false;
-        chkPresetTitle.disabled = lockPromptControls;
-      }
-    }
-    const ctxUnsupported = Boolean(
-      currentUnlockStatus &&
-      currentUnlockStatus.isPlatformSupported === false &&
-      currentUnlockStatus.status === 'unsupported'
-    );
-    if (chkPresetCtx && currentUnlockStatus) {
-      if (ctxUnsupported) chkPresetCtx.checked = false;
-      chkPresetCtx.disabled = Boolean(isEnhanceBusy || ctxUnsupported);
-    }
-  }
-
-  function renderEnhanceSectionUI() {
-    syncBrandTitleButtons(currentBrandTitle);
-    renderEnhancePromptMatrix(selectedEnhanceTier);
-    syncEnhanceInteractiveDisabledState();
-
-    const data = currentEnhanceStatus;
-    const s = data?.summary || data;
-    const isUnsupported = Boolean(data && data.supported === false);
-    const tierNum = s?.promptTier ?? s?.detectedTier;
-    const hasTitle = Boolean(s?.chineseTitleEnabled);
-    const titleMode = s?.chineseTitleMode || (hasTitle ? 'zh' : 'en');
-    const slotCount = Number(s?.slotCount || 0);
-    const totalCap = Number(s?.totalCapacityBytes || 0);
-    const activeBytes = Number(s?.activeSlotBytes || 0);
-    const allBak = Boolean(s?.allBackedUp ?? s?.hasBackup);
-    const syncState = s?.syncState || null;
-    const targetsList = Array.isArray(data?.binaries) ? data.binaries : (Array.isArray(data?.targets) ? data.targets : []);
-    const hasUnsavedDraft = Boolean(
-      data &&
-      data.supported &&
-      !isUnsupported &&
-      ((enhanceTierDirty && Number(selectedEnhanceTier) !== Number(tierNum)) ||
-        (enhanceTitleDirty && Boolean(enhanceChineseTitleCheck ? enhanceChineseTitleCheck.checked : enhanceTitleDraft) !== hasTitle))
-    );
-
-    if (enhanceGlobalBadge) {
-      if (!data) {
-        enhanceGlobalBadge.textContent = t('enhance.status.unread');
-        enhanceGlobalBadge.className = 'key-pill pill-muted';
-      } else if (isUnsupported) {
-        enhanceGlobalBadge.textContent = t('enhance.status.unsupportedPlatform');
-        enhanceGlobalBadge.className = 'key-pill pill-warn';
-      } else if (syncState === 'client_updated_mismatch') {
-        enhanceGlobalBadge.textContent = t('enhance.status.clientUpdated');
-        enhanceGlobalBadge.className = 'key-pill pill-warn';
-      } else if (syncState === 'saved_disk_mismatch' || syncState === 'partial_mismatch') {
-        enhanceGlobalBadge.textContent = t('enhance.status.diskMismatch');
-        enhanceGlobalBadge.className = 'key-pill pill-warn';
-      } else if (syncState === 'pending_ls_restart' || hasPendingLsReload) {
-        enhanceGlobalBadge.textContent = t('enhance.status.pendingRestartLs');
-        enhanceGlobalBadge.className = 'key-pill pill-warn';
-      } else if (syncState === 'runtime_confirmed' && (Number(tierNum) > 0 || hasTitle)) {
-        enhanceGlobalBadge.textContent = t('enhance.status.runtimeConfirmed');
-        enhanceGlobalBadge.className = 'key-pill pill-ok';
-      } else if (Number(tierNum) > 0 || hasTitle) {
-        enhanceGlobalBadge.textContent = t('enhance.status.patchedActive');
-        enhanceGlobalBadge.className = 'key-pill pill-ok';
-      } else {
-        enhanceGlobalBadge.textContent = t('enhance.status.stock');
-        enhanceGlobalBadge.className = 'key-pill pill-muted';
-      }
-    }
-    if (enhancePromptBadge) {
-      if (!data) {
-        enhancePromptBadge.textContent = t('enhance.status.unread');
-        enhancePromptBadge.className = 'key-pill pill-muted';
-      } else if (isUnsupported) {
-        enhancePromptBadge.textContent = t('enhance.status.unsupportedPlatform');
-        enhancePromptBadge.className = 'key-pill pill-warn';
-      } else {
-        const baseText = [0, 1, 2, 3, 4].includes(Number(tierNum))
-          ? t(`enhance.tier.${tierNum}.short`)
-          : t('enhance.status.patchedActive');
-        enhancePromptBadge.textContent = hasUnsavedDraft ? `${baseText}${t('enhance.status.draftUnsaved')}` : baseText;
-        enhancePromptBadge.className = hasUnsavedDraft
-          ? 'key-pill pill-warn'
-          : (Number(tierNum) > 0 ? 'key-pill pill-ok' : 'key-pill pill-muted');
-      }
-    }
-    if (enhanceStatPrompt) {
-      if (!data) {
-        enhanceStatPrompt.textContent = t('enhance.status.unread');
-      } else if (isUnsupported) {
-        enhanceStatPrompt.textContent = t('enhance.status.unsupportedPlatform');
-      } else {
-        enhanceStatPrompt.textContent = [0, 1, 2, 3, 4].includes(Number(tierNum))
-          ? t(`enhance.tier.${tierNum}.short`)
-          : t('enhance.status.patchedActive');
-      }
-    }
-    if (enhanceStatTitle) {
-      if (!data) enhanceStatTitle.textContent = t('enhance.status.unread');
-      else if (isUnsupported) enhanceStatTitle.textContent = t('enhance.status.unsupportedPlatform');
-      else if (titleMode === 'zh' || hasTitle) {
-        enhanceStatTitle.textContent = (hasPendingLsReload || s?.pendingLsRestart)
-          ? t('enhance.titleState.onWritten')
-          : (syncState === 'runtime_confirmed' ? t('enhance.titleState.onConfirmed') : t('enhance.titleState.on'));
-      } else if (titleMode === 'mixed') enhanceStatTitle.textContent = t('enhance.titleState.conflict');
-      else enhanceStatTitle.textContent = t('enhance.titleState.off');
-    }
-    if (enhanceStatSlots) {
-      if (!data) {
-        enhanceStatSlots.textContent = t('enhance.status.unread');
-      } else if (isUnsupported) {
-        enhanceStatSlots.textContent = t('enhance.status.unsupportedPlatform');
-      } else if (totalCap <= 0) {
-        enhanceStatSlots.textContent = t('enhance.status.unread');
-      } else {
-        enhanceStatSlots.textContent = `${activeBytes} / ${totalCap} B (${slotCount})`;
-      }
-    }
-    if (enhanceStatBackup) {
-      if (!data) enhanceStatBackup.textContent = t('enhance.status.unread');
-      else if (isUnsupported) enhanceStatBackup.textContent = t('enhance.status.unsupportedPlatform');
-      else enhanceStatBackup.textContent = allBak ? t('enhance.status.backupYes') : t('enhance.status.backupNo');
-    }
-    if (enhanceBinaryList && targetsList.length) {
-      enhanceBinaryList.textContent = targetsList.map(tgt => `${tgt.label || tgt.id || ''}: ${tgt.path || tgt}${tgt.exists === false ? ' (missing)' : ''}`).join(' | ');
-    }
-    if (enhanceDetailsArrow && enhanceDetailsBody) {
-      const open = enhanceDetailsBody.style.display === 'block';
-      enhanceDetailsArrow.textContent = open ? t('drawer.shortCollapse') : t('drawer.shortExpand');
-    }
-    syncHostSettingsUi();
-  }
-
-  /** 获取用于操作反馈插值的品牌名称展示值 */
-  function getBrandDisplayValue(modeKey) {
-    if (modeKey === 'translated') return '反重力';
-    if (modeKey === 'hidden') return t('enhance.brand.hiddenValue');
-    return 'Antigravity';
-  }
-
   /** 解析后端或增强桥接返回错误，兼容 errorKey 与后端原文翻译 */
   function resolveSettingsErrorText(rawOrRes, fallbackKey = 'msg.unknownErr') {
     if (rawOrRes && typeof rawOrRes === 'object') {
@@ -16615,541 +10310,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     }
     return translateBackendText(rawOrRes) || t(fallbackKey);
   }
-
-  function showEnhanceResultBox(ok, messageOrResolver, opts = {}) {
-    if (!enhanceGlobalResult || !enhanceResultText) return;
-    const resolveMessage = typeof messageOrResolver === 'function'
-      ? messageOrResolver
-      : () => String(messageOrResolver ?? '');
-    enhanceGlobalResultState = { ok, resolveMessage, opts };
-    enhanceGlobalResult.style.display = 'block';
-    enhanceGlobalResult.className = `unlock-result-box ${ok ? 'result-success' : 'result-error'}`;
-    enhanceResultText.textContent = resolveMessage();
-    const needLs = Boolean(opts.needsLsRestart);
-    const needHost = Boolean(opts.needsHostRestart);
-    const canRestartHost = Boolean(hostSupportsRestart);
-    if (btnEnhanceRestartLs) btnEnhanceRestartLs.hidden = !needLs;
-    if (btnEnhanceRestartHost) btnEnhanceRestartHost.hidden = !(needHost && canRestartHost);
-    if (enhanceManualNote) enhanceManualNote.hidden = !(needHost && !canRestartHost);
-    if (enhanceResultActions) enhanceResultActions.hidden = !(needLs || (needHost && canRestartHost));
-  }
-
-  function showEnhancePromptResult(ok, messageOrResolver) {
-    if (!enhancePromptResult || !enhancePromptResultText) return;
-    const resolveMessage = typeof messageOrResolver === 'function'
-      ? messageOrResolver
-      : () => String(messageOrResolver ?? '');
-    enhancePromptResultState = { ok, resolveMessage };
-    enhancePromptResult.style.display = 'block';
-    enhancePromptResult.className = `unlock-result-box ${ok ? 'result-success' : 'result-error'}`;
-    enhancePromptResultText.textContent = resolveMessage();
-  }
-
-  function getSelectedPresetLabelResolvers() {
-    const labels = {
-      prompt: () => t('enhance.preset.itemPrompt'),
-      title: () => t('enhance.preset.itemTitle'),
-      lang: () => t('enhance.preset.itemLang'),
-      ctx: () => t('enhance.preset.itemCtx'),
-      rehydrate: () => t('enhance.preset.itemRehydrate')
-    };
-    return getRecommendedDiff().map((item) => labels[item.key]);
-  }
-
-  function renderEnhancePresetConfirmText() {
-    if (!enhancePresetConfirm || enhancePresetConfirm.hidden || !enhanceConfirmTitle || !pendingEnhanceConfirmMode) return;
-    if (pendingEnhanceConfirmMode === 'preset') {
-      const items = getSelectedPresetLabelResolvers().map(fn => fn()).join(t('list.sep'));
-      enhanceConfirmTitle.textContent = t('enhance.confirm.presetSummary', { items });
-    } else if (pendingEnhanceConfirmMode === 'restore') {
-      enhanceConfirmTitle.textContent = t('enhance.confirm.restoreSummary');
-    }
-  }
-
-  function renderProxyTestResultView() {
-    if (!proxyTestResult || !lastProxyTestState) return;
-    if (lastProxyTestState.pending) {
-      proxyTestResult.textContent = t('settings.proxy.testingDetail');
-      return;
-    }
-    if (lastProxyTestState.thrownErr) {
-      proxyTestResult.textContent = t('settings.proxy.testErr', { err: translateBackendText(lastProxyTestState.thrownErr) || t('msg.unknownErr') });
-      return;
-    }
-    const res = lastProxyTestState.res;
-    if (!res || !res.ok) {
-      proxyTestResult.textContent = t('settings.proxy.testFail', { err: translateBackendText(res?.error) || t('models.meta.archUnknown') });
-      return;
-    }
-    const d = res.data;
-    proxyTestResult.innerHTML = `
-      ${t('settings.proxy.resFmt')}: ${d.configValid ? t('settings.proxy.resValid') : t('settings.proxy.resInvalid')}<br>
-      ${t('settings.proxy.resPort')}: ${d.proxyReachable ? t('settings.proxy.resReachable') : t('settings.proxy.resUnreachable')}<br>
-      ${t('settings.proxy.resNet')}: ${d.internetReachable ? t('settings.proxy.resOnline') : t('settings.proxy.resOffline')}<br>
-      ${t('settings.proxy.resModel')}: ${t('settings.proxy.resPending')}
-      ${d.error ? `<br><span style="color:var(--ag-danger)">⚠️ ${translateBackendText(d.error)}</span>` : ''}
-    `;
-  }
-
-  /** 面板语言切换后，同步更新设置页当前仍可见的动态操作反馈与确认提示 */
-  function rerenderSettingsFeedbacks() {
-    renderEnhancePresetConfirmText();
-    if (enhanceGlobalResultState && enhanceGlobalResult && enhanceGlobalResult.style.display && enhanceGlobalResult.style.display !== 'none') {
-      showEnhanceResultBox(enhanceGlobalResultState.ok, enhanceGlobalResultState.resolveMessage, enhanceGlobalResultState.opts);
-    }
-    if (enhancePromptResultState && enhancePromptResult && enhancePromptResult.style.display && enhancePromptResult.style.display !== 'none') {
-      showEnhancePromptResult(enhancePromptResultState.ok, enhancePromptResultState.resolveMessage);
-    }
-    if (brandFeedbackState && brandApplyFeedback && !brandApplyFeedback.hidden && brandApplyFeedback.style.display && brandApplyFeedback.style.display !== 'none') {
-      showBrandFeedback(brandFeedbackState.mode, brandFeedbackState.isSuccess, brandFeedbackState.resolveMessage, brandFeedbackState.isApplied);
-    }
-    if (lastProxyTestState && proxyTestResult && proxyTestResult.style.display && proxyTestResult.style.display !== 'none') {
-      renderProxyTestResultView();
-    }
-  }
-
-  function applyEnhanceStatusPayload(statusData, { syncDrafts = true, forceSyncDrafts = false } = {}) {
-    currentEnhanceStatus = statusData;
-    const s = statusData?.summary || statusData;
-    if (s && s.pendingLsRestart !== undefined) {
-      hasPendingLsReload = Boolean(s.pendingLsRestart);
-    }
-    const useSavedAfterUpdate = Boolean(s?.clientUpdatedSinceSave && s.savedPromptTier != null && [0, 1, 2, 3, 4].includes(Number(s.savedPromptTier)));
-    if (syncDrafts && s && statusData?.supported !== false) {
-      if (forceSyncDrafts || !enhanceTierDirty) {
-        const tierVal = useSavedAfterUpdate ? s.savedPromptTier : (s.promptTier ?? s.detectedTier);
-        if ([0, 1, 2, 3, 4].includes(Number(tierVal))) {
-          selectedEnhanceTier = Number(tierVal);
-        }
-        if (forceSyncDrafts) enhanceTierDirty = false;
-      }
-      if (forceSyncDrafts || !enhanceTitleDirty) {
-        enhanceTitleDraft = useSavedAfterUpdate ? Boolean(s.savedChineseTitle) : Boolean(s.chineseTitleEnabled);
-        if (enhanceChineseTitleCheck) enhanceChineseTitleCheck.checked = enhanceTitleDraft;
-        if (forceSyncDrafts) enhanceTitleDirty = false;
-      }
-      if (useSavedAfterUpdate && (!enhancePromptResult || enhancePromptResult.style.display === 'none')) {
-        const savedTierSnap = Number(s.savedPromptTier);
-        const savedTitleSnap = Boolean(s.savedChineseTitle);
-        showEnhancePromptResult(false, () => t('enhance.result.clientUpdatedNotice', {
-          tier: t(`enhance.tier.${savedTierSnap}.short`),
-          title: savedTitleSnap ? t('enhance.titleState.on') : t('enhance.titleState.off')
-        }));
-      }
-    }
-    syncRecommendedCheckboxes({ force: forceSyncDrafts });
-    renderEnhanceSectionUI();
-  }
-
-  async function refreshEnhanceStatus(syncDrafts = true, { forceSyncDrafts = false, forceRefresh = false } = {}) {
-    const seq = ++enhanceStatusReqSeq;
-    try {
-      const res = await invokeEnhanceApi('status', forceRefresh ? { forceRefresh: true } : {});
-      if (seq !== enhanceStatusReqSeq) return;
-      if (res && res.ok && res.data) {
-        applyEnhanceStatusPayload(res.data, { syncDrafts, forceSyncDrafts });
-      } else if (res && res.unavailable) {
-        currentEnhanceStatus = { supported: false };
-        renderEnhanceSectionUI();
-      } else {
-        renderEnhanceSectionUI();
-      }
-    } catch {
-      if (seq !== enhanceStatusReqSeq) return;
-      currentEnhanceStatus = null;
-      renderEnhanceSectionUI();
-    }
-  }
-
-  for (let i = 0; i < enhanceTierBtns.length; i++) {
-    const btn = enhanceTierBtns[i];
-    btn?.addEventListener('click', () => {
-      if (isEnhanceBusy) return;
-      selectedEnhanceTier = i;
-      enhanceTierDirty = true;
-      renderEnhancePromptMatrix(i);
-      renderEnhanceSectionUI();
-    });
-  }
-
-  enhanceTierGrid?.addEventListener('click', (e) => {
-    if (isEnhanceBusy) return;
-    const btn = e?.target?.closest?.('[data-enhance-tier]');
-    if (!btn || btn.disabled) return;
-    const idx = Number(btn.getAttribute('data-enhance-tier'));
-    if (![0, 1, 2, 3, 4].includes(idx)) return;
-    selectedEnhanceTier = idx;
-    enhanceTierDirty = true;
-    renderEnhancePromptMatrix(idx);
-    renderEnhanceSectionUI();
-  });
-
-  enhanceChineseTitleCheck?.addEventListener('change', (e) => {
-    if (isEnhanceBusy) return;
-    enhanceTitleDraft = Boolean(e?.target?.checked);
-    enhanceTitleDirty = true;
-    renderEnhanceSectionUI();
-  });
-
-  btnToggleEnhanceDetails?.addEventListener('click', () => {
-    if (!enhanceDetailsBody) return;
-    const isHidden = enhanceDetailsBody.style.display === 'none' || !enhanceDetailsBody.style.display;
-    enhanceDetailsBody.style.display = isHidden ? 'block' : 'none';
-    btnToggleEnhanceDetails.setAttribute('aria-expanded', String(isHidden));
-    renderEnhanceSectionUI();
-  });
-
-  btnRefreshEnhance?.addEventListener('click', () => {
-    if (isEnhanceBusy) return;
-    void refreshEnhanceStatus(true, { forceSyncDrafts: true, forceRefresh: true });
-  });
-
-  btnApplyEnhancePrompt?.addEventListener('click', async () => {
-    if (isEnhanceBusy) return;
-    if (currentEnhanceStatus && currentEnhanceStatus.supported === false) {
-      showEnhancePromptResult(false, () => t('enhance.status.unsupportedPlatform'));
-      return;
-    }
-    const submittedTier = Number(selectedEnhanceTier);
-    const submittedTitle = enhanceTitleDirty ? Boolean(enhanceTitleDraft) : (enhanceChineseTitleCheck ? Boolean(enhanceChineseTitleCheck.checked) : Boolean(enhanceTitleDraft));
-    isEnhanceBusy = true;
-    syncEnhanceInteractiveDisabledState();
-    if (btnApplyEnhancePrompt) {
-      btnApplyEnhancePrompt.disabled = true;
-      btnApplyEnhancePrompt.textContent = t('enhance.btn.applyPromptBusy');
-    }
-    showEnhancePromptResult(true, () => t('enhance.btn.applyPromptBusy'));
-    try {
-      await yieldForSettingsPaint();
-      const res = await invokeEnhanceApi('apply', {
-        promptTier: submittedTier,
-        chineseTitle: submittedTitle,
-        restartLanguageServer: false
-      });
-      if (!res || !res.ok) {
-        const errPayload = res;
-        const resolveErr = () => t('enhance.result.fail', { err: resolveSettingsErrorText(errPayload, 'msg.unknownErr') });
-        showEnhancePromptResult(false, resolveErr);
-        showEnhanceResultBox(false, resolveErr);
-        await refreshEnhanceStatus(false);
-      } else {
-        const actualTier = [0, 1, 2, 3, 4].includes(Number(res.appliedPromptTier))
-          ? Number(res.appliedPromptTier)
-          : ([0, 1, 2, 3, 4].includes(Number(res.status?.summary?.promptTier)) ? Number(res.status.summary.promptTier) : submittedTier);
-        const actualTitle = res.appliedChineseTitleEnabled !== undefined
-          ? Boolean(res.appliedChineseTitleEnabled)
-          : (res.status?.summary?.chineseTitleEnabled !== undefined ? Boolean(res.status.summary.chineseTitleEnabled) : submittedTitle);
-        const changedAny = res.changed !== false;
-        const needLsRestart = res.needsRestart !== undefined ? Boolean(res.needsRestart) : changedAny;
-        hasPendingLsReload = needLsRestart;
-        enhanceTierDirty = false;
-        enhanceTitleDirty = false;
-
-        const resolveSuccess = (!changedAny && !needLsRestart)
-          ? () => t('enhance.result.alreadyApplied', {
-            tier: t(`enhance.tier.${actualTier}.short`),
-            title: actualTitle ? t('enhance.titleState.on') : t('enhance.titleState.off')
-          })
-          : () => t('enhance.result.appliedNeedRestartLs', {
-            tier: t(`enhance.tier.${actualTier}.short`),
-            title: actualTitle ? t('enhance.titleState.on') : t('enhance.titleState.off')
-          });
-        showEnhancePromptResult(true, resolveSuccess);
-        showEnhanceResultBox(true, resolveSuccess, { needsLsRestart: needLsRestart, needsHostRestart: false });
-        if (res.status) {
-          applyEnhanceStatusPayload(res.status, { syncDrafts: true, forceSyncDrafts: true });
-        } else {
-          await refreshEnhanceStatus(true, { forceSyncDrafts: true });
-        }
-      }
-    } catch (e) {
-      const rawErr = e?.message;
-      const resolveErr = () => t('enhance.result.fail', { err: translateBackendText(rawErr) || t('msg.unknownErr') });
-      showEnhancePromptResult(false, resolveErr);
-      showEnhanceResultBox(false, resolveErr);
-    } finally {
-      isEnhanceBusy = false;
-      if (btnApplyEnhancePrompt) {
-        btnApplyEnhancePrompt.textContent = t('enhance.btn.applyPrompt');
-      }
-      syncEnhanceInteractiveDisabledState();
-    }
-  });
-
-  [['prompt', chkPresetPrompt], ['title', chkPresetTitle], ['lang', chkPresetLang], ['ctx', chkPresetCtx], ['rehydrate', chkPresetRehydrate]].forEach(([key, box]) => {
-    box?.addEventListener('change', () => {
-      recDirty[key] = true;
-    });
-  });
-
-  btnEnhancePresetApply?.addEventListener('click', () => {
-    if (isEnhanceBusy) return;
-    const selectedResolvers = getSelectedPresetLabelResolvers();
-    if (!selectedResolvers.length) {
-      showEnhanceResultBox(false, () => t('enhance.confirm.noneSelected'));
-      return;
-    }
-    pendingEnhanceConfirmMode = 'preset';
-    if (enhancePresetConfirm) enhancePresetConfirm.hidden = false;
-    renderEnhancePresetConfirmText();
-  });
-
-  btnEnhanceRestoreAll?.addEventListener('click', () => {
-    if (isEnhanceBusy) return;
-    pendingEnhanceConfirmMode = 'restore';
-    if (enhancePresetConfirm) enhancePresetConfirm.hidden = false;
-    renderEnhancePresetConfirmText();
-  });
-
-  btnEnhanceConfirmCancel?.addEventListener('click', () => {
-    pendingEnhanceConfirmMode = null;
-    if (enhancePresetConfirm) enhancePresetConfirm.hidden = true;
-  });
-
-  btnEnhanceConfirmGo?.addEventListener('click', async () => {
-    const mode = pendingEnhanceConfirmMode;
-    pendingEnhanceConfirmMode = null;
-    if (enhancePresetConfirm) enhancePresetConfirm.hidden = true;
-    if (!mode || isEnhanceBusy) return;
-
-    const presetDiff = mode === 'preset' ? getRecommendedDiff() : [];
-    const wantPrompt = presetDiff.find((item) => item.key === 'prompt');
-    const wantTitle = presetDiff.find((item) => item.key === 'title');
-    const wantLang = presetDiff.find((item) => item.key === 'lang');
-    const wantCtx = presetDiff.find((item) => item.key === 'ctx');
-    const wantRehydrate = presetDiff.find((item) => item.key === 'rehydrate');
-
-    isEnhanceBusy = true;
-    syncEnhanceInteractiveDisabledState();
-    showEnhanceResultBox(true, () => t(mode === 'restore' ? 'enhance.result.restoreWorking' : 'enhance.result.presetWorking'));
-
-    try {
-      await yieldForSettingsPaint();
-      const doneResolvers = [];
-      const failedResolvers = [];
-      let needsLsRestart = false;
-      let needsHostRestart = false;
-      let anyChanged = false;
-      let latestEnhanceStatus = null;
-
-      if (mode === 'preset') {
-        if (wantPrompt || wantTitle) {
-          const resolveItemLabel = () => [wantPrompt ? t('enhance.preset.itemPrompt') : '', wantTitle ? t('enhance.preset.itemTitle') : ''].filter(Boolean).join(t('list.sep'));
-          try {
-            const payload = {};
-            if (wantPrompt) payload.promptTier = wantPrompt.enable ? 4 : 0;
-            if (wantTitle) payload.chineseTitle = Boolean(wantTitle.enable);
-            const eRes = await invokeEnhanceApi('apply', payload);
-            if (!eRes || !eRes.ok) {
-              const errPayload = eRes;
-              failedResolvers.push(() => `${resolveItemLabel()}: ${resolveSettingsErrorText(errPayload, 'msg.unknownErr')}`);
-            } else {
-              if (wantPrompt) doneResolvers.push(() => t('enhance.preset.itemPrompt'));
-              if (wantTitle) doneResolvers.push(() => t('enhance.preset.itemTitle'));
-              if (eRes.changed !== false) anyChanged = true;
-              if (eRes.needsRestart !== false) needsLsRestart = true;
-              if (eRes.status) latestEnhanceStatus = eRes.status;
-              enhanceTierDirty = false;
-              enhanceTitleDirty = false;
-            }
-          } catch (stepErr) {
-            const rawErr = stepErr?.message;
-            failedResolvers.push(() => `${resolveItemLabel()}: ${translateBackendText(rawErr) || t('msg.unknownErr')}`);
-          }
-        }
-
-        if (wantLang) {
-          try {
-            const lRes = await invokeModulesApi('toggle', 'chinese', Boolean(wantLang.enable), {
-              language: wantLang.enable ? 'zh-CN' : 'en',
-              brandTitle: wantLang.enable ? currentBrandTitle : 'english'
-            });
-            if (!lRes || !lRes.ok) {
-              const errPayload = lRes;
-              failedResolvers.push(() => `${t('enhance.preset.itemLang')}: ${resolveSettingsErrorText(errPayload, 'mod.zh.toggleFail')}`);
-            } else {
-              doneResolvers.push(() => t('enhance.preset.itemLang'));
-              anyChanged = true;
-              if (lRes.restartRequired !== false) needsHostRestart = true;
-            }
-          } catch (stepErr) {
-            const rawErr = stepErr?.message;
-            failedResolvers.push(() => `${t('enhance.preset.itemLang')}: ${translateBackendText(rawErr) || t('mod.zh.toggleFail')}`);
-          }
-        }
-
-        if (wantCtx) {
-          try {
-            const cRes = wantCtx.enable
-              ? await invokeUnlockApi('apply', { mode: 'dynamic', limitTokens: null })
-              : await invokeUnlockApi('restore', {});
-            if (!cRes || !cRes.ok) {
-              const rawErr = cRes?.error;
-              failedResolvers.push(() => `${t('enhance.preset.itemCtx')}: ${buildFriendlyWriteError(rawErr)}`);
-            } else {
-              doneResolvers.push(() => t('enhance.preset.itemCtx'));
-              if (!cRes.alreadyMatched) anyChanged = true;
-              if (cRes.needsRestart) needsHostRestart = true;
-            }
-          } catch (stepErr) {
-            const rawErr = stepErr?.message;
-            failedResolvers.push(() => `${t('enhance.preset.itemCtx')}: ${translateBackendText(rawErr) || t('msg.unknownErr')}`);
-          }
-        }
-
-        if (wantRehydrate) {
-          try {
-            const rhRes = wantRehydrate.enable
-              ? await invokeRehydrateApi('apply', {})
-              : await invokeRehydrateApi('disable', {});
-            if (!rhRes || !rhRes.ok) {
-              const errPayload = rhRes;
-              failedResolvers.push(() => `${t('enhance.preset.itemRehydrate')}: ${resolveSettingsErrorText(errPayload, 'rehydrate.err.applyFailed')}`);
-            } else {
-              doneResolvers.push(() => t('enhance.preset.itemRehydrate'));
-              if (rhRes.changed !== false) anyChanged = true;
-            }
-          } catch (stepErr) {
-            const rawErr = stepErr?.message;
-            failedResolvers.push(() => `${t('enhance.preset.itemRehydrate')}: ${translateBackendText(rawErr) || t('msg.unknownErr')}`);
-          }
-        }
-      } else if (mode === 'restore') {
-        const resolvePromptTitleLabel = () => `${t('enhance.preset.itemPrompt')} / ${t('enhance.preset.itemTitle')}`;
-        try {
-          const rRes = await invokeEnhanceApi('restore', {});
-          if (!rRes || !rRes.ok) {
-            const errPayload = rRes;
-            failedResolvers.push(() => `${resolvePromptTitleLabel()}: ${resolveSettingsErrorText(errPayload, 'msg.restoreFail')}`);
-          } else {
-            doneResolvers.push(resolvePromptTitleLabel);
-            if (rRes.needsRestart) needsLsRestart = true;
-            if (rRes.status) latestEnhanceStatus = rRes.status;
-            enhanceTierDirty = false;
-            enhanceTitleDirty = false;
-          }
-        } catch (stepErr) {
-          const rawErr = stepErr?.message;
-          failedResolvers.push(() => `${resolvePromptTitleLabel()}: ${translateBackendText(rawErr) || t('msg.restoreFail')}`);
-        }
-
-        try {
-          const lRes = await invokeModulesApi('toggle', 'chinese', false, { language: 'en', brandTitle: 'english' });
-          if (!lRes || !lRes.ok) {
-            const errPayload = lRes;
-            failedResolvers.push(() => `${t('enhance.preset.itemLang')}: ${resolveSettingsErrorText(errPayload, 'mod.zh.toggleFail')}`);
-          } else {
-            currentBrandTitle = 'english';
-            doneResolvers.push(() => t('enhance.preset.itemLang'));
-            if (lRes.restartRequired !== false) needsHostRestart = true;
-          }
-        } catch (stepErr) {
-          const rawErr = stepErr?.message;
-          failedResolvers.push(() => `${t('enhance.preset.itemLang')}: ${translateBackendText(rawErr) || t('mod.zh.toggleFail')}`);
-        }
-
-        try {
-          const cRes = await invokeUnlockApi('restore', {});
-          if (!cRes || !cRes.ok) {
-            const rawErr = cRes?.error;
-            failedResolvers.push(() => `${t('enhance.preset.itemCtx')}: ${buildFriendlyWriteError(rawErr)}`);
-          } else {
-            doneResolvers.push(() => t('enhance.preset.itemCtx'));
-            if (cRes.needsRestart) needsHostRestart = true;
-          }
-        } catch (stepErr) {
-          const rawErr = stepErr?.message;
-          failedResolvers.push(() => `${t('enhance.preset.itemCtx')}: ${translateBackendText(rawErr) || t('msg.restoreFail')}`);
-        }
-
-        try {
-          const rhRes = await invokeRehydrateApi('restore', {});
-          if (!rhRes || !rhRes.ok) {
-            const errPayload = rhRes;
-            failedResolvers.push(() => `${t('enhance.preset.itemRehydrate')}: ${resolveSettingsErrorText(errPayload, 'msg.restoreFail')}`);
-          } else {
-            doneResolvers.push(() => t('enhance.preset.itemRehydrate'));
-          }
-        } catch (stepErr) {
-          const rawErr = stepErr?.message;
-          failedResolvers.push(() => `${t('enhance.preset.itemRehydrate')}: ${translateBackendText(rawErr) || t('msg.restoreFail')}`);
-        }
-      }
-
-      if (needsHostRestart) needsRestartAfterApply = true;
-      if (needsLsRestart) hasPendingLsReload = true;
-
-      if (failedResolvers.length > 0) {
-        const resolveMsg = doneResolvers.length > 0
-          ? () => t('enhance.result.partialFail', {
-            done: doneResolvers.map(fn => fn()).join(t('list.sep')),
-            failed: failedResolvers.map(fn => fn()).join(t('list.semiSep'))
-          })
-          : () => t('enhance.result.fail', {
-            err: failedResolvers.map(fn => fn()).join(t('list.semiSep'))
-          });
-        showEnhanceResultBox(false, resolveMsg, { needsLsRestart, needsHostRestart });
-      } else if (mode === 'preset') {
-        const key = (!anyChanged && !needsLsRestart && !needsHostRestart)
-          ? 'enhance.result.presetAlreadyApplied'
-          : 'enhance.result.presetDone';
-        showEnhanceResultBox(
-          true,
-          () => t(key, { summary: doneResolvers.map(fn => fn()).join(t('list.sep')) }),
-          { needsLsRestart, needsHostRestart }
-        );
-      } else if (mode === 'restore') {
-        showEnhanceResultBox(true, () => t('enhance.result.restoredDone'), { needsLsRestart, needsHostRestart: true });
-      }
-
-      if (latestEnhanceStatus) {
-        applyEnhanceStatusPayload(latestEnhanceStatus, { syncDrafts: true, forceSyncDrafts: true });
-        await Promise.all([refreshModulesDisplay(), refreshUnlockStatus(), typeof refreshRehydrateStatus === 'function' ? refreshRehydrateStatus() : Promise.resolve()]);
-      } else {
-        await Promise.all([refreshEnhanceStatus(true, { forceSyncDrafts: true }), refreshModulesDisplay(), refreshUnlockStatus(), typeof refreshRehydrateStatus === 'function' ? refreshRehydrateStatus() : Promise.resolve()]);
-      }
-    } catch (e) {
-      const rawErr = e?.message;
-      showEnhanceResultBox(false, () => t('enhance.result.fail', { err: translateBackendText(rawErr) || t('msg.unknownErr') }));
-    } finally {
-      isEnhanceBusy = false;
-      syncEnhanceInteractiveDisabledState();
-    }
-  });
-
-  btnEnhanceRestartLs?.addEventListener('click', async () => {
-    if (isLsRestartBusy) return;
-    isLsRestartBusy = true;
-    if (btnEnhanceRestartLs) {
-      btnEnhanceRestartLs.disabled = true;
-      btnEnhanceRestartLs.textContent = t('enhance.btn.restartLsBusy');
-    }
-    try {
-      await yieldForSettingsPaint();
-      const res = await invokeEnhanceApi('restart-ls', {});
-      if (!res || !res.ok) {
-        const errPayload = res;
-        showEnhanceResultBox(false, () => t('enhance.result.lsRestartFail', { err: resolveSettingsErrorText(errPayload, 'msg.unknownErr') }));
-        return;
-      }
-      const killedCount = Array.isArray(res.killed) ? res.killed.length : (Number(res.killed) || 0);
-      hasPendingLsReload = false;
-      const hostRestartFlag = needsRestartAfterApply;
-      showEnhanceResultBox(true, () => t('enhance.result.lsRestarted', { killed: killedCount }), { needsLsRestart: false, needsHostRestart: hostRestartFlag });
-      await refreshEnhanceStatus(false);
-    } catch (e) {
-      const rawErr = e?.message;
-      showEnhanceResultBox(false, () => t('enhance.result.lsRestartFail', { err: translateBackendText(rawErr) || t('msg.unknownErr') }));
-    } finally {
-      isLsRestartBusy = false;
-      if (btnEnhanceRestartLs) {
-        btnEnhanceRestartLs.disabled = false;
-        btnEnhanceRestartLs.textContent = t('enhance.btn.restartLs');
-      }
-    }
-  });
-
-  btnEnhanceRestartHost?.addEventListener('click', openClientRestartConfirmFlow);
 
   function showRehydrateToast(msg) {
     if (!rehydrateLinkToast) return;
@@ -17191,7 +10351,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
 
   function syncRehydrateInteractiveState() {
     const d = currentRehydrateStatus;
-    const busy = Boolean(isRehydrateBusy || isEnhanceBusy);
+    const busy = Boolean(isRehydrateBusy);
     const unavailable = Boolean(d && d.supported === false);
     const corrupt = Boolean(d && d.hooksFileValid === false);
     const modCfgCorrupt = Boolean(d && d.modulesConfigValid === false);
@@ -17278,7 +10438,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
 
   function applyRehydrateStatusPayload(statusData) {
     currentRehydrateStatus = statusData;
-    syncEnhanceInteractiveDisabledState();
     renderRehydrateSectionUI();
     if (statusData && (statusData.status === 'corrupt_hooks_json' || statusData.status === 'broken' || statusData.modulesConfigValid === false) && statusData.errorKey) {
       showRehydrateResult(false, () => t(statusData.errorKey));
@@ -17294,7 +10453,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         applyRehydrateStatusPayload(res.data);
       } else if (res && res.unavailable) {
         currentRehydrateStatus = { supported: false };
-        syncEnhanceInteractiveDisabledState();
         renderRehydrateSectionUI();
       } else {
         renderRehydrateSectionUI();
@@ -17307,9 +10465,8 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
   }
 
   async function runRehydrateAction(endpoint, btnEl, busyKey, idleKey, onSuccess, payload = {}) {
-    if (isRehydrateBusy || isEnhanceBusy) return;
+    if (isRehydrateBusy) return;
     isRehydrateBusy = true;
-    syncEnhanceInteractiveDisabledState();
     syncRehydrateInteractiveState();
     if (btnEl) {
       btnEl.disabled = true;
@@ -17333,7 +10490,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     } finally {
       isRehydrateBusy = false;
       if (btnEl) btnEl.textContent = t(idleKey);
-      syncEnhanceInteractiveDisabledState();
       syncRehydrateInteractiveState();
     }
   }
@@ -17361,7 +10517,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
   });
 
   btnRehydrateRemove?.addEventListener('click', () => {
-    if (isRehydrateBusy || isEnhanceBusy) return;
+    if (isRehydrateBusy) return;
     if (!rehydrateRemoveArmed) {
       rehydrateRemoveArmed = true;
       if (rehydrateRemoveArmTimer) clearTimeout(rehydrateRemoveArmTimer);
@@ -17410,763 +10566,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     e.stopPropagation();
     copyUrlWithToast(REHYDRATE_AUTHOR_URL, showRehydrateToast, false);
   });
-
-  let selectedBrandTitle = currentBrandTitle;
-
-  /**
-   * 定位品牌按钮内的目标文本节点，避免直接覆写 textContent 破坏 React 子元素结构
-   */
-  function findBrandTextNode(el) {
-    if (!el) return null;
-    const nodes = el.childNodes ? Array.from(el.childNodes) : (el.children || []);
-    for (const node of nodes) {
-      if (node && node.nodeType === 3) {
-        return node;
-      }
-    }
-    let cur = el;
-    let depth = 0;
-    while (cur && depth < 6) {
-      const children = cur.childNodes ? Array.from(cur.childNodes) : [];
-      if (children.length === 1) {
-        const only = children[0];
-        if (only && only.nodeType === 3) return only;
-        if (only && only.nodeType === 1) {
-          cur = only;
-          depth++;
-          continue;
-        }
-      }
-      break;
-    }
-    return null;
-  }
-
-  /**
-   * 仅更新品牌节点的纯文本内容，保持 DOM 结构与 i18n 运行时状态同步
-   */
-  function writeBrandButtonText(btn, expectedText) {
-    if (!btn) return;
-    const textNode = findBrandTextNode(btn);
-    if (textNode) {
-      if (textNode.nodeValue !== expectedText) {
-        textNode.nodeValue = expectedText;
-      }
-      textNode._agyOriginal = expectedText;
-      return;
-    }
-    if ((btn.textContent || '') !== expectedText) {
-      btn.textContent = expectedText;
-    }
-  }
-
-  /**
-   * 在修改品牌 DOM 之前先同步运行时配置，防止 i18n 扫描器与品牌设置互相冲突
-   */
-  function syncRuntimeBrandConfig(modeKey) {
-    try {
-      if (typeof window !== 'undefined' && window.__AGY_I18N_CONFIG__) {
-        window.__AGY_I18N_CONFIG__.brandTitle = modeKey;
-      }
-    } catch { }
-  }
-
-  function ensureBrandObserver(modeKey, targetBtn) {
-    disconnectBrandObserver();
-    try {
-      if (globalThis.__AGContextMeterBrandObserver && typeof globalThis.__AGContextMeterBrandObserver.disconnect === 'function') {
-        globalThis.__AGContextMeterBrandObserver.disconnect();
-        globalThis.__AGContextMeterBrandObserver = null;
-      }
-    } catch { }
-    if (state.disposed || !targetBtn || modeKey === 'english') return;
-    try {
-      const container = targetBtn.parentElement || targetBtn;
-      const expectedText = modeKey === 'hidden' ? '' : '反重力';
-      let burstWindowStart = 0;
-      let burstCount = 0;
-      const obs = new MutationObserver(() => {
-        if (state.disposed || brandObserver !== obs || globalThis.__AGContextMeterBrandObserver !== obs) {
-          try { obs.disconnect(); } catch { }
-          return;
-        }
-        const btn = document.querySelector('button[data-agy-brand-item="true"]') || targetBtn;
-        if (!btn) return;
-        const txt = btn.textContent?.trim() || '';
-        if (txt === expectedText) return;
-        const now = Date.now();
-        if (now - burstWindowStart > 250) {
-          burstWindowStart = now;
-          burstCount = 0;
-        }
-        burstCount++;
-        if (burstCount > 8) {
-          // 熔断保护：检测到高频互搏变更时主动停止监听，防止渲染进程主线程卡死
-          disconnectBrandObserver();
-          return;
-        }
-        try {
-          obs.disconnect();
-          writeBrandButtonText(btn, expectedText);
-        } finally {
-          if (!state.disposed && brandObserver === obs && globalThis.__AGContextMeterBrandObserver === obs) {
-            try { obs.observe(container, { childList: true, subtree: true, characterData: true }); } catch { }
-          }
-        }
-      });
-      brandObserver = obs;
-      globalThis.__AGContextMeterBrandObserver = obs;
-      obs.observe(container, { childList: true, subtree: true, characterData: true });
-    } catch { }
-  }
-
-  function applyBrandTitleToDom(modeKey) {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return { found: false, applied: false, nodeText: null };
-    }
-    disconnectBrandObserver();
-    // 1. 优先通过持久化标记锁定曾确认过的品牌节点（确保隐藏清空文字后仍可精准识别与无损恢复）
-    let targetBtn = document.querySelector('button[data-agy-brand-item="true"]');
-
-    // 2. 若尚未标记，遍历所有 title-menu-bar-item 菜单按钮，精准仅匹配原文本为 Antigravity 的节点
-    if (!targetBtn && typeof document.querySelectorAll === 'function') {
-      const menuItems = document.querySelectorAll('button[data-testid="title-menu-bar-item"]');
-      for (const btn of menuItems) {
-        const txt = btn.textContent?.trim();
-        if (txt === 'Antigravity' || txt === '反重力' || btn._agyBrandManaged) {
-          targetBtn = btn;
-          break;
-        }
-      }
-    }
-
-    // 3. 备选：极左上角区域（top <= 70 && left <= 300）候选定位
-    if (!targetBtn && typeof document.querySelectorAll === 'function') {
-      const candidateBtns = document.querySelectorAll('button.agy-button, button[class*="agy-button"]');
-      for (const btn of candidateBtns) {
-        const rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : { top: 0, left: 0 };
-        if (rect.top <= 70 && rect.left <= 300) {
-          const txt = btn.textContent?.trim();
-          if (txt === 'Antigravity' || txt === '反重力' || btn._agyBrandManaged) {
-            targetBtn = btn;
-            break;
-          }
-        }
-      }
-    }
-
-    if (!targetBtn) {
-      return { found: false, applied: false, nodeText: null };
-    }
-
-    // 永久保留节点引用与原始身份标记，不顺带修改 document.title 或任务栏标题
-    targetBtn.setAttribute('data-agy-brand-item', 'true');
-    targetBtn._agyBrandManaged = true;
-    if (!targetBtn._agyOriginalText) {
-      targetBtn._agyOriginalText = 'Antigravity';
-    }
-
-    const expectedText = modeKey === 'translated' ? '反重力' : (modeKey === 'hidden' ? '' : 'Antigravity');
-
-    // 保留菜单入口可用（不设置 display: none，隐藏模式仅清空文字），确保菜单功能随时可点击
-    targetBtn.style.display = '';
-    writeBrandButtonText(targetBtn, expectedText);
-    targetBtn.setAttribute('data-agy-brand-mode', modeKey);
-
-    ensureBrandObserver(modeKey, targetBtn);
-
-    const currentText = targetBtn.textContent?.trim() || '';
-    const isApplied = (modeKey === 'hidden' ? currentText === '' : currentText === expectedText);
-
-    return {
-      found: true,
-      applied: isApplied,
-      nodeText: currentText
-    };
-  }
-
-  function showBrandFeedback(mode, isSuccess = true, customMsgOrResolver = '', isApplied = false) {
-    if (!brandApplyFeedback) return;
-    const resolveMessage = typeof customMsgOrResolver === 'function'
-      ? customMsgOrResolver
-      : (customMsgOrResolver
-        ? () => String(customMsgOrResolver)
-        : () => {
-          if (!isSuccess) return t('msg.saveFail');
-          const brandVal = getBrandDisplayValue(mode);
-          if (!isApplied) return t('enhance.brand.savedNotFound', { mode: brandVal });
-          return mode === 'hidden'
-            ? t('enhance.brand.appliedHidden')
-            : t('enhance.brand.appliedName', { mode: brandVal });
-        });
-    brandFeedbackState = { mode, isSuccess, resolveMessage, isApplied };
-    brandApplyFeedback.style.display = 'block';
-    brandApplyFeedback.hidden = false;
-    if (!isSuccess) {
-      brandApplyFeedback.textContent = resolveMessage();
-      brandApplyFeedback.style.color = '#ef4444';
-      return;
-    }
-    brandApplyFeedback.textContent = resolveMessage();
-    if (!isApplied) {
-      const rBtn = document.createElement('button');
-      rBtn.textContent = t('models.btnRestartHost');
-      rBtn.addEventListener('click', () => openClientRestartConfirmFlow());
-      brandApplyFeedback.appendChild(rBtn);
-    }
-    brandApplyFeedback.style.color = isApplied ? '#10b981' : 'var(--ag-text-primary)';
-  }
-
-  async function applyBrandTitleSetting(modeKey) {
-    if (btnApplyBrandTitle) btnApplyBrandTitle.disabled = true;
-    try {
-      await yieldForSettingsPaint();
-      const res = await invokeModulesApi('toggle', 'chinese', currentChineseEnabled, {
-        language: currentChineseEnabled ? 'zh-CN' : 'en',
-        brandTitle: modeKey
-      });
-      if (!res || !res.ok) {
-        const errPayload = res;
-        const resolveErr = () => t('enhance.brand.saveFailErr', { err: resolveSettingsErrorText(errPayload, 'msg.saveFail') });
-        showBrandFeedback(modeKey, false, resolveErr, false);
-        showEnhanceResultBox(false, resolveErr);
-        return;
-      }
-      currentBrandTitle = modeKey;
-      selectedBrandTitle = modeKey;
-      syncBrandTitleButtons(modeKey);
-
-      // 实时真实 DOM 应用（先同步运行时配置再更新 DOM，防止 i18n 扫描器与品牌设置互相冲突）
-      syncRuntimeBrandConfig(modeKey);
-      const domResult = applyBrandTitleToDom(modeKey);
-
-      // 实时热同步（若已注入运行时环境）
-      try {
-        if (typeof window !== 'undefined' && typeof window.__AGY_RUN_FULL_SCAN__ === 'function') {
-          window.__AGY_RUN_FULL_SCAN__();
-        }
-      } catch { }
-
-      if (domResult.applied) {
-        const resolveApplied = modeKey === 'hidden'
-          ? () => t('enhance.brand.appliedHidden')
-          : () => t('enhance.brand.appliedName', { mode: getBrandDisplayValue(modeKey) });
-        showBrandFeedback(modeKey, true, resolveApplied, true);
-        showEnhanceResultBox(true, resolveApplied, { needsHostRestart: false });
-      } else {
-        const resolveNotApplied = !domResult.found
-          ? () => t('enhance.brand.savedNotFound', { mode: getBrandDisplayValue(modeKey) })
-          : () => t('enhance.brand.savedApplyFailed', { mode: getBrandDisplayValue(modeKey) });
-        showBrandFeedback(modeKey, true, resolveNotApplied, false);
-        showEnhanceResultBox(false, resolveNotApplied, { needsHostRestart: true });
-      }
-    } catch (e) {
-      const rawErr = e?.message;
-      const resolveErr = () => t('enhance.brand.saveFailErr', { err: translateBackendText(rawErr) || t('msg.saveFail') });
-      showBrandFeedback(modeKey, false, resolveErr, false);
-      showEnhanceResultBox(false, resolveErr);
-    } finally {
-      if (btnApplyBrandTitle) btnApplyBrandTitle.disabled = false;
-    }
-  }
-
-  for (const [modeKey, btn] of Object.entries(brandTitleBtns)) {
-    btn?.addEventListener('click', () => {
-      selectedBrandTitle = modeKey;
-      syncBrandTitleButtons(modeKey);
-      void applyBrandTitleSetting(modeKey);
-    });
-  }
-
-  btnApplyBrandTitle?.addEventListener('click', () => {
-    void applyBrandTitleSetting(selectedBrandTitle || currentBrandTitle);
-  });
-
-  async function refreshModulesDisplay({ forceProxySync = false } = {}) {
-    const seq = ++modulesStatusReqSeq;
-    try {
-      const res = await invokeModulesApi('status');
-      if (seq !== modulesStatusReqSeq) return;
-      if (!res || !res.ok || !res.data) {
-        const errMsg = (res && res.error) ? translateBackendText(res.error) : t('msg.unknownErr');
-        if (chineseBadge) {
-          chineseBadge.textContent = t('mod.readFail');
-          chineseBadge.className = 'key-pill pill-danger';
-        }
-        if (chineseStatusDesc) {
-          chineseStatusDesc.textContent = t('mod.zh.failDetect', { err: errMsg });
-        }
-        if (proxyBadge) {
-          proxyBadge.textContent = t('mod.readFail');
-          proxyBadge.className = 'key-pill pill-danger';
-        }
-        if (proxyStatusDesc) {
-          proxyStatusDesc.textContent = t('mod.proxy.failDetect', { err: errMsg });
-        }
-        return;
-      }
-      const cfg = res.data;
-      if (res.configCorrupted && res.configError) {
-        showEnhanceResultBox(false, () => translateBackendText(res.configError));
-      }
-
-      const cfgLangNorm = String(cfg.modules?.chinese?.language || '').trim().toLowerCase();
-      currentChineseEnabled = cfgLangNorm ? (cfgLangNorm === 'zh-cn') : Boolean(cfg.modules?.chinese?.enabled);
-      if (!isClientLangBusy && !clientLangExplicitlyPicked) {
-        selectedClientLanguage = currentChineseEnabled ? 'zh-CN' : 'en';
-      }
-      syncRecommendedCheckboxes();
-      currentBrandTitle = cfg.modules?.chinese?.brandTitle || 'english';
-      syncBrandTitleButtons(currentBrandTitle);
-      syncRuntimeBrandConfig(currentBrandTitle);
-      applyBrandTitleToDom(currentBrandTitle);
-      const runtimeMeta = res.runtime && typeof res.runtime === 'object' ? res.runtime : null;
-      // 判定宿主界面是否已翻译：优先使用 __AGY_I18N_CONFIG__，其次主进程启动期快照 runtimeMeta.chineseActive（跨 Electron 沙箱隔离真实可靠），最后仅匹配宿主固定壳层控件并严格排除用户项目/会话标题
-      const isDomTranslated = (() => {
-        const cfgSnap = typeof window.__AGY_I18N_CONFIG__ === 'object' && window.__AGY_I18N_CONFIG__
-          ? window.__AGY_I18N_CONFIG__
-          : null;
-        if (cfgSnap) {
-          return Boolean(cfgSnap.enabled === true && cfgSnap.language !== 'en');
-        }
-        if (runtimeMeta && typeof runtimeMeta.chineseActive === 'boolean') {
-          return Boolean(runtimeMeta.chineseActive);
-        }
-        if (typeof window.__AGY_I18N_DATA__ !== 'undefined' || typeof window.__AGY_TRANSLATE_EL__ !== 'undefined') {
-          return true;
-        }
-        try {
-          const fixedSelectors = [
-            "[data-testid='new-conversation-button']",
-            "[data-testid='automations-button']",
-            "[data-testid='settings-button']",
-            "[data-testid='open-editor-single']",
-            "[data-testid='title-menu-bar-item']"
-          ];
-          const exactSystemLabels = new Set([
-            '新建对话', '新建会话', '自动化', '设置', '打开 IDE', '工作区', '视图', '窗口', '自定义扩展'
-          ]);
-          for (let i = 0; i < fixedSelectors.length; i++) {
-            const nodes = document.querySelectorAll ? document.querySelectorAll(fixedSelectors[i]) : [];
-            for (let j = 0; j < nodes.length; j++) {
-              const txt = (nodes[j].textContent || '').replace(/^\+\s*/, '').trim();
-              if (txt && exactSystemLabels.has(txt)) return true;
-            }
-          }
-        } catch { }
-        return false;
-      })();
-      if (!hasExplicitPanelLanguage && !resolveExplicitPanelLanguagePref()) {
-        const hasExplicitRuntimeSignal = Boolean(
-          (typeof window.__AGY_I18N_CONFIG__ === 'object' && window.__AGY_I18N_CONFIG__)
-          || (typeof window.__AGY_CHINESE_CONFIG__ === 'object' && window.__AGY_CHINESE_CONFIG__)
-          || (runtimeMeta && typeof runtimeMeta.chineseActive === 'boolean')
-          || resolveHostClientLanguageSignal()
-        );
-        if (hasExplicitRuntimeSignal) {
-          const followLang = isDomTranslated ? 'zh-CN' : 'en';
-          if (followLang !== currentPanelLanguage) {
-            void applyPanelLanguage(followLang, { persist: false });
-          }
-        }
-      }
-      const disk = res.disk || {};
-      const isChineseDiskReady = disk.chineseReady !== undefined ? Boolean(disk.chineseReady) : Boolean(disk.chinese);
-      const isChinesePartial = Boolean(disk.chinese && disk.chineseReady === false);
-      const isProxyDiskReady = disk.proxyReady !== undefined ? Boolean(disk.proxyReady) : Boolean(disk.proxy);
-      const isProxyPartial = Boolean(disk.proxy && disk.proxyReady === false);
-
-      if (chineseBadge) {
-        if (!currentChineseEnabled) {
-          if (isDomTranslated) {
-            chineseBadge.textContent = t('mod.zh.badgeRestartEn');
-            chineseBadge.className = 'key-pill pill-warn';
-          } else {
-            chineseBadge.textContent = isChineseDiskReady ? t('mod.zh.badgeOffReady') : t('mod.zh.badgeNotInstalled');
-            chineseBadge.className = 'key-pill pill-muted';
-          }
-        } else if (isDomTranslated) {
-          chineseBadge.textContent = t('mod.zh.badgeActive');
-          chineseBadge.className = 'key-pill pill-ok';
-        } else if (!isChineseDiskReady) {
-          chineseBadge.textContent = t('mod.zh.badgeNotInjected');
-          chineseBadge.className = 'key-pill pill-danger';
-        } else {
-          chineseBadge.textContent = t('mod.zh.badgePendingRestart');
-          chineseBadge.className = 'key-pill pill-warn';
-        }
-      }
-      if (chineseStatusDesc) {
-        if (!currentChineseEnabled) {
-          if (isDomTranslated) {
-            chineseStatusDesc.textContent = t('mod.zh.descRestartEn');
-          } else {
-            chineseStatusDesc.textContent = isChineseDiskReady
-              ? t('mod.zh.descOffReady')
-              : t('mod.zh.descOffNotInstalled');
-          }
-        } else if (isDomTranslated) {
-          chineseStatusDesc.textContent = t('mod.zh.descActive');
-        } else if (!isChineseDiskReady) {
-          chineseStatusDesc.textContent = isChinesePartial && disk.chineseReason
-            ? t('mod.zh.descPartialInject', { reason: translateBackendText(disk.chineseReason) })
-            : t('mod.zh.descNeedInject');
-        } else {
-          chineseStatusDesc.textContent = t('mod.zh.descPendingRestart');
-        }
-      }
-      if (btnToggleChineseModule) {
-        btnToggleChineseModule.textContent = t('settings.clientLang.applyRestart');
-      }
-      syncClientLanguageButtons();
-
-      currentProxyEnabled = Boolean(cfg.modules?.proxy?.enabled);
-      const diskProxyUrl = String(cfg.modules?.proxy?.proxyUrl || '');
-      const diskProxyBypass = String(cfg.modules?.proxy?.bypassList || '');
-      savedProxyUrl = diskProxyUrl;
-      savedProxyBypass = diskProxyBypass;
-
-      if (inputProxyUrl && diskProxyUrl && (forceProxySync || (!proxyInputDirty && document?.activeElement !== inputProxyUrl))) {
-        inputProxyUrl.value = diskProxyUrl;
-      }
-      if (inputProxyBypass && (forceProxySync || (!proxyInputDirty && document?.activeElement !== inputProxyBypass))) {
-        inputProxyBypass.value = diskProxyBypass;
-      }
-      if (runtimeMeta) {
-        if (typeof runtimeMeta.chineseNeedsRestart === 'boolean') {
-          needsRestartAfterApply = Boolean(runtimeMeta.proxyNeedsRestart || runtimeMeta.chineseNeedsRestart);
-        } else if (runtimeMeta.proxyNeedsRestart) {
-          needsRestartAfterApply = true;
-        }
-        renderClientStatusBar();
-      }
-
-      if (proxyBadge) {
-        if (currentProxyEnabled) {
-          if (!isProxyDiskReady) {
-            proxyBadge.textContent = t('mod.proxy.badgeNotInjected');
-            proxyBadge.className = 'key-pill pill-warn';
-          } else if (runtimeMeta?.proxyNeedsRestart) {
-            proxyBadge.textContent = t('mod.proxy.badgePendingRestart');
-            proxyBadge.className = 'key-pill pill-warn';
-          } else if (runtimeMeta?.proxyActive) {
-            proxyBadge.textContent = t('mod.proxy.badgeActive');
-            proxyBadge.className = 'key-pill pill-ok';
-          } else {
-            proxyBadge.textContent = t('mod.proxy.badgeOk');
-            proxyBadge.className = 'key-pill pill-ok';
-          }
-        } else if (runtimeMeta?.proxyNeedsRestart) {
-          proxyBadge.textContent = t('mod.proxy.badgePendingOff');
-          proxyBadge.className = 'key-pill pill-warn';
-        } else {
-          proxyBadge.textContent = t('mod.proxy.badgeOff');
-          proxyBadge.className = 'key-pill pill-muted';
-        }
-      }
-      if (proxyStatusDesc) {
-        if (currentProxyEnabled) {
-          if (!isProxyDiskReady) {
-            proxyStatusDesc.textContent = isProxyPartial && disk.proxyReason
-              ? t('mod.proxy.descPartialInject', { reason: translateBackendText(disk.proxyReason) })
-              : t('mod.proxy.descNeedInject');
-          } else if (runtimeMeta?.proxyNeedsRestart) {
-            proxyStatusDesc.textContent = t('mod.proxy.descPendingRestart', { url: diskProxyUrl });
-          } else if (runtimeMeta?.proxyActive) {
-            proxyStatusDesc.textContent = t('mod.proxy.descActive', { url: runtimeMeta.runtimeProxyUrl || diskProxyUrl });
-          } else {
-            proxyStatusDesc.textContent = t('mod.proxy.descOn', { url: diskProxyUrl });
-          }
-        } else if (runtimeMeta?.proxyNeedsRestart) {
-          proxyStatusDesc.textContent = t('mod.proxy.descPendingOff', { url: runtimeMeta.runtimeProxyUrl || '' });
-        } else {
-          proxyStatusDesc.textContent = t('mod.proxy.descOff');
-        }
-      }
-      if (btnToggleProxyModule) {
-        btnToggleProxyModule.setAttribute('aria-checked', String(currentProxyEnabled));
-      }
-      syncProxySaveButtonState();
-      syncHostSettingsUi();
-    } catch (err) {
-      if (seq !== modulesStatusReqSeq) return;
-      const errMsg = err?.message || String(err);
-      if (chineseBadge) {
-        chineseBadge.textContent = t('mod.readErr');
-        chineseBadge.className = 'key-pill pill-danger';
-      }
-      if (chineseStatusDesc) {
-        chineseStatusDesc.textContent = t('mod.zh.errDetect', { err: errMsg });
-      }
-      if (proxyBadge) {
-        proxyBadge.textContent = t('mod.readErr');
-        proxyBadge.className = 'key-pill pill-danger';
-      }
-      if (proxyStatusDesc) {
-        proxyStatusDesc.textContent = t('mod.proxy.errDetect', { err: errMsg });
-      }
-      syncHostSettingsUi();
-    }
-  }
-
-  let clientLangFeedbackState = { ok: null, text: '' };
-
-  async function setClientLanguageTarget(targetLangOrBool, opts = {}) {
-    if (isClientLangBusy) return null;
-    const targetLang = typeof targetLangOrBool === 'string'
-      ? (targetLangOrBool.toLowerCase() === 'zh-cn' ? 'zh-CN' : 'en')
-      : (targetLangOrBool ? 'zh-CN' : 'en');
-    const wantChinese = targetLang === 'zh-CN';
-    selectedClientLanguage = targetLang;
-    syncClientLanguageButtons();
-
-    isClientLangBusy = true;
-    clientLangFeedbackState = { ok: true, text: t('mod.zh.submitting') };
-    if (btnToggleChineseModule) {
-      btnToggleChineseModule.disabled = true;
-      btnToggleChineseModule.textContent = t('mod.zh.submitting');
-    }
-    showEnhanceResultBox(true, () => t('mod.zh.submitting'), { needsHostRestart: false });
-    syncHostSettingsUi();
-    try {
-      await yieldForSettingsPaint();
-      const res = await invokeModulesApi('toggle', 'chinese', wantChinese, {
-        language: targetLang,
-        brandTitle: currentBrandTitle
-      });
-      if (!res || !res.ok) {
-        const errPayload = res;
-        const msg = resolveSettingsErrorText(errPayload, 'mod.zh.toggleFail');
-        clientLangFeedbackState = { ok: false, text: msg };
-        showEnhanceResultBox(false, () => msg);
-        return res || { ok: false, error: msg };
-      }
-      const returnedCh = res.data?.modules?.chinese;
-      if (returnedCh) {
-        const readbackLang = String(returnedCh.language || (returnedCh.enabled ? 'zh-CN' : 'en')).toLowerCase() === 'zh-cn' ? 'zh-CN' : 'en';
-        if (readbackLang !== targetLang) {
-          const mismatchMsg = t('mod.zh.readbackMismatch');
-          clientLangFeedbackState = { ok: false, text: mismatchMsg };
-          showEnhanceResultBox(false, () => mismatchMsg);
-          return { ok: false, error: mismatchMsg };
-        }
-      }
-      needsRestartAfterApply = Boolean(res.restartRequired);
-      renderClientStatusBar();
-      if (res.restartRequired) {
-        const savedMsg = t(wantChinese ? 'mod.zh.savedEnableRestart' : 'mod.zh.savedDisableRestart');
-        clientLangFeedbackState = {
-          ok: true,
-          text: hostSupportsRestart ? savedMsg : `${savedMsg} ${t('client.restart.hostNotSupported')}`
-        };
-        showEnhanceResultBox(true, () => savedMsg, { needsHostRestart: true });
-      } else {
-        const syncedMsg = translateBackendText(res.message || '已同步回当前运行状态，无需重启');
-        clientLangFeedbackState = { ok: true, text: syncedMsg };
-        showEnhanceResultBox(true, () => syncedMsg, { needsHostRestart: false });
-      }
-      await refreshModulesDisplay();
-      if (res.restartRequired && opts.triggerRestartIfSupported && hostSupportsRestart && globalRestartModal) {
-        openClientRestartConfirmFlow();
-      }
-      clientLangExplicitlyPicked = false;
-      return res;
-    } catch (e) {
-      const failMsg = `${t('mod.zh.toggleFail')}: ${resolveSettingsErrorText(e, 'msg.unknownErr')}`;
-      clientLangFeedbackState = { ok: false, text: failMsg };
-      showEnhanceResultBox(false, () => failMsg);
-      return { ok: false, error: e?.message || t('mod.zh.toggleFail') };
-    } finally {
-      isClientLangBusy = false;
-      if (btnToggleChineseModule) {
-        btnToggleChineseModule.disabled = false;
-        btnToggleChineseModule.textContent = t('settings.clientLang.applyRestart');
-      }
-      syncHostSettingsUi();
-    }
-  }
-
-  btnClientLangZhCn?.addEventListener('click', () => {
-    selectedClientLanguage = 'zh-CN';
-    clientLangExplicitlyPicked = true;
-    syncClientLanguageButtons();
-  });
-  btnClientLangEn?.addEventListener('click', () => {
-    selectedClientLanguage = 'en';
-    clientLangExplicitlyPicked = true;
-    syncClientLanguageButtons();
-  });
-
-  btnToggleChineseModule?.addEventListener('click', () => {
-    const curLang = currentChineseEnabled ? 'zh-CN' : 'en';
-    const nextLang = clientLangExplicitlyPicked && selectedClientLanguage
-      ? selectedClientLanguage
-      : (selectedClientLanguage && selectedClientLanguage !== curLang
-        ? selectedClientLanguage
-        : (selectedClientLanguage && needsRestartAfterApply ? selectedClientLanguage : (currentChineseEnabled ? 'en' : 'zh-CN')));
-    void setClientLanguageTarget(nextLang, { triggerRestartIfSupported: true });
-  });
-
-  async function applyProxyModuleUpdate(enableTarget) {
-    if (isProxyBusy) return;
-    isProxyBusy = true;
-    const rawUrl = String(inputProxyUrl?.value ?? '').trim();
-    const rawBypass = String(inputProxyBypass?.value ?? '').trim();
-    if (btnToggleProxyModule) {
-      btnToggleProxyModule.disabled = true;
-      btnToggleProxyModule.setAttribute('aria-busy', 'true');
-    }
-    syncProxySaveButtonState();
-    try {
-      await yieldForSettingsPaint();
-      const res = await invokeModulesApi('toggle', 'proxy', Boolean(enableTarget), {
-        proxyUrl: rawUrl || undefined,
-        bypassList: rawBypass
-      });
-      if (!res || !res.ok) {
-        const errPayload = res;
-        showEnhanceResultBox(false, () => resolveSettingsErrorText(errPayload, 'mod.proxy.toggleFail'));
-      } else {
-        proxyInputDirty = false;
-        const needRestart = Boolean(res.runtime?.proxyNeedsRestart ?? res.restartRequired);
-        if (needRestart) needsRestartAfterApply = true;
-        const appliedUrl = res.data?.modules?.proxy?.proxyUrl || rawUrl;
-        if (enableTarget) {
-          const msgKey = needRestart ? 'mod.proxy.savedPendingRestart' : 'mod.proxy.savedAlreadyActive';
-          showEnhanceResultBox(true, () => t(msgKey, { url: appliedUrl }), { needsHostRestart: needRestart });
-        } else {
-          const msgKey = needRestart ? 'mod.proxy.disabledPendingRestart' : 'mod.proxy.disabledSaved';
-          showEnhanceResultBox(true, () => t(msgKey), { needsHostRestart: needRestart });
-        }
-      }
-      await refreshModulesDisplay({ forceProxySync: true });
-    } catch (e) {
-      showEnhanceResultBox(false, () => `${t('mod.proxy.toggleFail')}: ${resolveSettingsErrorText(e, 'msg.unknownErr')}`);
-    } finally {
-      isProxyBusy = false;
-      if (btnToggleProxyModule) {
-        btnToggleProxyModule.disabled = false;
-        btnToggleProxyModule.removeAttribute('aria-busy');
-      }
-      syncProxySaveButtonState();
-    }
-  }
-
-  btnToggleProxyModule?.addEventListener('click', () => {
-    void applyProxyModuleUpdate(!currentProxyEnabled);
-  });
-
-  btnSaveProxyConfig?.addEventListener('click', () => {
-    void applyProxyModuleUpdate(true);
-  });
-
-  btnTestProxy?.addEventListener('click', async () => {
-    if (isProxyBusy) return;
-    try {
-      if (btnTestProxy) {
-        btnTestProxy.disabled = true;
-        btnTestProxy.textContent = t('settings.proxy.testing');
-      }
-      if (proxyTestResult) {
-        proxyTestResult.style.display = 'block';
-        lastProxyTestState = { pending: true };
-        renderProxyTestResultView();
-      }
-      await yieldForSettingsPaint();
-      const res = await invokeTestProxyApi(inputProxyUrl?.value?.trim());
-      if (proxyTestResult) {
-        lastProxyTestState = { pending: false, res };
-        renderProxyTestResultView();
-      }
-    } catch (e) {
-      if (proxyTestResult) {
-        lastProxyTestState = { pending: false, thrownErr: e?.message || String(e || '') };
-        renderProxyTestResultView();
-      }
-    } finally {
-      if (btnTestProxy) {
-        btnTestProxy.disabled = false;
-        btnTestProxy.textContent = t('settings.proxy.testBtn');
-      }
-    }
-  });
-
-  // 静默初始化检测一次解锁状态与各模块状态
-  const initDetectTimer1 = setTimeout(() => {
-    if (state.disposed) return;
-    void refreshUnlockStatus();
-    void refreshModulesDisplay();
-  }, 500);
-  const initDetectTimer2 = setTimeout(() => {
-    if (state.disposed) return;
-    if (currentChineseEnabled) {
-      void refreshModulesDisplay();
-    }
-  }, 2000);
-  earlyDisposeHooks.push(() => {
-    clearTimeout(initDetectTimer1);
-    clearTimeout(initDetectTimer2);
-  });
-
-  // 二级抽屉 1（面板 B 内）: 指标与背景颜色自定义抽屉折叠展开
-  const btnColors = el('btn-toggle-colors');
-  const colorDrawerBody = el('color-drawer-body');
-  const colorDrawerArrow = el('color-drawer-arrow');
-  function toggleColorsDrawer(forceOpen) {
-    if (!colorDrawerBody) return;
-    const isHidden = colorDrawerBody.style.display === 'none' || !colorDrawerBody.style.display;
-    const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : isHidden;
-    colorDrawerBody.style.display = nextOpen ? 'block' : 'none';
-    if (colorDrawerArrow) colorDrawerArrow.textContent = nextOpen ? t('drawer.colors.collapse') : t('drawer.colors.expand');
-    btnColors?.setAttribute('aria-expanded', String(nextOpen));
-    if (!nextOpen) {
-      closeColorPicker();
-    }
-  }
-  btnColors?.addEventListener('click', () => toggleColorsDrawer());
-
-  // 二级抽屉 2（面板 B 内）: 底层技术抽屉折叠展开
-  const btnDetails = el('btn-toggle-details');
-  const drawerBody = el('drawer-body');
-  const drawerArrow = el('drawer-arrow');
-  btnDetails?.addEventListener('click', () => {
-    if (!drawerBody) return;
-    const isHidden = drawerBody.style.display === 'none' || !drawerBody.style.display;
-    drawerBody.style.display = isHidden ? 'block' : 'none';
-    if (drawerArrow) drawerArrow.textContent = isHidden ? t('session.techDrawer.collapse') : t('session.techDrawer.expand');
-    btnDetails.setAttribute('aria-expanded', String(isHidden));
-  });
-
-  // 模型卡片下一层详情折叠展开（实测预算、速度与内部详情）
-  const btnCardDetails = el('btn-toggle-card-details');
-  const cardDrawerBody = el('ctx-card-drawer-body');
-  const cardDrawerArrow = el('ctx-card-drawer-arrow');
-  btnCardDetails?.addEventListener('click', () => {
-    if (!cardDrawerBody) return;
-    const isHidden = cardDrawerBody.style.display === 'none' || !cardDrawerBody.style.display;
-    cardDrawerBody.style.display = isHidden ? 'block' : 'none';
-    if (cardDrawerArrow) cardDrawerArrow.textContent = isHidden ? t('session.techDrawer.collapse') : t('session.techDrawer.expand');
-    btnCardDetails.setAttribute('aria-expanded', String(isHidden));
-  });
-
-  // 二级抽屉 3（面板 A 内就近设置）: 热力图色阶与面板外观自定义抽屉折叠展开
-  const btnTokenColors = el('btn-toggle-token-colors');
-  const tokenColorDrawerBody = el('token-color-drawer-body');
-  const tokenColorDrawerArrow = el('token-color-drawer-arrow');
-  function toggleTokenColorsDrawer(forceOpen) {
-    if (!tokenColorDrawerBody) return;
-    const curHidden = tokenColorDrawerBody.style.display === 'none' || !tokenColorDrawerBody.style.display;
-    const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : curHidden;
-    tokenColorDrawerBody.style.display = nextOpen ? 'block' : 'none';
-    tokenColorDrawerBody.classList?.toggle?.('is-expanded', nextOpen);
-    if (tokenColorDrawerArrow) tokenColorDrawerArrow.textContent = nextOpen ? t('drawer.colors.collapse') : t('drawer.colors.expand');
-    btnTokenColors?.setAttribute('aria-expanded', String(nextOpen));
-    if (!nextOpen) {
-      closeColorPicker(false);
-    }
-  }
-  btnTokenColors?.addEventListener('click', () => toggleTokenColorsDrawer());
-  el('heat-legend-scale')?.addEventListener('click', () => toggleTokenColorsDrawer(true));
 
   // 热力图视图切换（每天 / 每周 / 累计总量）
 
@@ -18223,11 +10622,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     const grandVal = el('cost-grand-val');
     const grandSub = el('cost-grand-sub');
     const covPill = el('cost-coverage-pill');
-    const subSpendVal = el('cost-sub-spend-val');
-    const subSpendLbl = el('cost-sub-spend-lbl');
-    const subNote = el('cost-sub-compare-note');
     const usageSummary = el('cost-usage-summary');
-    const diffSummary = el('cost-diff-summary');
     const breakdown = el('cost-breakdown-info');
 
     // 分类卡片 DOM
@@ -18315,16 +10710,11 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       apiCost = Number(effectiveRef.totalCostUSD || 0);
       if (grandVal) {
         if (apiCost > 0) {
-          grandVal.textContent = currentPanelLanguage === 'zh-CN'
-            ? t('cost.approx', { val: apiCost.toFixed(2) })
-            : formatUsdMetricDisplay(apiCost, { detail: currentPanelLanguage === 'zh-TW' });
+          grandVal.textContent = t('cost.approx', { val: apiCost.toFixed(2) });
           grandVal.title = formatUsdMetricTooltip(apiCost);
         } else if (curTotal > 0 && curIn === 0 && curCa === 0 && curOut === 0) {
           grandVal.textContent = t('cost.notReady');
           grandVal.title = t('cost.notReady');
-        } else if (activeTokenAccountFilter !== 'all' && curTotal === 0) {
-          grandVal.textContent = t('cost.noRecords');
-          grandVal.title = t('accounts.filterNoData');
         } else {
           grandVal.textContent = '$0.00';
           grandVal.title = t('cost.noRecords');
@@ -18354,9 +10744,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       const h = curHybrid.hybrid || {};
       apiCost = Number(h.combinedTotalUSD || effectiveRef.totalCostUSD || 0);
       if (grandVal) {
-        grandVal.textContent = currentPanelLanguage === 'zh-CN'
-          ? t('cost.approx', { val: apiCost.toFixed(2) })
-          : formatUsdMetricDisplay(apiCost, { detail: currentPanelLanguage === 'zh-TW' });
+        grandVal.textContent = t('cost.approx', { val: apiCost.toFixed(2) });
         grandVal.title = `${t('cost.hybridSub', { known: Number(h.knownCostUSD || 0).toFixed(2), res: Number(h.unpricedResidualCostUSD || 0).toFixed(2) })} | ${formatUsdMetricTooltip(apiCost)}`;
       }
       if (grandSub) {
@@ -18395,9 +10783,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           grandVal.textContent = '<$0.01';
           grandVal.title = `$${apiCost.toFixed(6)}`;
         } else {
-          grandVal.textContent = currentPanelLanguage === 'zh-TW'
-            ? formatUsdMetricDisplay(apiCost, { withPrefix: false, detail: true })
-            : `$${apiCost.toFixed(2)}`;
+          grandVal.textContent = `$${apiCost.toFixed(2)}`;
           grandVal.title = formatUsdMetricTooltip(apiCost);
         }
       }
@@ -18443,74 +10829,9 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       covPill.setAttribute?.('class', pillClass);
     }
 
-    // 3. 用户实际支出渲染（首屏并列右栏）
-    const ps = ANTIGRAVITY_TOKEN_DATA.planStatus || {};
-    const curSymbol = ps.currencySymbol || '$';
-    if (subSpendLbl) subSpendLbl.textContent = t('cost.subSpendLabel');
-
-    const extraNoCompare = isPeriod ? '' : t('cost.allNoCompare');
-    const resolvedAcqLabel = (ps.acquisitionSourceName && ps.acquisitionSourceName !== '正常付费订阅')
-      ? localizeAcquisitionSource(ps.acquisitionSourceName)
-      : localizeAcquisitionSource(ps.acquisitionSource || 'normal_paid');
-    const resolvedCycleLabel = ps.billingCycle ? localizeBillingCycleLabel(ps.billingCycle) : t('plan.summary.perMonth');
-    if (subSpendVal && subNote) {
-      if (ps.actualPricePaid === 0 || ps.isZeroExtraCost) {
-        subSpendVal.textContent = `${curSymbol}0`;
-        subNote.textContent = t('cost.freeActive', { src: resolvedAcqLabel || t('cost.freePromo'), extra: extraNoCompare });
-      } else if (ps.actualPricePaid !== null && ps.actualPricePaid !== undefined) {
-        subSpendVal.textContent = `${curSymbol}${Number(ps.actualPricePaid).toFixed(2)}`;
-        const expTag = ps.isExpired ? t('cost.expiredTag') : '';
-        subNote.textContent = `${resolvedAcqLabel || t('cost.subSpend')} · ${t('cost.paidLabel')} (${resolvedCycleLabel})${expTag}${extraNoCompare}`;
-      } else if (ps.officialPriceMonthly !== null && ps.officialPriceMonthly !== undefined) {
-        subSpendVal.textContent = t('cost.paidUnknown');
-        subNote.textContent = `${t('cost.publicRefMonthly', { p: ps.officialPriceMonthly })}${extraNoCompare}`;
-      } else {
-        subSpendVal.textContent = t('cost.unknown');
-        subNote.textContent = t('cost.noPlanData');
-      }
-    }
-
-    const subLine = el('cost-sub-line');
-    if (subLine) {
-      if (ps.actualPricePaid === 0 || ps.isZeroExtraCost) {
-        subLine.textContent = t('cost.subLineFree', { sym: curSymbol, src: resolvedAcqLabel || t('plan.tag.promo') });
-      } else if (ps.actualPricePaid !== null && ps.actualPricePaid !== undefined) {
-        const secPart = formatSubscriptionSecondaryConversion(ps.actualPricePaid, ps.currency || 'USD', ps.region, { detail: true });
-        const cnyPart = secPart ? ` (${secPart})` : '';
-        subLine.textContent = t('cost.subLinePaid', {
-          sym: curSymbol,
-          val: Number(ps.actualPricePaid).toFixed(2),
-          cny: cnyPart,
-          cycle: resolvedCycleLabel,
-          exp: ps.isExpired ? ' · ⚠️' : ''
-        });
-      } else {
-        subLine.textContent = t('cost.subUnknown');
-      }
-    }
-
-    // 4. 用量与参考差额指标条（注明累计处理 Token，含缓存读取）
+    // 3. 用量摘要条（注明累计处理 Token，含缓存读取）
     if (usageSummary) {
       usageSummary.textContent = t('cost.usageSummary', { total: fmtYi(curTotal), cache: fmtYi(curCa) });
-    }
-    if (diffSummary) {
-      if (!isPeriod) {
-        diffSummary.textContent = t('cost.diffAll');
-      } else if (ps.actualPricePaid === 0 || ps.isZeroExtraCost) {
-        diffSummary.textContent = t('cost.diffFree', { val: apiCost.toFixed(2) });
-      } else if (ps.actualPricePaid !== null && ps.actualPricePaid !== undefined) {
-        const paidUsd = (ps.currency || 'USD') === 'USD'
-          ? Number(ps.actualPricePaid)
-          : convertCurrencyUi(ps.actualPricePaid, ps.currency || 'USD', 'USD', ps.region);
-        if (paidUsd !== null && Number.isFinite(paidUsd)) {
-          const diff = apiCost - paidUsd;
-          diffSummary.textContent = t('cost.diffPaid', { sign: diff >= 0 ? '+' : '', val: diff.toFixed(2) });
-        } else {
-          diffSummary.textContent = t('cost.diffUnknown');
-        }
-      } else {
-        diffSummary.textContent = t('cost.diffUnknown');
-      }
     }
 
     // 5. 详细未计价原因说明
@@ -18527,9 +10848,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     const refGrand = el('ref-cost-grand-val');
     if (refGrand) {
       const refNum = Number(curRef.totalCostUSD || 0);
-      refGrand.textContent = currentPanelLanguage === 'zh-TW'
-        ? formatUsdMetricDisplay(refNum, { detail: true })
-        : t('cost.refApprox', { val: refNum.toFixed(2) });
+      refGrand.textContent = t('cost.refApprox', { val: refNum.toFixed(2) });
     }
   }
 
@@ -18553,7 +10872,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     thumb.style.transform = `translateX(${offsetLeft}px)`;
     thumb.style.width = `${offsetWidth}px`;
 
-    const thumbColor = customColors.tokenAccent || (typeof getEffectiveHeatmapScale === 'function' ? getEffectiveHeatmapScale()[4] : '#a78bfa');
+    const thumbColor = typeof getEffectiveHeatmapScale === 'function' ? getEffectiveHeatmapScale()[4] : '#a78bfa';
     thumb.style.setProperty('--ag-tab-thumb-bg', thumbColor);
   }
 
@@ -18700,19 +11019,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     renderActiveHeatView(true);
   });
 
-  el('refresh').addEventListener('click', () => { if (state.route && !state.scanBusy) void scan(state.generation, state.route, true); });
-  const closeColorPickerIfOutside = (e) => {
-    const path = typeof e?.composedPath === 'function' ? e.composedPath() : [];
-    const pop = el('color-picker-popover');
-    const isClosingNow = pop?.classList ? pop.classList.contains('is-closing') : pop?.getAttribute?.('data-closing') === 'true';
-    if (pop && !pop.hidden && !isClosingNow) {
-      const isInsidePicker = path.includes(pop) || Boolean(e?.target && pop.contains?.(e.target));
-      const isSwatchBtn = path.some(n => n?.classList?.contains?.('color-swatch-btn') || n?.classList?.contains?.('heat-leg-swatch') || n?.id?.startsWith?.('swatch-') || n?.id?.startsWith?.('heat-leg-'));
-      if (!isInsidePicker && !isSwatchBtn) {
-        closeColorPicker();
-      }
-    }
-  };
+  el('refresh')?.addEventListener('click', () => { if (state.route && !state.scanBusy) void scan(state.generation, state.route, true); });
   const closePanelPickerIfOutside = (e) => {
     const om = el('overflow-menu');
     if (!om || om.hidden) return;
@@ -18736,7 +11043,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
   };
   if (typeof shadow?.addEventListener === 'function') {
     const onShadowOutsideUiClick = (e) => {
-      closeColorPickerIfOutside(e);
       closePanelPickerIfOutside(e);
       closeRadialIfOutside(e);
     };
@@ -18756,8 +11062,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       || Boolean(modalTopHost && (path.includes(modalTopHost) || path.includes(modalTopShadow)))
       || insideHostSettings;
     if (!insideHost) {
-      closeColorPicker(true);
-      if (typeof closeAllDropdowns === 'function') closeAllDropdowns();
       const isPersistentDocked = (dockPosition === 'aux' || dockPosition === 'page') && !dockFallbackReason;
       if (!isPersistentDocked) {
         toggle(false);
@@ -18768,13 +11072,8 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       closeRadialMenu(false);
       return;
     }
-    closeColorPickerIfOutside(e);
     closePanelPickerIfOutside(e);
     closeRadialIfOutside(e);
-    if (typeof closeAllDropdowns === 'function') {
-      const hitDropdown = path.find(n => n?.classList?.contains?.('ag-dropdown-wrapper'));
-      closeAllDropdowns(hitDropdown || null);
-    }
   };
   const isFocusInsidePlugin = () => {
     const hsHost = hostSettingsCtrl?.getPageHost?.();
@@ -18803,20 +11102,8 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         }
         return;
       }
-      if (accountsUiState.removeModal?.open) {
-        if (!accountsUiState.removeModal.busy) closeRemoveAccountModal();
-        return;
-      }
       if (activeHeatView === 'cum' && typeof hasActiveCumLock === 'function' && hasActiveCumLock()) {
         if (typeof clearCumLockAndRefresh === 'function') clearCumLockAndRefresh();
-        return;
-      }
-      const pop = el('color-picker-popover');
-      const isEscClosing = pop?.classList ? pop.classList.contains('is-closing') : pop?.getAttribute('data-closing') === 'true';
-      if (pop && !pop.hidden && !isEscClosing) {
-        const returnFocus = activePickerAnchor;
-        closeColorPicker();
-        if (isFocusInsidePlugin()) returnFocus?.focus?.();
         return;
       }
       const om = el('overflow-menu');
@@ -18825,18 +11112,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         suppressFocusPickerUntil = Date.now() + 300;
         closePanelPicker();
         if (isFocusInsidePlugin()) returnTrigger?.focus?.();
-        return;
-      }
-      const tokenDrawer = el('token-color-drawer-body');
-      if (tokenDrawer && tokenDrawer.style.display !== 'none') {
-        toggleTokenColorsDrawer(false);
-        if (isFocusInsidePlugin()) btnTokenColors?.focus?.();
-        return;
-      }
-      const colorDrawer = el('color-drawer-body');
-      if (colorDrawer && colorDrawer.style.display !== 'none') {
-        toggleColorsDrawer(false);
-        if (isFocusInsidePlugin()) btnColors?.focus?.();
         return;
       }
       toggle(false);
@@ -18951,9 +11226,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
   function formatZhYmd(ymd) {
     const d = parseLocalYmd(ymd);
     if (!d) return ymd || '—';
-    if (currentPanelLanguage === 'en') {
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    }
     return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   }
 
@@ -18966,7 +11238,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
   function getFirstUseDateStr() {
     const map = ANTIGRAVITY_TOKEN_DATA.dailyMap || {};
     const keys = Object.keys(map).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && (map[k]?.total > 0)).sort();
-    const isScopedView = activeTokenAccountFilter !== 'all' || activeTokenSource !== 'all';
+    const isScopedView = activeTokenSource !== 'all';
     if (isScopedView) {
       return keys.length ? keys[0] : null;
     }
@@ -19030,7 +11302,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       const firstMonthKey = firstY * 12 + firstM;
       canPrev = targetMonthKey > firstMonthKey;
       canNext = heatMonthOffset < 0;
-      if (rangeEl) rangeEl.textContent = t('tokens.range.month', { y: targetY, m: currentPanelLanguage === 'en' ? String(targetM + 1).padStart(2, '0') : (targetM + 1) });
+      if (rangeEl) rangeEl.textContent = t('tokens.range.month', { y: targetY, m: targetM + 1 });
     } else if (activeHeatView === 'yearly') {
       const thisY = today.getFullYear();
       const targetY = thisY + heatYearOffset;
@@ -19073,22 +11345,11 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         refreshQuotaTokenEstimates();
       }
     }
-    if (payload.dynamicPricingCatalog && typeof setDynamicPricingCatalog === 'function') {
-      setDynamicPricingCatalog(payload.dynamicPricingCatalog);
-    }
     if (Array.isArray(payload.recentRequestLogs)) {
       ANTIGRAVITY_TOKEN_DATA.recentRequestLogs = payload.recentRequestLogs;
     }
     if (Array.isArray(payload.speedRecords)) {
       ANTIGRAVITY_TOKEN_DATA.speedRecords = payload.speedRecords;
-      if (!el('panel')?.hidden && !isContextSettingsView && activeContextTab === 'speed') {
-        renderSpeedComparisonTab();
-      } else if (!el('panel')?.hidden && !isContextSettingsView && activeContextTab === 'models') {
-        renderModelSettingsTab();
-      }
-    }
-    if (payload.modelCapabilitiesById && typeof payload.modelCapabilitiesById === 'object') {
-      mergeCapabilitiesMapClient(payload.modelCapabilitiesById);
     }
     if (Array.isArray(payload.cascadeModelConfigs) && payload.cascadeModelConfigs.length > 0) {
       const hasExisting = Array.isArray(state.cascadeModelConfigs) && state.cascadeModelConfigs.length > 0;
@@ -19096,8 +11357,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       const existingHasCaps = hasExisting && state.cascadeModelConfigs.some(c => Number.isFinite(c?.maxTokens) && c.maxTokens > 0);
       if (!hasExisting || (incomingHasCaps && !existingHasCaps)) {
         state.cascadeModelConfigs = payload.cascadeModelConfigs;
-        renderHeaderModelDropdown();
-        if (!isContextSettingsView && activeContextTab === 'models') renderModelSettingsTab();
       }
     }
 
@@ -19118,164 +11377,24 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
 
     ANTIGRAVITY_TOKEN_DATA.rawPayload = payload;
     ANTIGRAVITY_TOKEN_DATA.crossSessionInsights = payload.crossSessionInsights || null;
-    syncTokenAccountFilterOptions(payload);
-
-    // 若选择了指定账号或“历史未归属”，构造彻底隔离的账本视图（全量指标、热力图、按模型与费用同步切换，绝不泄漏全局总量）
-    const isScopedAccountFilter = activeTokenAccountFilter !== 'all';
-    let viewPayload = payload;
-    if (isScopedAccountFilter) {
-      const zeroCostEstimate = {
-        pricedCostUSD: 0,
-        pricedRequestsCount: 0,
-        unpricedRequestsCount: 0,
-        pricedTokens: 0,
-        unpricedTokens: 0,
-        coveragePercent: null,
-        byModel: {},
-        byCategory: {}
-      };
-      const zeroRefCost = {
-        totalCostUSD: 0,
-        inputCostUSD: 0,
-        cacheCostUSD: 0,
-        outputCostUSD: 0,
-        inputTokens: 0,
-        cacheTokens: 0,
-        outputTokens: 0,
-        totalTokens: 0,
-        modelDisplayName: 'Gemini 3.8 Flash',
-        matchedTier: { inputPerMillion: 0.75, cacheReadPerMillion: 0.075, outputPerMillion: 3.75 }
-      };
-      const bucket = activeTokenAccountFilter === 'unattributed'
-        ? payload.unattributedUsage
-        : payload.usageByAccount?.[activeTokenAccountFilter];
-      if (bucket && typeof bucket === 'object') {
-        const bDaily = bucket.dailyMap || {};
-        const bDailyBySrc = bucket.dailyMapBySource || {
-          all: bDaily,
-          desktop: activeTokenAccountFilter === 'unattributed' ? bDaily : {},
-          cli: {},
-          legacyUnallocated: activeTokenAccountFilter === 'unattributed' ? bDaily : {}
-        };
-        const bModelsBySrc = bucket.dailyModelMapBySource || {
-          all: {},
-          desktop: {},
-          cli: {}
-        };
-        const bCostEst = bucket.costEstimate || zeroCostEstimate;
-        const bCostMonth = bucket.costEstimateCurrentMonth || bCostEst;
-        const bCostBySrc = bucket.costEstimateBySource || {
-          all: bCostEst,
-          desktop: bCostEst,
-          cli: zeroCostEstimate
-        };
-        const bCacheBySrc = bucket.cacheReadStatsBySource || (bucket.cacheReadStats
-          ? { all: bucket.cacheReadStats, desktop: bucket.cacheReadStats, cli: null }
-          : { all: null, desktop: null, cli: null });
-        const bMonthCacheBySrc = bucket.currentMonthCacheReadStatsBySource || bCacheBySrc;
-        viewPayload = {
-          ...payload,
-          scopedAccountView: true,
-          firstUseDate: bucket.firstUseDate || null,
-          dailyMap: bDaily,
-          dailyMapBySource: bDailyBySrc,
-          dailyModelMapBySource: bModelsBySrc,
-          modelMetaByKey: bucket.modelMetaByKey || {},
-          summary: {
-            grandTotalTokens: Number(bucket.totalTokens) || 0,
-            totalInputTokens: Number(bucket.totalInputTokens) || 0,
-            totalOutputTokens: Number(bucket.totalOutputTokens) || 0,
-            totalCacheTokens: Number(bucket.totalCacheTokens) || 0,
-            todayTokens: Number(bucket.todayTokens) || 0,
-            monthTokens: Number(bucket.monthTokens) || 0,
-            yearTokens: Number(bucket.yearTokens) || 0,
-            currentMonthInput: Number(bucket.currentMonthInput) || 0,
-            currentMonthOutput: Number(bucket.currentMonthOutput) || 0,
-            currentMonthCache: Number(bucket.currentMonthCache) || 0,
-            activeDaysCount: Number(bucket.activeDaysCount) || Object.keys(bDaily).length,
-            totalConversations: Number(bucket.totalConversations ?? bucket.callCount) || 0,
-            totalSteps: Number(bucket.totalSteps ?? bucket.callCount) || 0,
-            firstUseDate: bucket.firstUseDate || null,
-            cacheReadStats: bucket.cacheReadStats || null,
-            currentMonthCacheReadStats: bucket.currentMonthCacheReadStats || bucket.cacheReadStats || null
-          },
-          costEstimate: bCostEst,
-          costEstimateCurrentMonth: bCostMonth,
-          costEstimateBySource: bCostBySrc,
-          cacheReadStatsBySource: bCacheBySrc,
-          currentMonthCacheReadStatsBySource: bMonthCacheBySrc,
-          referenceCost: bucket.referenceCost || {
-            all: { ...zeroRefCost },
-            currentMonth: { ...zeroRefCost },
-            hybrid: { ...zeroRefCost },
-            currentMonthHybrid: { ...zeroRefCost }
-          }
-        };
-      } else {
-        viewPayload = {
-          ...payload,
-          scopedAccountView: true,
-          firstUseDate: null,
-          dailyMap: {},
-          dailyMapBySource: { all: {}, desktop: {}, cli: {}, legacyUnallocated: {} },
-          dailyModelMapBySource: { all: {}, desktop: {}, cli: {} },
-          modelMetaByKey: {},
-          summary: {
-            grandTotalTokens: 0,
-            totalInputTokens: 0,
-            totalOutputTokens: 0,
-            totalCacheTokens: 0,
-            todayTokens: 0,
-            monthTokens: 0,
-            yearTokens: 0,
-            currentMonthInput: 0,
-            currentMonthOutput: 0,
-            currentMonthCache: 0,
-            activeDaysCount: 0,
-            totalConversations: 0,
-            totalSteps: 0,
-            firstUseDate: null,
-            cacheReadStats: null,
-            currentMonthCacheReadStats: null
-          },
-          costEstimate: { ...zeroCostEstimate },
-          costEstimateCurrentMonth: { ...zeroCostEstimate },
-          costEstimateBySource: { all: { ...zeroCostEstimate }, desktop: { ...zeroCostEstimate }, cli: { ...zeroCostEstimate } },
-          cacheReadStatsBySource: { all: null, desktop: null, cli: null },
-          currentMonthCacheReadStatsBySource: { all: null, desktop: null, cli: null },
-          referenceCost: {
-            all: { ...zeroRefCost },
-            currentMonth: { ...zeroRefCost },
-            hybrid: { ...zeroRefCost },
-            currentMonthHybrid: { ...zeroRefCost }
-          }
-        };
-      }
-    }
+    const viewPayload = payload;
 
     const core = typeof __AGContextMeterCore !== 'undefined' ? __AGContextMeterCore : null;
     const todayStr = formatLocalYmd(new Date());
     const normalized = core && typeof core.normalizeTokenHistoryPayload === 'function'
-      ? core.normalizeTokenHistoryPayload(viewPayload, { source: activeTokenSource, todayStr, scopedAccountView: isScopedAccountFilter })
+      ? core.normalizeTokenHistoryPayload(viewPayload, { source: activeTokenSource, todayStr, scopedAccountView: false })
       : null;
 
     if (normalized) {
       ANTIGRAVITY_TOKEN_DATA.dailyMap = normalized.dailyMap;
       ANTIGRAVITY_TOKEN_DATA.dailyMapBySource = normalized.dailyMapBySource;
       ANTIGRAVITY_TOKEN_DATA.dailyModelMap = normalized.dailyModelMap || {};
-      ANTIGRAVITY_TOKEN_DATA.dailyModelMapBySource = normalized.dailyModelMapBySource || (isScopedAccountFilter ? viewPayload.dailyModelMapBySource : payload.dailyModelMapBySource) || null;
-      ANTIGRAVITY_TOKEN_DATA.modelMetaByKey = normalized.modelMetaByKey || (isScopedAccountFilter ? viewPayload.modelMetaByKey : payload.modelMetaByKey) || null;
+      ANTIGRAVITY_TOKEN_DATA.dailyModelMapBySource = normalized.dailyModelMapBySource || payload.dailyModelMapBySource || null;
+      ANTIGRAVITY_TOKEN_DATA.modelMetaByKey = normalized.modelMetaByKey || payload.modelMetaByKey || null;
       ANTIGRAVITY_TOKEN_DATA.summary = normalized.summary;
       ANTIGRAVITY_TOKEN_DATA.referenceCost = normalized.referenceCost;
       ANTIGRAVITY_TOKEN_DATA.currentPeriod = normalized.currentPeriod;
-      if (isScopedAccountFilter) {
-        ANTIGRAVITY_TOKEN_DATA.firstUseDate = normalized.firstUseDate || viewPayload.firstUseDate || null;
-        ANTIGRAVITY_TOKEN_DATA.costEstimate = viewPayload.costEstimate;
-        ANTIGRAVITY_TOKEN_DATA.costEstimateCurrentMonth = viewPayload.costEstimateCurrentMonth;
-        ANTIGRAVITY_TOKEN_DATA.costEstimateBySource = viewPayload.costEstimateBySource;
-      } else {
-        if (normalized.firstUseDate) ANTIGRAVITY_TOKEN_DATA.firstUseDate = normalized.firstUseDate;
-      }
+      if (normalized.firstUseDate) ANTIGRAVITY_TOKEN_DATA.firstUseDate = normalized.firstUseDate;
       if (normalized.updatedAt) ANTIGRAVITY_TOKEN_DATA.updatedAt = normalized.updatedAt;
     } else {
       const newMap = {};
@@ -19347,44 +11466,26 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       };
     }
 
-    if (payload.planStatus || payload.customPlanSettings) {
-      let mergedPlan = payload.planStatus || ANTIGRAVITY_TOKEN_DATA.planStatus || {};
-      try {
-        const email = mergedPlan.email || 'default';
-        let customObj = lastSavedCustomPlan || payload.customPlanSettings || null;
-        if (!customObj && typeof window !== 'undefined' && window.__AGContextMeterSettings?.customPlan) {
-          customObj = window.__AGContextMeterSettings.customPlan;
-        }
-        if (!customObj) {
-          const savedCustomRaw = localStorage?.getItem('ag_custom_plan_' + email.toLowerCase()) || localStorage?.getItem('ag_custom_plan_default');
-          if (savedCustomRaw) customObj = JSON.parse(savedCustomRaw);
-        }
-        if (customObj && typeof customObj === 'object') {
-          lastSavedCustomPlan = { ...customObj };
-          try {
-            const jsonStr = JSON.stringify(customObj);
-            if (email && email !== 'default') localStorage?.setItem('ag_custom_plan_' + email.toLowerCase(), jsonStr);
-            localStorage?.setItem('ag_custom_plan_default', jsonStr);
-          } catch { }
-          if (core && core.resolveEffectivePlanStatus) {
-            mergedPlan = core.resolveEffectivePlanStatus(payload.rawPlanStatus || payload.planStatus, customObj, { currentEmail: email });
-          }
-        }
-      } catch { }
-      ANTIGRAVITY_TOKEN_DATA.planStatus = mergedPlan;
-      ANTIGRAVITY_TOKEN_DATA.rawPlanStatus = payload.rawPlanStatus || payload.planStatus || mergedPlan;
-      renderPlanDetail(mergedPlan);
+    if (payload.planStatus) {
+      ANTIGRAVITY_TOKEN_DATA.planStatus = payload.planStatus;
+      ANTIGRAVITY_TOKEN_DATA.rawPlanStatus = payload.rawPlanStatus || payload.planStatus;
+      const tierPill = el('quota-plan-tier-pill');
+      if (tierPill) {
+        const tierTxt = payload.planStatus?.tierName || '';
+        tierPill.hidden = !(tierTxt && tierTxt !== '未知');
+        if (tierTxt && tierTxt !== '未知') tierPill.textContent = tierTxt;
+      }
     }
 
-    if (payload.costEstimate && !isScopedAccountFilter) {
+    if (payload.costEstimate) {
       ANTIGRAVITY_TOKEN_DATA.costEstimate = payload.costEstimate;
     }
-    if (payload.costEstimateCurrentMonth && !isScopedAccountFilter) {
+    if (payload.costEstimateCurrentMonth) {
       ANTIGRAVITY_TOKEN_DATA.costEstimateCurrentMonth = payload.costEstimateCurrentMonth;
     }
-    if (payload.costEstimateBySource && !isScopedAccountFilter) {
+    if (payload.costEstimateBySource) {
       ANTIGRAVITY_TOKEN_DATA.costEstimateBySource = payload.costEstimateBySource;
-    } else if (payload.costEstimate && !isScopedAccountFilter) {
+    } else if (payload.costEstimate) {
       ANTIGRAVITY_TOKEN_DATA.costEstimateBySource = {
         all: payload.costEstimate,
         desktop: payload.costEstimate,
@@ -19507,31 +11608,21 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     const tMonthCost = el('t-month-cost');
     const tYearCost = el('t-year-cost');
 
-    const isScopedEmptyAccount = isScopedAccountFilter && totalTokens === 0;
-    const noAcctCostStr = t('tokens.noAccountCost');
     if (tTotalCost) {
-      tTotalCost.textContent = isScopedEmptyAccount
-        ? noAcctCostStr
-        : `${formatUsdMetricDisplay(totalCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: totalCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tTotalCost.title = isScopedEmptyAccount ? '' : formatUsdMetricTooltip(totalCostAgg.totalCostUSD);
+      tTotalCost.textContent = `${formatUsdMetricDisplay(totalCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: totalCostAgg.dailyAverageUSD.toFixed(2) })}`;
+      tTotalCost.title = formatUsdMetricTooltip(totalCostAgg.totalCostUSD);
     }
     if (tTodayCost) {
-      tTodayCost.textContent = isScopedEmptyAccount
-        ? noAcctCostStr
-        : formatUsdMetricDisplay(todayCostInfo.costUSD);
-      tTodayCost.title = isScopedEmptyAccount ? '' : formatUsdMetricTooltip(todayCostInfo.costUSD);
+      tTodayCost.textContent = formatUsdMetricDisplay(todayCostInfo.costUSD);
+      tTodayCost.title = formatUsdMetricTooltip(todayCostInfo.costUSD);
     }
     if (tMonthCost) {
-      tMonthCost.textContent = isScopedEmptyAccount
-        ? noAcctCostStr
-        : `${formatUsdMetricDisplay(monthCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: monthCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tMonthCost.title = isScopedEmptyAccount ? '' : formatUsdMetricTooltip(monthCostAgg.totalCostUSD);
+      tMonthCost.textContent = `${formatUsdMetricDisplay(monthCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: monthCostAgg.dailyAverageUSD.toFixed(2) })}`;
+      tMonthCost.title = formatUsdMetricTooltip(monthCostAgg.totalCostUSD);
     }
     if (tYearCost) {
-      tYearCost.textContent = isScopedEmptyAccount
-        ? noAcctCostStr
-        : `${formatUsdMetricDisplay(yearCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: yearCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tYearCost.title = isScopedEmptyAccount ? '' : formatUsdMetricTooltip(yearCostAgg.totalCostUSD);
+      tYearCost.textContent = `${formatUsdMetricDisplay(yearCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: yearCostAgg.dailyAverageUSD.toFixed(2) })}`;
+      tYearCost.title = formatUsdMetricTooltip(yearCostAgg.totalCostUSD);
     }
 
     // 规范化已完整保留输入/缓存/输出分类，执行费用视图渲染
@@ -19589,8 +11680,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     return normalizeDefaultViewPrefs({
       heatView: activeHeatView,
       modelUsagePeriodDays,
-      speedRangeDays,
-      speedDateRange,
       costScope: activeCostScope,
       contextTrendMode: state.contextTrendMode,
       contextTrendGranularity: state.contextTrendGranularity,
@@ -19603,10 +11692,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
   function syncAllViewPrefControlsUi() {
     setPillActive(el('model-period-7d'), modelUsagePeriodDays === 7);
     setPillActive(el('model-period-30d'), modelUsagePeriodDays === 30);
-    Object.entries(SPEED_RANGE_MAP || {}).forEach(([btnId, val]) => {
-      setPillActive(el(btnId), String(speedRangeDays) === String(val));
-    });
-    setPillActive(el('speed-range-custom'), speedRangeDays === 'custom');
     setPillActive(el('cost-btn-scope-period'), activeCostScope === 'period');
     setPillActive(el('cost-btn-scope-all'), activeCostScope === 'all');
     if (typeof syncTrendControlButtons === 'function') syncTrendControlButtons();
@@ -19627,8 +11712,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       } catch { }
     }
     modelUsagePeriodDays = prefs.modelUsagePeriodDays;
-    speedRangeDays = prefs.speedRangeDays;
-    speedDateRange = prefs.speedDateRange || null;
     activeCostScope = prefs.costScope;
     state.contextTrendMode = prefs.contextTrendMode;
     state.contextTrendGranularity = prefs.contextTrendGranularity;
@@ -19640,7 +11723,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       switchHeatView(prefs.heatView, false);
       switchCostScope(prefs.costScope);
       renderModelUsageView();
-      renderSpeedComparisonTab();
       if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
       if (state.historyDrawerOpen) renderSessionTimeline();
       renderRequestsLiveView({ force: true });
@@ -19685,7 +11767,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         }
       };
     }
-    const targetBtns = ['btn-save-default-view-ctx', 'btn-save-default-view-tokens', 'btn-save-default-view-speed']
+    const targetBtns = ['btn-save-default-view-ctx', 'btn-save-default-view-tokens']
       .map(id => el(id))
       .filter(Boolean);
     for (const btn of targetBtns) {
@@ -19750,41 +11832,13 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           autoCompactThreshold = normalizeAutoCompactThreshold(p.autoCompactThreshold);
           syncCompactPreferencesControls();
         }
-        if (settingsRes.uiPreferences?.restartVerification && typeof settingsRes.uiPreferences.restartVerification === 'object') {
-          pendingRestartVerification = { ...settingsRes.uiPreferences.restartVerification };
-          void refreshUnlockStatus();
-        }
-        if (settingsRes.contextScopeMode) {
-          contextScopeMode = settingsRes.contextScopeMode === 'per_model' ? 'per_model' : 'unified';
-        } else {
-          const hasPerModelPrefs = settingsRes.contextPreferences && Object.values(settingsRes.contextPreferences).some(p => p && p.mode && p.mode !== 'default');
-          contextScopeMode = hasPerModelPrefs ? 'per_model' : 'unified';
-        }
-
-        if (settingsRes.contextUnifiedPreference && typeof settingsRes.contextUnifiedPreference === 'object') {
-          contextUnifiedPreference = { ...settingsRes.contextUnifiedPreference };
-        } else {
-          contextUnifiedPreference = { mode: 'default', limitTokens: CTX_DEFAULT_TOKENS };
-        }
-
-        if (settingsRes.contextPreferences && typeof settingsRes.contextPreferences === 'object') {
-          contextPreferencesMap = { ...settingsRes.contextPreferences };
-        }
         if (typeof window !== 'undefined') {
           window.__AGContextMeterSettings = {
             ...(window.__AGContextMeterSettings || {}),
             ok: true,
-            ...(settingsRes.customPlan ? { customPlan: { ...settingsRes.customPlan } } : {}),
-            uiPreferences: { ...(settingsRes.uiPreferences || {}) },
-            contextScopeMode,
-            contextUnifiedPreference: { ...contextUnifiedPreference },
-            contextPreferences: { ...contextPreferencesMap }
+            uiPreferences: { ...(settingsRes.uiPreferences || {}) }
           };
         }
-        syncContextPreferencesCache(contextPreferencesMap);
-        renderHeaderModelDropdown();
-        if (!ctxDraftDirty) loadDraftFromSelectedModel(true);
-        else renderCompactSessionCard();
         const explicitDefaults = (settingsRes.uiPreferences?.defaultViewPrefs && typeof settingsRes.uiPreferences.defaultViewPrefs === 'object')
           ? settingsRes.uiPreferences.defaultViewPrefs
           : null;
@@ -19907,24 +11961,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         } catch { }
         syncQuickMenuStyleUi();
         syncRadialOrbVisibility();
-        const savedLang = settingsRes.uiPreferences?.panelLanguage
-          || (settingsRes.panelLanguageExplicit !== false ? settingsRes.panelLanguage : null);
-        if (savedLang && ['zh-CN', 'zh-TW', 'en'].includes(savedLang)) {
-          hasExplicitPanelLanguage = true;
-          if (savedLang !== currentPanelLanguage) {
-            await applyPanelLanguage(savedLang, { persist: false });
-          }
-        } else {
-          try {
-            const localLang = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_panel_language') : null;
-            if (localLang && ['zh-CN', 'zh-TW', 'en'].includes(localLang)) {
-              hasExplicitPanelLanguage = true;
-              if (localLang !== currentPanelLanguage) {
-                await applyPanelLanguage(localLang, { persist: false });
-              }
-            }
-          } catch { }
-        }
         const savedTurnFooter = settingsRes.showTurnFooterStats ?? settingsRes.uiPreferences?.showTurnFooterStats;
         if (savedTurnFooter !== undefined) {
           showTurnFooterStats = savedTurnFooter !== false;
@@ -19945,61 +11981,12 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           ensureComposerStatusBarMounted();
         }
         cleanupLegacyModelPickerArtifacts();
-        const savedNextPrompt = settingsRes.nextPromptEnabled ?? settingsRes.uiPreferences?.nextPromptEnabled;
-        if (savedNextPrompt !== undefined) {
-          setNextPromptEnabledState(savedNextPrompt === true, { persist: false });
-        }
         const savedCockpitLayout = settingsRes.sessionCockpitLayout || settingsRes.uiPreferences?.sessionCockpitLayout;
         if (savedCockpitLayout && typeof persistCockpitLayout === 'function') {
           persistCockpitLayout(savedCockpitLayout, { persistHost: false });
           if (typeof applyCockpitLayoutToDom === 'function') applyCockpitLayoutToDom();
         }
         hasCompletedStartupRestore = true;
-      } else {
-        try {
-          const localLang = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_panel_language') : null;
-          if (localLang && ['zh-CN', 'zh-TW', 'en'].includes(localLang) && localLang !== currentPanelLanguage) {
-            await applyPanelLanguage(localLang, { persist: false });
-          }
-        } catch { }
-      }
-
-      if (settingsRes?.ok && settingsRes.customPlan && typeof settingsRes.customPlan === 'object') {
-        lastSavedCustomPlan = { ...settingsRes.customPlan };
-        if (typeof window !== 'undefined') {
-          window.__AGContextMeterSettings = {
-            ...(window.__AGContextMeterSettings || {}),
-            ok: true,
-            customPlan: { ...settingsRes.customPlan },
-            contextScopeMode,
-            contextUnifiedPreference: { ...contextUnifiedPreference },
-            contextPreferences: { ...contextPreferencesMap }
-          };
-        }
-
-        const email = ANTIGRAVITY_TOKEN_DATA.planStatus?.email || settingsRes.customPlan?.account || currentEmail || 'default';
-        try {
-          if (typeof localStorage !== 'undefined') {
-            const jsonStr = JSON.stringify(settingsRes.customPlan);
-            if (email && email !== 'default') localStorage.setItem('ag_custom_plan_' + String(email).toLowerCase(), jsonStr);
-            localStorage.setItem('ag_custom_plan_default', jsonStr);
-          }
-        } catch { }
-        applyCustomPlanObjectLocally(settingsRes.customPlan, email);
-      } else {
-        // 回退检查 localStorage
-        const email = ANTIGRAVITY_TOKEN_DATA.planStatus?.email || 'default';
-        const key = email && email !== 'default' ? 'ag_custom_plan_' + String(email).toLowerCase() : 'ag_custom_plan_default';
-        const savedRaw = typeof localStorage !== 'undefined'
-          ? (localStorage.getItem(key) || localStorage.getItem('ag_custom_plan_default'))
-          : null;
-        if (savedRaw) {
-          const parsed = JSON.parse(savedRaw);
-          if (parsed && typeof parsed === 'object') {
-            lastSavedCustomPlan = { ...parsed };
-            applyCustomPlanObjectLocally(parsed, parsed.account || email);
-          }
-        }
       }
     } catch { }
   }
@@ -20632,13 +12619,10 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
 
   /* @INSERT_HEATMAP_MODULE */
   /* @INSERT_DASHBOARD_GRID_MODULE */
-  /* @INSERT_NEXT_PROMPT_MODULE */
   /* @INSERT_CONTEXT_SETTINGS_UI_MODULE */
   /* @INSERT_HOST_SETTINGS_MODULE */
   let nsHostToastText = '';
   let nsHostToastTimer = null;
-  let nsEnhanceRestoreArmed = false;
-  let nsEnhanceRestoreArmTimer = null;
   function showNativeSettingsToast(msg) {
     nsHostToastText = String(msg || '');
     if (nsHostToastTimer) clearTimeout(nsHostToastTimer);
@@ -20650,18 +12634,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         if (!state.disposed && hostSettingsCtrl?.isHostPageSelected?.()) syncHostSettingsUi();
       }, 2400);
     }
-  }
-  function resolveBillingRegionCodeForNs(ps) {
-    const raw = String(ps?.subscriptionCountry || ps?.subscriptionRegion || ps?.region || '').trim();
-    if (!raw || raw === '未知' || /^unknown$/i.test(raw)) return '未知';
-    const lead = raw.match(/^([A-Z]{2,3})\b/i);
-    const code = lead ? lead[1].toUpperCase() : raw.toUpperCase();
-    if (code === 'UK' || code === 'GB') return 'GB';
-    if (['US', 'JP', 'HK', 'TW', 'KR', 'SG', 'EU', 'TR', 'IN', 'BR', 'CN'].includes(code)) return code;
-    const core = typeof __AGContextMeterCore !== 'undefined' ? __AGContextMeterCore : null;
-    const matched = core?.findRegionPreset?.(raw);
-    if (matched?.id) return matched.id;
-    return '未知';
   }
   function estimateLocalCacheSizeKb() {
     let totalBytes = 0;
@@ -20693,7 +12665,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           backendPid: backendStatus.backendPid || null,
           backendMismatch: Boolean(backendStatus.backendVersionMismatch),
           allowBetaUpdates: Boolean(allowBetaUpdates),
-          nextPromptEnabled: Boolean(nextPromptEnabled),
           hostSupportsRestart: Boolean(hostSupportsRestart),
           hasCachedRelease: Boolean(cachedLatestRelease),
           releaseNotes: cachedLatestRelease?.releaseNotes || '',
@@ -20705,31 +12676,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         };
       },
       getNativeSettingsSnapshot: () => {
-        const ov = accountsUiState.overview || { accounts: [], autoSwitch: {}, autoSwitchStatus: { state: 'disabled' } };
-        const dispAs = typeof resolveAutoSwitchDisplayState === 'function' ? resolveAutoSwitchDisplayState(ov) : { label: t('accounts.status.disabled'), key: 'disabled', hasDraft: false, blockedReasonText: '' };
-        const draftVals = (autoSwitchDraftDirty || accountsUiState.autoSwitchDraft?.dirty) ? accountsUiState.autoSwitchDraft?.values : null;
-        const asCfg = draftVals || ov.autoSwitch || {};
-        const selectedSet = new Set((Array.isArray(asCfg.candidates) ? asCfg.candidates : []).map(e => String(e || '').trim().toLowerCase()));
-        const nonActiveAccounts = (ov.accounts || []).filter(a => a && !a.isActive && a.email);
-        const autoSwitchCandidates = nonActiveAccounts.map(a => ({
-          email: a.email,
-          maskedEmail: a.maskedEmail || a.email,
-          label: `${a.maskedEmail || a.email}${a.authInvalid ? ` · ${t('accounts.reauthRequired')}` : ''}`,
-          selected: selectedSet.has(String(a.email).trim().toLowerCase())
-        }));
-
-        const ps = ANTIGRAVITY_TOKEN_DATA?.planStatus || {};
-        const emailKey = ps.email || 'default';
-        const storedPlan = typeof getStoredCustomPlanSnapshot === 'function' ? getStoredCustomPlanSnapshot(emailKey) : null;
-        const curPlanTier = ps.planTierOverride || storedPlan?.planTierOverride || 'auto';
-        const curBillingRegion = resolveBillingRegionCodeForNs(ps);
-        const curDisplayCurrency = (ps.currency === 'NTD' ? 'TWD' : ps.currency) || 'USD';
-        const billingHint = ps.actualPricePaid === 0 || ps.isZeroExtraCost
-          ? `${ps.tierLabel || ps.tierKey || 'Free'} · ${ps.currencySymbol || '$'}0`
-          : (ps.actualPricePaid != null
-            ? `${ps.tierLabel || ps.tierKey || 'Pro'} · ${ps.currencySymbol || '$'}${Number(ps.actualPricePaid).toFixed(2)} ${t('plan.summary.perMonth')}`
-            : t('ns.planTier.desc'));
-
         const buildSwFb = (key, curBool, fallbackDisabled = false) => {
           const item = prefToggleFeedbackMap.get(key);
           if (item) return { ...item, disabled: Boolean(fallbackDisabled) };
@@ -20745,18 +12691,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         const rhHookText = rhUnread ? t('rehydrate.status.unread') : (rh.hookRegistered ? (rh.hookEnabled ? t('rehydrate.state.hookEnabled') : t('rehydrate.state.hookDisabled')) : t('rehydrate.state.hookNone'));
         const rhPythonText = rhUnread ? t('rehydrate.status.unread') : (rh.pythonReady ? t('rehydrate.state.pythonOk', { ver: rh.pythonVersion || '3.10+' }) : (rh.pythonVersion ? t('rehydrate.state.pythonOld', { ver: rh.pythonVersion }) : t('rehydrate.state.pythonMissing')));
 
-        const enhSummary = currentEnhanceStatus?.summary || currentEnhanceStatus;
-        const enhTierNum = [0, 1, 2, 3, 4].includes(Number(selectedEnhanceTier)) ? Number(selectedEnhanceTier) : (Number(enhSummary?.promptTier ?? 0));
-        const enhBadgeText = !currentEnhanceStatus
-          ? t('enhance.status.unread')
-          : (hasPendingLsReload ? t('enhance.status.pendingRestartLs') : ([0, 1, 2, 3, 4].includes(enhTierNum) ? t(`enhance.tier.${enhTierNum}.short`) : t('enhance.status.stock')));
-        const enhBadgeClass = (hasPendingLsReload || enhanceTierDirty || enhanceTitleDirty) ? 'is-warn' : (enhTierNum > 0 ? 'is-accent' : '');
-
-        const proxyInputElVal = inputProxyUrl ? String(inputProxyUrl.value ?? '') : '';
         const strictUpd = recomputeStrictUpdateState();
-        const proxyDescLive = proxyTestResult && lastProxyTestState
-          ? (lastProxyTestState.pending ? t('settings.proxy.testingDetail') : (lastProxyTestState.res?.ok ? t('settings.proxy.resReachable') : (lastProxyTestState.res?.error || lastProxyTestState.thrownErr || (proxyStatusDesc?.textContent || ''))))
-          : (proxyStatusDesc?.textContent || t('ns.proxyEnabled.desc'));
 
         return {
           settings: {
@@ -20770,32 +12705,8 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
             radialBottombar: Boolean(radialBottombarEnabled),
             showComposerBar: Boolean(showComposerQuotaSummary),
             showTurnFooter: Boolean(showTurnFooterStats),
-            nextPromptEnabled: Boolean(nextPromptEnabled),
-            autoSwitchEnabled: Boolean(asCfg.enabled),
-            autoSwitchTarget: encodeAutoSwitchTargetKey(asCfg.poolKey, asCfg.windowKey),
-            autoSwitchMetric: asCfg.metricMode || 'remaining_pct',
-            autoSwitchThreshold: Number.isFinite(Number(asCfg.thresholdPct)) ? Number(asCfg.thresholdPct) : 10,
-            clientLanguage: selectedClientLanguage || (currentChineseEnabled ? 'zh-CN' : 'en'),
-            brandTitle: selectedBrandTitle || currentBrandTitle || 'english',
-            panelLanguage: currentPanelLanguage,
-            enhancePromptTier: String(enhTierNum),
-            enhanceChineseTitle: Boolean(enhanceTitleDraft),
-            proxyEnabled: Boolean(currentProxyEnabled),
-            proxyUrl: proxyInputDirty ? proxyInputElVal : (savedProxyUrl || proxyInputElVal || ''),
-            planTier: curPlanTier,
-            billingRegion: curBillingRegion,
-            displayCurrency: curDisplayCurrency,
             autoCheckUpdate: Boolean(autoCheckUpdate),
             betaChannel: Boolean(allowBetaUpdates)
-          },
-          colors: {
-            panelBg: typeof getEffectiveSlotColor === 'function' ? getEffectiveSlotColor('panelBg') : '#181818',
-            ringUsed: typeof getEffectiveSlotColor === 'function' ? getEffectiveSlotColor('ringUsed') : '#e6e6eb',
-            ringTrack: typeof getEffectiveSlotColor === 'function' ? getEffectiveSlotColor('ringTrack') : '#52525b',
-            contextText: typeof getEffectiveSlotColor === 'function' ? getEffectiveSlotColor('contextText') : '#ececef',
-            speedText: typeof getEffectiveSlotColor === 'function' ? getEffectiveSlotColor('speedText') : '#38bdf8',
-            tokenTotal: typeof getEffectiveSlotColor === 'function' ? getEffectiveSlotColor('tokenTotal') : '#c084fc',
-            tokenAccent: typeof getEffectiveSlotColor === 'function' ? getEffectiveSlotColor('tokenAccent') : '#a78bfa'
           },
           status: {
             switchFeedback: {
@@ -20805,25 +12716,9 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
               radialBottombar: buildSwFb('radialBottombarEnabled', radialBottombarEnabled),
               showComposerBar: buildSwFb('showComposerQuotaSummary', showComposerQuotaSummary),
               showTurnFooter: buildSwFb('showTurnFooterStats', showTurnFooterStats),
-              nextPromptEnabled: buildSwFb('nextPromptEnabled', nextPromptEnabled),
               autoCheckUpdate: buildSwFb('autoCheckUpdate', autoCheckUpdate),
               betaChannel: buildSwFb('allowBetaUpdates', allowBetaUpdates)
             },
-            autoSwitchLabel: dispAs.label,
-            autoSwitchToneClass: dispAs.key === 'watching' ? 'is-accent' : ((dispAs.key === 'error' || dispAs.key === 'save_failed' || dispAs.key === 'unsaved' || dispAs.key === 'no_candidates' || dispAs.key === 'all_candidates_exhausted' || dispAs.key?.startsWith?.('blocked_')) ? 'is-warn' : ((dispAs.key === 'switching' || dispAs.key === 'waiting_idle' || dispAs.key === 'pending_debounce' || dispAs.key === 'restarting') ? 'is-info' : '')),
-            autoSwitchNote: accountsUiState.autoSwitchDraft?.saveErrorDetail || dispAs.blockedReasonText || (accountsUiState.feedbackTone === 'error' ? accountsUiState.feedback : '') || t('ns.autoSwitch.desc'),
-            autoSwitchNoteTone: (accountsUiState.autoSwitchDraft?.saveErrorDetail || accountsUiState.feedbackTone === 'error' || dispAs.key === 'blocked_legacy_rule') ? 'error' : 'idle',
-            autoSwitchLiveSummary: (typeof buildAutoSwitchRuleSummary === 'function' ? buildAutoSwitchRuleSummary(asCfg, ov).text : ''),
-            autoSwitchLiveSummaryTone: (typeof buildAutoSwitchRuleSummary === 'function' ? buildAutoSwitchRuleSummary(asCfg, ov).tone : 'idle'),
-            autoSwitchCandidates,
-            autoSwitchEmptyCandidatesText: t('ns.autoSwitch.emptyCands'),
-            clientLangBadgeText: chineseBadge?.textContent || (currentChineseEnabled ? '简体中文' : 'English'),
-            clientLangBadgeClass: currentChineseEnabled && !needsRestartAfterApply ? 'is-accent' : (needsRestartAfterApply ? 'is-warn' : ''),
-            clientLangDescText: chineseStatusDesc?.textContent || t('settings.clientLang.detecting'),
-            clientLangBusy: Boolean(isClientLangBusy),
-            clientLangBtnText: isClientLangBusy ? t('mod.zh.submitting') : t('settings.clientLang.applyRestart'),
-            clientLangFeedback: clientLangFeedbackState.text || '',
-            clientLangFeedbackOk: clientLangFeedbackState.ok,
             rehydrateBadgeText: rhBadgeText,
             rehydrateBadgeClass: rhBadgeClass,
             rehydrateHookText: rhHookText,
@@ -20832,12 +12727,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
             rehydrateBusy: Boolean(isRehydrateBusy),
             rehydrateDisableEnable: rhUnread || rhEnabled || rhPyBlocked || rh?.hooksFileValid === false,
             rehydrateDisableDisable: rhUnread || !rhEnabled,
-            enhanceBadgeText: enhBadgeText,
-            enhanceBadgeClass: enhBadgeClass,
-            proxyBadgeText: proxyBadge?.textContent || (currentProxyEnabled ? t('mod.proxy.badgeOk') : t('mod.proxy.badgeOff')),
-            proxyBadgeClass: currentProxyEnabled ? 'is-accent' : '',
-            proxyDescText: proxyDescLive,
-            billingHint,
             version: formatDisplayVersion(METER_RENDERER_VERSION),
             checkingUpdate: strictUpd.stage === 'checking' || strictUpd.stage === 'downloading',
             cacheDescText: t('ns.clearCache.desc', { kb: estimateLocalCacheSizeKb() })
@@ -20853,12 +12742,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
             if (typeof applyTheme === 'function') applyTheme();
             void saveSettingsPayloadBridge?.({ themeMode: value });
             syncHostSettingsUi();
-          }
-          return;
-        }
-        if (key === 'panelLanguage') {
-          if (['zh-CN', 'zh-TW', 'en'].includes(value)) {
-            void applyPanelLanguage(value, { persist: true });
           }
           return;
         }
@@ -20920,7 +12803,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         }
         if (key === 'showComposerBar') { onShowComposerQuotaToggle({ target: { checked: Boolean(value) } }); return; }
         if (key === 'showTurnFooter') { onShowTurnFooterToggle({ target: { checked: Boolean(value) } }); return; }
-        if (key === 'nextPromptEnabled') { void setNextPromptEnabledState(Boolean(value), { persist: true }); return; }
         if (key === 'autoCheckUpdate') {
           const prev = autoCheckUpdate;
           void persistBooleanPreferenceToggle({
@@ -20935,201 +12817,18 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           return;
         }
         if (key === 'betaChannel') { void setAllowBetaUpdatesState(Boolean(value), { persist: true }); return; }
-        if (key === 'autoSwitchEnabled') {
-          const hsRoot = hostSettingsCtrl?.getPageRoot?.();
-          const curDraft = {
-            ...(accountsUiState.autoSwitchDraft?.values || accountsUiState.overview?.autoSwitch || {}),
-            enabled: Boolean(value)
-          };
-          if (hsRoot && hsRoot.getElementById) {
-            const tSel = hsRoot.getElementById('ag-ns-sel-autoSwitchTarget');
-            const mSel = hsRoot.getElementById('ag-ns-sel-autoSwitchMetric');
-            const tInp = hsRoot.getElementById('ag-ns-inp-autoSwitchThreshold');
-            if (tSel && tSel.value) {
-              const dec = decodeAutoSwitchTargetKey(tSel.value, curDraft);
-              curDraft.poolKey = dec.poolKey;
-              curDraft.windowKey = dec.windowKey;
-            }
-            if (mSel) curDraft.metricMode = mSel.value;
-            if (tInp) curDraft.thresholdPct = Number(tInp.value);
-          }
-          const targetVal = encodeAutoSwitchTargetKey(curDraft.poolKey, curDraft.windowKey);
-          if (el('sel-auto-switch-target')) el('sel-auto-switch-target').value = targetVal;
-          if (el('sel-auto-switch-mode') && curDraft.metricMode) el('sel-auto-switch-mode').value = curDraft.metricMode;
-          if (el('inp-auto-switch-threshold') && Number.isFinite(Number(curDraft.thresholdPct))) el('inp-auto-switch-threshold').value = String(curDraft.thresholdPct);
-          void onAutoSwitchMasterToggle({ target: { checked: Boolean(value) } });
-          return;
-        }
-        if (['autoSwitchTarget', 'autoSwitchMetric', 'autoSwitchThreshold', 'autoSwitchCandidates'].includes(key)) {
-          const base = accountsUiState.autoSwitchDraft?.values || accountsUiState.overview?.autoSwitch || {};
-          const nextDraft = {
-            enabled: Boolean(base.enabled),
-            poolKey: base.poolKey || 'shared_gemini_main',
-            metricMode: base.metricMode || 'remaining_pct',
-            windowKey: base.windowKey || '5h',
-            thresholdPct: Number(base.thresholdPct ?? 10),
-            candidates: Array.isArray(base.candidates) ? [...base.candidates] : []
-          };
-          if (key === 'autoSwitchTarget') {
-            const dec = decodeAutoSwitchTargetKey(value, base);
-            nextDraft.poolKey = dec.poolKey;
-            nextDraft.windowKey = dec.windowKey;
-          } else if (key === 'autoSwitchMetric') nextDraft.metricMode = value;
-          else if (key === 'autoSwitchThreshold') nextDraft.thresholdPct = Number(value);
-          else if (key === 'autoSwitchCandidates') nextDraft.candidates = Array.isArray(value) ? value : [];
-          if (el('sel-auto-switch-target')) el('sel-auto-switch-target').value = encodeAutoSwitchTargetKey(nextDraft.poolKey, nextDraft.windowKey);
-          if (el('sel-auto-switch-mode')) el('sel-auto-switch-mode').value = nextDraft.metricMode;
-          if (el('inp-auto-switch-threshold') && Number.isFinite(nextDraft.thresholdPct)) el('inp-auto-switch-threshold').value = String(nextDraft.thresholdPct);
-          if (typeof enhancedDropdowns !== 'undefined' && enhancedDropdowns?.get) {
-            enhancedDropdowns.get('sel-auto-switch-target')?.refresh?.();
-            enhancedDropdowns.get('sel-auto-switch-mode')?.refresh?.();
-          }
-          autoSwitchDraftDirty = true;
-          accountsUiState.autoSwitchDraft.dirty = true;
-          accountsUiState.autoSwitchDraft.values = nextDraft;
-          accountsUiState.autoSwitchDraft.saveStatusKey = 'accounts.ruleUnsaved';
-          accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-          accountsUiState.mutationSeq += 1;
-          renderAccountsOverviewSection();
-          return;
-        }
-        if (key === 'clientLanguage') {
-          selectedClientLanguage = value === 'zh-CN' ? 'zh-CN' : 'en';
-          clientLangExplicitlyPicked = true;
-          clientLangFeedbackState = { ok: null, text: '' };
-          syncClientLanguageButtons();
-          syncHostSettingsUi();
-          return;
-        }
-        if (key === 'brandTitle') {
-          selectedBrandTitle = value;
-          void applyBrandTitleSetting(value).then(() => {
-            showNativeSettingsToast(brandApplyFeedback?.textContent || t('enhance.brand.appliedName', { mode: getBrandDisplayValue(value) }));
-          });
-          return;
-        }
-        if (key === 'enhancePromptTier') {
-          const tier = Number(value);
-          if ([0, 1, 2, 3, 4].includes(tier)) {
-            selectedEnhanceTier = tier;
-            enhanceTierDirty = true;
-            renderEnhancePromptMatrix?.(tier);
-            renderEnhanceSectionUI();
-          }
-          return;
-        }
-        if (key === 'enhanceChineseTitle') {
-          enhanceTitleDraft = Boolean(value);
-          enhanceTitleDirty = true;
-          if (enhanceChineseTitleCheck) enhanceChineseTitleCheck.checked = enhanceTitleDraft;
-          renderEnhanceSectionUI();
-          return;
-        }
-        if (key === 'proxyEnabled') {
-          const hsRoot = hostSettingsCtrl?.getPageRoot?.();
-          const proxyInp = hsRoot?.getElementById?.('ag-ns-input-proxyUrl');
-          if (inputProxyUrl && proxyInp && String(proxyInp.value || '').trim()) {
-            inputProxyUrl.value = String(proxyInp.value).trim();
-          }
-          void applyProxyModuleUpdate(Boolean(value)).then(() => syncHostSettingsUi());
-          return;
-        }
-        if (key === 'proxyUrl') {
-          proxyInputDirty = true;
-          if (inputProxyUrl) inputProxyUrl.value = String(value || '');
-          return;
-        }
-        if (key === 'planTier') {
-          applyDirectPlanTierSelection(value || 'auto');
-          syncHostSettingsUi();
-          return;
-        }
-        if (key === 'billingRegion') {
-          const core = typeof __AGContextMeterCore !== 'undefined' ? __AGContextMeterCore : null;
-          const presets = core?.SUBSCRIPTION_REGIONS_PRESET || [];
-          const normCode = value === 'UK' ? 'GB' : String(value || '').trim().toUpperCase();
-          const matched = presets.find(p => p.id === normCode);
-          if (matched) {
-            applyDirectRegionSelection(matched);
-          } else {
-            const ps = ANTIGRAVITY_TOKEN_DATA.planStatus || {};
-            const email = ps.email || 'default';
-            const prevCustom = getStoredCustomPlanSnapshot(email);
-            const cleanObj = { ...prevCustom, updatedAt: new Date().toISOString() };
-            delete cleanObj.subscriptionCountry;
-            delete cleanObj.subscriptionRegion;
-            delete cleanObj.region;
-            applyCustomPlanObjectLocally(cleanObj, email);
-            void persistSettingsToHost({ email, customPlan: cleanObj });
-          }
-          syncHostSettingsUi();
-          return;
-        }
-        if (key === 'displayCurrency') {
-          applyDirectCurrencySelection(value || 'USD');
-          syncHostSettingsUi();
-        }
       },
-      onNativeColorChange: (colorKey, hex) => {
-        setCustomColor(colorKey, hex);
-      },
-      onNativeResetColors: () => {
-        resetCustomColors();
-        showNativeSettingsToast(t('settings.colors.resetAll'));
-      },
-      onNativeAction: (actionName, payload) => {
+      onNativeAction: (actionName) => {
         if (actionName === 'checkUpdate') void checkAppUpdate(true, 'host-settings');
         else if (actionName === 'applyUpdate') void applyAppUpdate();
         else if (actionName === 'restartHost') openClientRestartConfirmFlow();
         else if (actionName === 'verifyRuntime') void verifyHotReloadAndRefreshQuota();
         else if (actionName === 'openReleasePage') openGithubRepo(cachedLatestRelease?.tagName ? `/releases/tag/${cachedLatestRelease.tagName}` : '/releases');
-        else if (actionName === 'openAccountsTab') openPluginAccountsTab();
         else if (actionName === 'openQuotaBoard') showPanel('quota');
         else if (actionName === 'openTokensBoard') showPanel('tokens');
         else if (actionName === 'openRight') void openDashboardInRightPanel();
         else if (actionName === 'openPage') { setPanelDockMode('page', { persist: true }); syncHostSettingsUi(); }
-        else if (actionName === 'copyUrl') {
-          void resolvePreciseDashboardUrl().then(async (res) => {
-            if (res?.ok && res.url) {
-              await copyTextToClipboardSafe(res.url);
-              showNativeSettingsToast(res.url);
-            }
-          });
-        } else if (actionName === 'openExternal') {
-          void openStandaloneBrowserPage();
-        } else if (actionName === 'saveAutoSwitch') {
-          void (async () => {
-            if (autoSwitchSaving || accountsUiState.busy) return;
-            const draft = accountsUiState.autoSwitchDraft?.values || accountsUiState.overview?.autoSwitch || {};
-            const cfg = {
-              enabled: Boolean(draft.enabled),
-              poolKey: draft.poolKey || 'shared_gemini_main',
-              metricMode: draft.metricMode || 'remaining_pct',
-              windowKey: draft.windowKey || 'primary',
-              thresholdPct: Number(draft.thresholdPct ?? 10),
-              candidates: Array.isArray(draft.candidates) ? draft.candidates : []
-            };
-            if (!(cfg.thresholdPct >= 1 && cfg.thresholdPct <= 95)) {
-              accountsUiState.autoSwitchDraft.saveErrorDetail = t('accounts.ruleThreshold');
-              syncHostSettingsUi();
-              return;
-            }
-            const out = await performAccountAction('update_auto_switch', { config: cfg });
-            if (out?.ok) {
-              autoSwitchDraftDirty = false;
-              accountsUiState.autoSwitchDraft.dirty = false;
-              accountsUiState.autoSwitchDraft.values = null;
-              accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-              showNativeSettingsToast(t('prefs.saved'));
-            } else {
-              accountsUiState.autoSwitchDraft.saveErrorDetail = out?.error || t('accounts.actionFail');
-            }
-            renderAccountsOverviewSection();
-          })();
-        } else if (actionName === 'applyClientLang') {
-          const targetLang = selectedClientLanguage || (currentChineseEnabled ? 'en' : 'zh-CN');
-          void setClientLanguageTarget(targetLang, { triggerRestartIfSupported: true });
-        } else if (actionName === 'rehydrateInstallPython') {
+        else if (actionName === 'rehydrateInstallPython') {
           void runRehydrateAction('installPython', null, 'rehydrate.btn.installPythonBusy', 'rehydrate.btn.installPython', (res) => () => t(res?.alreadyInstalled ? 'rehydrate.result.pythonAlreadyReady' : 'rehydrate.result.pythonInstalled', { ver: res?.python?.version || '3.12' }));
         } else if (actionName === 'rehydrateEnable') {
           void runRehydrateAction('apply', null, 'rehydrate.btn.enableBusy', 'rehydrate.btn.enable', (res) => () => res?.changed === false ? t('rehydrate.result.alreadyEnabled') : t('rehydrate.result.enabled', { path: res?.status?.hooksJsonPath || '~/.gemini/config/hooks.json' }));
@@ -21137,48 +12836,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           void runRehydrateAction('disable', null, 'rehydrate.btn.disableBusy', 'rehydrate.btn.disable', () => () => t('rehydrate.result.disabled'));
         } else if (actionName === 'rehydrateRefresh') {
           void refreshRehydrateStatus();
-        } else if (actionName === 'enhanceApply') {
-          if (btnApplyEnhancePrompt) {
-            btnApplyEnhancePrompt.click();
-          } else {
-            void invokeEnhanceApi('apply', { promptTier: Number(selectedEnhanceTier), chineseTitle: Boolean(enhanceTitleDraft), restartLanguageServer: false }).then(() => refreshEnhanceStatus(true, { forceSyncDrafts: true }));
-          }
-          showNativeSettingsToast(t('enhance.btn.applyPromptBusy'));
-        } else if (actionName === 'enhanceRestoreAll') {
-          if (!nsEnhanceRestoreArmed) {
-            nsEnhanceRestoreArmed = true;
-            if (nsEnhanceRestoreArmTimer) clearTimeout(nsEnhanceRestoreArmTimer);
-            nsEnhanceRestoreArmTimer = setTimeout(() => { nsEnhanceRestoreArmed = false; }, 5000);
-            showNativeSettingsToast(t('enhance.confirm.go'));
-            return;
-          }
-          nsEnhanceRestoreArmed = false;
-          if (nsEnhanceRestoreArmTimer) { clearTimeout(nsEnhanceRestoreArmTimer); nsEnhanceRestoreArmTimer = null; }
-          void (async () => {
-            await invokeEnhanceApi('restore', {});
-            await invokeModulesApi('toggle', 'chinese', false, { language: 'en', brandTitle: 'english' });
-            await invokeUnlockApi('restore', {});
-            await invokeRehydrateApi('restore', {});
-            currentBrandTitle = 'english';
-            selectedBrandTitle = 'english';
-            await Promise.all([refreshEnhanceStatus(true, { forceSyncDrafts: true }), refreshModulesDisplay(), refreshUnlockStatus(), refreshRehydrateStatus()]);
-            showNativeSettingsToast(t('enhance.result.restoredDone'));
-          })();
-        } else if (actionName === 'testProxy') {
-          const urlVal = payload?.proxyUrl ?? inputProxyUrl?.value ?? '';
-          lastProxyTestState = { pending: true };
-          syncHostSettingsUi();
-          void invokeTestProxyApi(String(urlVal).trim()).then((res) => {
-            lastProxyTestState = { pending: false, res };
-            showNativeSettingsToast(res?.ok ? t('settings.proxy.resReachable') : (res?.error || t('settings.proxy.testFail', { err: '' })));
-          }).catch((e) => {
-            lastProxyTestState = { pending: false, thrownErr: e?.message || String(e || '') };
-            syncHostSettingsUi();
-          });
-        } else if (actionName === 'applyProxy') {
-          const urlVal = payload?.proxyUrl ?? inputProxyUrl?.value ?? '';
-          if (inputProxyUrl) inputProxyUrl.value = String(urlVal);
-          void applyProxyModuleUpdate(true).then(() => showNativeSettingsToast(t('prefs.saved')));
         } else if (actionName === 'copyDiag') {
           const strict = recomputeStrictUpdateState();
           const diagPayload = JSON.stringify({
@@ -21205,8 +12862,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
             route: state.route || null,
             lastQuotaDurationMs: backendStatus.lastQuotaDurationMs,
             diagError: backendStatus.lastError || quotaState.error || null,
-            hostModalDiag: hostSettingsCtrl?.getLastMountDiagnostic?.() || null,
-            autoSwitchState: accountsUiState.overview?.autoSwitchStatus?.state || 'unknown'
+            hostModalDiag: hostSettingsCtrl?.getLastMountDiagnostic?.() || null
           };
           const jsonText = JSON.stringify(diagObj, null, 2);
           let downloaded = false;
@@ -21255,12 +12911,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         renderSettingsFallbackBanner(false);
         syncHostAccentCssVar?.();
         syncHostSettingsThemeAttrs();
-        void refreshModulesDisplay();
-        if (typeof refreshAccountsOverview === 'function') void refreshAccountsOverview({ silent: true });
-        if (!currentUnlockStatus && !unlockStatusFetchError && typeof refreshUnlockStatus === 'function') {
-          void refreshUnlockStatus();
-        }
-        if (typeof refreshEnhanceStatus === 'function') void refreshEnhanceStatus();
         if (typeof refreshRehydrateStatus === 'function') void refreshRehydrateStatus();
         if (section) hostSettingsCtrl?.scrollToSection?.(section);
       },
@@ -21269,9 +12919,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       onRestartHost: () => openClientRestartConfirmFlow(),
       onVerifyRuntime: () => verifyHotReloadAndRefreshQuota(),
       onOpenPluginPanel: (target) => {
-        if (target === 'accounts') {
-          openPluginAccountsTab();
-        } else if (target === 'settings') {
+        if (target === 'settings') {
           openContextSettings();
         } else if (target === 'quota') {
           showPanel('quota');
@@ -21298,13 +12946,104 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     });
     activeDisposers.add(() => hostSettingsCtrl?.dispose?.());
     earlyDisposeHooks.push(() => hostSettingsCtrl?.dispose?.());
-    earlyDisposeHooks.push(() => { if (nsEnhanceRestoreArmTimer) { clearTimeout(nsEnhanceRestoreArmTimer); nsEnhanceRestoreArmTimer = null; } });
   }
   /* @INSERT_TREND_PULSE_MODULE */
-  /* @INSERT_CONTEXT_INSPECTOR_MODULE */
-  /* @INSERT_EXECUTION_TRACE_MODULE */
-  /* @INSERT_AGENT_COLLAB_MODULE */
-  /* @INSERT_AUDIT_WIDGETS_MODULE */
+  /**
+   * 渲染 Token 构成环形图与缓存命中成本摘要。
+   */
+  function renderTokenBreakdownWidget(tl, activeCall) {
+    const donutSvg = el('ctx-token-donut-svg');
+    const listEl = el('ctx-token-breakdown-list');
+    const stripEl = el('ctx-token-cache-cost-strip');
+    if (!donutSvg || !listEl || !stripEl) return;
+
+    const totals = tl?.sessionTokenTotals || null;
+    const freshIn = activeCall ? Math.max(0, Number(activeCall.inputTokens || 0)) : Math.max(0, Number(totals?.freshInputTokens || totals?.inputTokens || 0));
+    const cacheRead = activeCall ? Math.max(0, Number(activeCall.cacheReadTokens || 0)) : Math.max(0, Number(totals?.cacheReadTokens || 0));
+    const output = activeCall ? Math.max(0, Number(activeCall.outputTokens || 0)) : Math.max(0, Number(totals?.outputTokens || 0));
+    const thinking = activeCall ? Math.max(0, Number(activeCall.thinkingTokens || 0)) : Math.max(0, Number(totals?.thinkingTokens || 0));
+
+    const parts = [
+      { key: 'fresh', label: t('session.dual.cacheFresh'), color: '#10B981', val: freshIn },
+      { key: 'cache', label: t('session.dual.cacheRead'), color: '#FB923C', val: cacheRead },
+      { key: 'output', label: t('heat.output'), color: '#C084FC', val: output },
+      ...(thinking > 0 ? [{ key: 'thinking', label: t('session.comp.cat.thinking'), color: '#8B5CF6', val: thinking }] : [])
+    ];
+    const sum = parts.reduce((acc, p) => acc + p.val, 0);
+
+    const r = 30;
+    const circ = 2 * Math.PI * r;
+    const svgNodes = [];
+    const track = createSvgEl('circle', {
+      cx: '44', cy: '44', r: String(r), fill: 'none',
+      stroke: 'rgba(148,163,184,0.20)', 'stroke-width': '10'
+    });
+    if (track) svgNodes.push(track);
+
+    if (sum > 0) {
+      let offset = 0;
+      for (const p of parts) {
+        if (p.val <= 0) continue;
+        const ratio = p.val / sum;
+        const len = ratio * circ;
+        const arc = createSvgEl('circle', {
+          cx: '44', cy: '44', r: String(r), fill: 'none',
+          stroke: p.color, 'stroke-width': '10',
+          'stroke-dasharray': `${len.toFixed(2)} ${circ.toFixed(2)}`,
+          'stroke-dashoffset': (-offset).toFixed(2),
+          transform: 'rotate(-90 44 44)'
+        });
+        if (arc) svgNodes.push(arc);
+        offset += len;
+      }
+    }
+    const cTxt = createSvgEl('text', {
+      x: '44', y: '48', 'text-anchor': 'middle',
+      fill: 'var(--ctx-ck-text, #ececef)', 'font-size': '11', 'font-weight': '700'
+    });
+    if (cTxt) {
+      cTxt.textContent = sum > 0 ? short(sum) : '—';
+      svgNodes.push(cTxt);
+    }
+    if (typeof donutSvg.replaceChildren === 'function') donutSvg.replaceChildren(...svgNodes);
+    else {
+      donutSvg.innerHTML = '';
+      svgNodes.forEach(n => donutSvg.appendChild?.(n));
+    }
+
+    listEl.replaceChildren();
+    const sortedParts = parts.slice().sort((a, b) => b.val - a.val);
+    for (const p of sortedParts) {
+      const pct = sum > 0 ? Math.round((p.val / sum) * 1000) / 10 : 0;
+      const row = document.createElement('div');
+      row.className = 'ctx-token-bk-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'ctx-token-bk-lbl';
+      const dot = document.createElement('i');
+      dot.className = 'key-seg-swatch';
+      dot.style.background = p.color;
+      const txt = document.createElement('span');
+      txt.textContent = p.label;
+      lbl.appendChild(dot);
+      lbl.appendChild(txt);
+      const valEl = document.createElement('span');
+      valEl.style.fontVariantNumeric = 'tabular-nums';
+      valEl.textContent = `${short(p.val)} · ${pct}%`;
+      row.appendChild(lbl);
+      row.appendChild(valEl);
+      listEl.appendChild(row);
+    }
+
+    stripEl.replaceChildren();
+    const cacheHitPct = (freshIn + cacheRead) > 0 ? Math.round((cacheRead / (freshIn + cacheRead)) * 1000) / 10 : null;
+    const costVal = tl?.sessionCostSummary?.totalCostUSD ?? activeCall?.costUSD ?? null;
+    const stripParts = [];
+    if (cacheHitPct != null) stripParts.push(`${t('session.ov.cacheHitLabel')} ${cacheHitPct}%`);
+    if (costVal != null && Number.isFinite(Number(costVal)) && Number(costVal) > 0) {
+      stripParts.push(`${t('session.ov.costLabel')} ${formatUsdMetricDisplay(Number(costVal), { detail: true })}`);
+    }
+    stripEl.textContent = stripParts.join(' · ') || '—';
+  }
   /* @INSERT_CROSS_SESSION_INSIGHTS_MODULE */
   function updateRingAndBubble(d, session, pct, danger, stale, incomplete, dispArg, isCompactingNow) {
     const ringFill = el('ring-fill');
@@ -21713,8 +13452,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
   function renderSpeedExperienceInPlace(evalRes) {
     if (!evalRes) return;
     syncTimingDiagFoldUi();
-    const isEn = currentPanelLanguage === 'en';
-    const isTw = currentPanelLanguage === 'zh-TW';
     const activeColor = evalRes.badge?.color || '';
     const avgSp = getSessionAverageSpeed(evalRes);
 
@@ -21824,7 +13561,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       if (evalRes.phase === 'queued') {
         spVal.textContent = evalRes.shortTitle || t('composer.runtime.reason.queued');
       } else if (evalRes.phase === 'waiting') {
-        spVal.textContent = isEn ? 'Waiting' : '等待首字';
+        spVal.textContent = '等待首字';
       } else if (evalRes.phase === 'remote_unavailable') {
         spVal.textContent = evalRes.shortTitle || '—';
       } else if (evalRes.isSampleSparse) {
@@ -21852,7 +13589,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     }
     if (spTakeaway) {
       const avgNote = (evalRes.phase === 'final' && evalRes.overallTps != null && (evalRes.isSampleSparse || (evalRes.streamSpeed != null && Math.abs(evalRes.overallTps - evalRes.streamSpeed) >= 5)))
-        ? (isEn ? ` (Overall avg ${evalRes.overallTps} tok/s)` : (isTw ? `（整體均速 ${evalRes.overallTps} tok/s）` : `（整体均速 ${evalRes.overallTps} tok/s）`))
+        ? `（整体均速 ${evalRes.overallTps} tok/s）`
         : '';
       const sessionAvgNote = avgSp?.avgTps != null
         ? t('speed.takeaway.avgInline', { avgTps: avgSp.avgTps, count: avgSp.count })
@@ -21869,7 +13606,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       spBreakdownGrid.replaceChildren();
       const unk = t('session.latestCall.unknownVal');
       const eText = evalRes.efficiency?.available
-        ? `${evalRes.efficiency.score} ${isEn ? 'pts' : '分'} · ${evalRes.efficiency.tier?.title || evalRes.efficiency.grade}`
+        ? `${evalRes.efficiency.score} 分 · ${evalRes.efficiency.tier?.title || evalRes.efficiency.grade}`
         : (evalRes.efficiency?.skippedReason === 'insufficient_sample' ? t('session.speed.scoreSkippedSparse') : t('session.speed.scoreSkippedMissing'));
       const stabText = evalRes.stability?.isStable
         ? t('session.speed.stabilityOk', { n: evalRes.stability.chunks, cv: evalRes.stability.intervalCv })
@@ -21911,11 +13648,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           v: avgSp?.avgTps != null ? `${avgSp.avgTps} tok/s` : unk,
           color: null,
           note: avgSp?.avgTps != null
-            ? (isEn
-              ? `${avgSp.count} turn(s) · ${fmt(avgSp.totalOutputTokens)} tok / ${avgSp.totalDurationSec ?? '—'}s`
-              : (isTw
-                ? `共 ${avgSp.count} 輪 · 累計 ${fmt(avgSp.totalOutputTokens)} tok / ${avgSp.totalDurationSec ?? '—'}s`
-                : `共 ${avgSp.count} 轮 · 累计 ${fmt(avgSp.totalOutputTokens)} tok / ${avgSp.totalDurationSec ?? '—'}s`))
+            ? `共 ${avgSp.count} 轮 · 累计 ${fmt(avgSp.totalOutputTokens)} tok / ${avgSp.totalDurationSec ?? '—'}s`
             : ''
         },
         { k: t('session.speed.breakdown.stability'), v: stabText, color: evalRes.stability?.isStable ? '#10B981' : null, note: '' }
@@ -22421,13 +14154,13 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     if (scoreInline) {
       if (callEval && callEval.efficiency?.available) {
         scoreInline.hidden = false;
-        scoreInline.textContent = `${callEval.efficiency.score}${currentPanelLanguage === 'en' ? ' pts' : '分'} · ${callEval.efficiency.grade}`;
+        scoreInline.textContent = `${callEval.efficiency.score}分 · ${callEval.efficiency.grade}`;
         scoreInline.style.color = callEval.efficiency.tier?.color || '';
         scoreInline.style.borderColor = callEval.efficiency.tier?.color || '';
         scoreInline.title = callEval.shortTitle || '';
       } else if (call.eScore != null && call.eGrade) {
         scoreInline.hidden = false;
-        scoreInline.textContent = `${call.eScore}${currentPanelLanguage === 'en' ? ' pts' : '分'} · ${call.eGrade}`;
+        scoreInline.textContent = `${call.eScore}分 · ${call.eGrade}`;
         scoreInline.style.color = callEval?.badge?.color || '';
         scoreInline.style.borderColor = callEval?.badge?.color || '';
       } else {
@@ -22443,7 +14176,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     if (tokInline) tokInline.textContent = t('session.latestCall.inlineTokens', { inp: inpStr, out: outStr });
     if (cacheInline) cacheInline.textContent = t('session.latestCall.inlineCache', { val: formatCallCachePctText(call) });
     if (durInline) durInline.textContent = call.durationSec !== null && call.durationSec !== undefined
-      ? (typeof formatHumanDuration === 'function' ? formatHumanDuration(call.durationSec, currentPanelLanguage) : `${call.durationSec}s`)
+      ? (typeof formatHumanDuration === 'function' ? formatHumanDuration(call.durationSec) : `${call.durationSec}s`)
       : '—';
 
     if (detailGrid) {
@@ -22451,9 +14184,9 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       const agentDesc = call.agentRole === 'subagent'
         ? `${t('session.latestCall.agentSub')}${call.subagentRole ? ` (${call.subagentRole})` : (call.subagentType ? ` (${call.subagentType})` : '')}${call.parentCascadeId ? ` · parent ${String(call.parentCascadeId).slice(0, 8)}` : ''}${call.parentStepIndex != null ? ` · step #${call.parentStepIndex}` : ` · ${t('session.latestCall.missingParentStep')}`}`
         : (call.attributionConfidence === 'unidentified' ? t('session.latestCall.agentUnknown') : t('session.latestCall.agentMain'));
-      const fmtDurOrUnk = (v) => (v !== null && v !== undefined) ? (typeof formatHumanDuration === 'function' ? formatHumanDuration(v, currentPanelLanguage) : `${v}s`) : unk;
+      const fmtDurOrUnk = (v) => (v !== null && v !== undefined) ? (typeof formatHumanDuration === 'function' ? formatHumanDuration(v) : `${v}s`) : unk;
       const eDetailVal = callEval?.efficiency?.available
-        ? `${callEval.efficiency.score} ${currentPanelLanguage === 'en' ? 'pts' : '分'} · ${callEval.efficiency.tier?.title || callEval.efficiency.grade}`
+        ? `${callEval.efficiency.score} 分 · ${callEval.efficiency.tier?.title || callEval.efficiency.grade}`
         : (call.eScore != null ? `${call.eScore} (${call.eGrade || '--'})` : (callEval?.efficiency?.skippedReason === 'insufficient_sample' ? t('session.speed.scoreSkippedSparse') : t('session.speed.scoreSkippedMissing')));
       const rawIdBadge = call.rawPlaceholderId ? ` (${t('session.latestCall.rawIdNote', { id: call.rawPlaceholderId })})` : '';
       const stableIdDisplay = (call.stableModelId && !/^model_placeholder_/i.test(String(call.stableModelId)))
@@ -23098,18 +14831,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     applyCls('ctx-comp-legend', 'data-comp-cat');
   }
 
-  function focusCompositionTreeCategory(catKey) {
-    if (!catKey) return;
-    if (!state.expandedTreeCats) state.expandedTreeCats = new Set();
-    state.expandedTreeCats.add(catKey);
-    state.ctxFocusedTreeCat = catKey;
-    renderSessionBentoSections();
-    try {
-      const node = el('ctx-composition-tree-list')?.querySelector?.(`[data-tree-cat="${catKey}"]`);
-      node?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-    } catch { }
-  }
-
   function collectOrderedSessionCallsForCompare(timelineSrc) {
     const map = new Map();
     if (Array.isArray(timelineSrc?.turns)) {
@@ -23375,36 +15096,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     }
   }
 
-  function renderAuditQuickPills(tl) {
-    const wrap = el('ctx-audit-quick-pills');
-    if (!wrap) return;
-    wrap.replaceChildren();
-    const evCount = Array.isArray(tl?.contextChangeEvents) ? tl.contextChangeEvents.length : 0;
-    const fileCount = Array.isArray(tl?.fileActivities) ? tl.fileActivities.length : 0;
-    const cmdCount = Array.isArray(tl?.commandExecutions) ? tl.commandExecutions.length : 0;
-    const fleetCount = Array.isArray(tl?.agentFleetSummary?.subagents) ? tl.agentFleetSummary.subagents.length : 0;
-    const activeTab = state.timelineInsightTab || 'turns';
-    const specs = [
-      { key: 'turns', labelKey: 'session.audit.eventsShort', count: evCount },
-      { key: 'files', labelKey: 'session.audit.filesShort', count: fileCount },
-      { key: 'commands', labelKey: 'session.audit.cmdsShort', count: cmdCount },
-      { key: 'fleet', labelKey: 'session.audit.fleetShort', count: fleetCount }
-    ];
-    for (const sp of specs) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const isEmpty = sp.count === 0;
-      btn.className = `ctx-audit-pill${isEmpty ? ' is-empty-collapsed' : ''}${state.historyDrawerOpen && activeTab === sp.key ? ' is-active' : ''}`;
-      btn.textContent = `${t(sp.labelKey)} · ${sp.count}`;
-      btn.title = isEmpty ? t('session.audit.collapsedHint', { item: t(sp.labelKey) }) : '';
-      btn.addEventListener('click', () => {
-        switchCockpitAuditTab(sp.key);
-        renderAuditQuickPills(tl);
-      });
-      wrap.appendChild(btn);
-    }
-  }
-
   function getContextUsageThresholds() {
     return {
       warnThreshold: state.customWarnThreshold ?? 75,
@@ -23431,59 +15122,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     return 'safe';
   }
 
-  function renderSessionRequestCosts(timeline) {
-    const list = el('ctx-request-cost-rows');
-    const summary = el('ctx-request-cost-summary');
-    const empty = el('ctx-request-cost-empty');
-    if (!list || !summary || !empty || typeof summarizeSessionRequestCosts !== 'function') return;
-    const card = list.closest?.('[data-widget-id="request-cost"]');
-    if (card?.hidden) return;
-    const calls = state.sessionCalls?.length ? state.sessionCalls : timeline?.calls;
-    const signature = [calls, currentPanelLanguage, state.route];
-    if (list._costSnapshot?.every((value, index) => value === signature[index])) return;
-    list._costSnapshot = signature;
-    const result = summarizeSessionRequestCosts(calls);
-    const money = new Intl.NumberFormat(currentPanelLanguage, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
-    const prices = result.rows.length > result.unpriced;
-    empty.hidden = result.rows.length > 0;
-    summary.hidden = !result.rows.length;
-    list.hidden = !result.rows.length;
-    summary.textContent = t('session.requestCost.total', {
-      cost: prices ? money.format(result.costUSD) : '—',
-      savings: prices ? money.format(result.savingsUSD) : '—',
-      percent: prices ? `${(result.savingsRatio * 100).toFixed(1)}%` : '—'
-    }) + (result.unpriced ? ` · ${t('session.requestCost.unpriced', { n: result.unpriced })}` : '');
-    list.replaceChildren();
-    let shown = 0;
-    const append = () => {
-      const end = Math.min(shown + 80, result.rows.length);
-      for (; shown < end; shown++) {
-        const row = result.rows[shown];
-        const node = document.createElement('li');
-        const name = document.createElement('strong');
-        const model = String(formatCallModelTitle(row.call) || row.call.model || '—').replace(/[（）()]/g, '');
-        name.textContent = `${shown + 1} · ${model}`;
-        const tokens = document.createElement('span');
-        tokens.textContent = t('session.requestCost.tokens', {
-          input: row.input.toLocaleString(), cache: row.cache.toLocaleString(), output: row.output.toLocaleString()
-        });
-        const price = document.createElement('span');
-        price.textContent = t('session.requestCost.price', {
-          cost: row.costUSD == null ? '—' : money.format(row.costUSD),
-          savings: row.savingsUSD == null ? '—' : money.format(row.savingsUSD)
-        });
-        node.appendChild(name);
-        node.appendChild(tokens);
-        node.appendChild(price);
-        list.appendChild(node);
-      }
-    };
-    append();
-    list.onscroll = () => {
-      if (list.scrollHeight - list.scrollTop - list.clientHeight < 150) append();
-    };
-  }
-
   function renderSessionBentoSections(options = {}) {
     if (!el('ctx-bento-grid')) return;
     const pContext = el('panel');
@@ -23494,7 +15132,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     const d = state.latest;
     const session = state.scan?.session || null;
     const { tl, activeCall, baseCall, isPinned, targetStepIndex, compareStepIndex } = resolveSelectedAndBaselineCall();
-    renderSessionRequestCosts(tl);
 
     // 1. Row 1 会话总览与严格区分口径
     const ovTitle = el('ctx-ov-title');
@@ -23542,7 +15179,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     if (limitSourceEl) {
       if (limitVal) {
         limitSourceEl.hidden = false;
-        limitSourceEl.textContent = isHostConfirmedWindow ? '宿主确认窗口' : '插件配置预算';
+        limitSourceEl.textContent = isHostConfirmedWindow ? '宿主确认窗口' : '模型默认窗口';
       } else {
         limitSourceEl.hidden = true;
         limitSourceEl.textContent = '';
@@ -23666,7 +15303,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         block.title = `${t(`session.comp.cat.${it.key}`)}: ${short(it.median)} (${it.pctOfUsed ?? it.pct}%)`;
         block.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
         block.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-        block.addEventListener('click', () => focusCompositionTreeCategory(it.key));
         segs.push(block);
       }
       mainSegmentsEl.style.width = `${Math.min(100, totalMainPct).toFixed(2)}%`;
@@ -23753,7 +15389,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           part.title = `${t(`session.comp.cat.${it.key}`)}: ${short(it.median)} (${it.pctOfUsed}%)`;
           part.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
           part.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-          part.addEventListener('click', () => focusCompositionTreeCategory(it.key));
           subCompEl.appendChild(part);
         }
         if (unaccTok > 0) {
@@ -23797,7 +15432,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           btn.appendChild(val);
           btn.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
           btn.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-          btn.addEventListener('click', () => focusCompositionTreeCategory(it.key));
           compLegendEl.appendChild(btn);
         }
         if (unaccTok > 0) {
@@ -23870,60 +15504,8 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       }
     }
 
-    // 5. Row 3 Right: 上下文解剖台（分类树 / 顺序切片视图 / 搜索排序 / 附件视觉审计）
-    if (typeof renderContextInspectorView === 'function') {
-      renderContextInspectorView(breakdown, { tl, activeCall, unaccTok, usedDenom, targetStepIndex });
-    } else {
-      setPillActive(el('ctx-tree-mode-full'), state.ctxTreeMode !== 'delta');
-      setPillActive(el('ctx-tree-mode-delta'), state.ctxTreeMode === 'delta');
-    }
-
-    // 6. Row 4 审计工作台快速胶囊、统一 6 Tab 与模块三深度分析卡片同步
-    renderAuditQuickPills(tl);
-    syncCockpitAuditTabUi();
-    if (typeof renderExecutionTraceWidget === 'function') renderExecutionTraceWidget(tl);
-    if (typeof renderAgentCollabHubWidget === 'function') renderAgentCollabHubWidget(tl);
-    if (typeof renderAuditWidgetsSection === 'function') renderAuditWidgetsSection(tl, breakdown, activeCall);
-  }
-
-  function syncCockpitAuditTabUi() {
-    const activeTab = state.ctxCockpitTab || 'tree';
-    const tabsWrap = el('ctx-cockpit-audit-tabs');
-    if (tabsWrap) {
-      for (const btn of Array.from(tabsWrap.querySelectorAll?.('[data-cockpit-tab]') || [])) {
-        const isAct = btn.getAttribute('data-cockpit-tab') === activeTab;
-        btn.classList?.toggle?.('active', isAct);
-        btn.setAttribute?.('aria-selected', isAct ? 'true' : 'false');
-      }
-    }
-    const treePanel = el('ctx-composition-tree-card');
-    const treeControls = el('ctx-tree-mode-controls');
-    const auditPanel = el('ctx-audit-workbench');
-    const isTree = activeTab === 'tree';
-    if (treePanel) treePanel.hidden = !isTree;
-    if (treeControls) treeControls.hidden = !isTree;
-    if (auditPanel) auditPanel.hidden = isTree;
-  }
-
-  function switchCockpitAuditTab(tabName) {
-    const valid = ['tree', 'turns', 'timing', 'files', 'commands', 'fleet'];
-    const next = valid.includes(tabName) ? tabName : 'tree';
-    state.ctxCockpitTab = next;
-    const pContext = el('panel');
-    const prevScrollTop = (pContext && typeof pContext.scrollTop === 'number') ? pContext.scrollTop : 0;
-    syncCockpitAuditTabUi();
-    if (next !== 'tree') {
-      state.historyDrawerOpen = true;
-      state.timelineInsightTab = next;
-      renderSessionTimeline();
-      if (state.route && !state.sessionTimeline && !state.timelineLoading && typeof fetchSessionTimeline === 'function') {
-        void fetchSessionTimeline(state.route, { force: !state.sessionTimeline });
-      }
-    }
-    if (pContext && prevScrollTop > 0 && Math.abs((pContext.scrollTop || 0) - prevScrollTop) > 2) {
-      pContext.scrollTop = prevScrollTop;
-    }
-    positionFloatingPanels();
+    // 5. Token 构成与缓存命中摘要
+    renderTokenBreakdownWidget(tl, activeCall);
   }
 
   function formatTrendInspectText(pt) {
@@ -24596,16 +16178,8 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           stats.textContent = `${formatCallTimeStr(call)} · Δ ${dStr} → ${short(call.contextWindowTokens)} · ${st.text}`;
         } else {
           const inpTxt = call.hasInputCacheFields ? short(call.totalInputTokens) : t('session.latestCall.unknownVal');
-          const eTag = (call.eScore != null && call.eGrade)
-            ? (currentPanelLanguage === 'en' ? ` · ${call.eScore}pt(${call.eGrade})` : ` · ${call.eScore}分(${call.eGrade})`)
-            : '';
-          if (currentPanelLanguage === 'en') {
-            stats.textContent = `${formatCallTimeStr(call)} · In ${inpTxt}/Out ${short(call.outputTokens || 0)} · Cache ${formatCallCachePctText(call)}${eTag} · ${st.text}`;
-          } else if (currentPanelLanguage === 'zh-TW') {
-            stats.textContent = `${formatCallTimeStr(call)} · 入${inpTxt}/出${short(call.outputTokens || 0)} · 緩${formatCallCachePctText(call)}${eTag} · ${st.text}`;
-          } else {
-            stats.textContent = `${formatCallTimeStr(call)} · 入${inpTxt}/出${short(call.outputTokens || 0)} · 缓${formatCallCachePctText(call)}${eTag} · ${st.text}`;
-          }
+          const eTag = (call.eScore != null && call.eGrade) ? ` · ${call.eScore}分(${call.eGrade})` : '';
+          stats.textContent = `${formatCallTimeStr(call)} · 入${inpTxt}/出${short(call.outputTokens || 0)} · 缓${formatCallCachePctText(call)}${eTag} · ${st.text}`;
         }
 
         row.appendChild(main);
@@ -24854,14 +16428,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
 
     syncContextModelSelectionFromState();
 
-    // 若观测到的上下文预算变化且抽屉已展开或尚未读取状态，触发一次轻量同步（不再据此判定真实请求已验证）
-    if (d?.budget && d.budget !== lastAutoObservedBudget && d.budget > 256000) {
-      lastAutoObservedBudget = d.budget;
-      if (currentUnlockStatus || (unlockDrawerBody && unlockDrawerBody.style.display === 'block')) {
-        void refreshUnlockStatus();
-      }
-    }
-
     host.setAttribute('data-compacting', isCompactingNow ? 'true' : 'false');
     const status = disp.isError || disp.kind === 'canceled'
       ? disp.statusText
@@ -24872,7 +16438,8 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
               : d?.compacted ? t('badge.status.compacted')
                 : d?.estimated ? t('badge.status.estimated')
                   : t('badge.status.normal');
-    el('status').textContent = status;
+    const statusNode = el('status');
+    if (statusNode) statusNode.textContent = status;
 
     const corpus = session?.total
       ? t('badge.corpus.range', { range: range(session.total), inc: incomplete ? t('badge.corpus.incPlus') : '' })
@@ -25139,59 +16706,59 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       }
     }
 
-    el('model').textContent = d?.model?.startsWith('MODEL_PLACEHOLDER') ? t('tech.modelPlaceholder', { id: d.model }) : d?.model || t('tech.modelMissing');
-    el('request-status').textContent = d?.exceeded ? t('tech.req.exceeded') : d?.network ? t('tech.req.network') : d?.error ? t('tech.req.failed') : isCompactingNow ? t('tech.req.compacting') : d?.compacted ? t('tech.req.compacted') : d?.status === 'reported' ? t('tech.req.reported') : d?.status === 'estimated' ? t('tech.req.estimated') : t('tech.req.waiting');
-    el('actual').textContent = d?.actual != null ? token(d.actual) : d?.exceeded ? t('tech.actual.exceeded', { val: fmt(d.serviceLimit || 0) }) : d?.compacted ? t('tech.actual.compacted') : t('tech.actual.unknown');
-    if (d?.exceeded && !d.serviceLimit) el('actual').textContent = t('tech.actual.exceededNoLim');
-    el('estimate').textContent = d?.estimate ? t('tech.est.val', { val: fmt(d.estimate), note: d.exceeded ? t('tech.est.under') : (d.compacted ? t('tech.est.compacted') : t('tech.est.ref')) }) : t('tech.est.none');
-    el('budget').textContent = token(d?.budget);
-    el('service-limit').textContent = d?.serviceLimit ? t('tech.svcLim.val', { val: fmt(d.serviceLimit) }) : t('tech.svcLim.none');
-    el('percent').textContent = d?.percent != null && !danger && !stale
+    const setTechText = (id, text) => {
+      const node = el(id);
+      if (node) node.textContent = text;
+    };
+    setTechText('model', d?.model?.startsWith('MODEL_PLACEHOLDER') ? t('tech.modelPlaceholder', { id: d.model }) : d?.model || t('tech.modelMissing'));
+    setTechText('request-status', d?.exceeded ? t('tech.req.exceeded') : d?.network ? t('tech.req.network') : d?.error ? t('tech.req.failed') : isCompactingNow ? t('tech.req.compacting') : d?.compacted ? t('tech.req.compacted') : d?.status === 'reported' ? t('tech.req.reported') : d?.status === 'estimated' ? t('tech.req.estimated') : t('tech.req.waiting'));
+    setTechText('actual', d?.actual != null ? token(d.actual) : d?.exceeded ? t('tech.actual.exceeded', { val: fmt(d.serviceLimit || 0) }) : d?.compacted ? t('tech.actual.compacted') : t('tech.actual.unknown'));
+    if (d?.exceeded && !d.serviceLimit) setTechText('actual', t('tech.actual.exceededNoLim'));
+    setTechText('estimate', d?.estimate ? t('tech.est.val', { val: fmt(d.estimate), note: d.exceeded ? t('tech.est.under') : (d.compacted ? t('tech.est.compacted') : t('tech.est.ref')) }) : t('tech.est.none'));
+    setTechText('budget', token(d?.budget));
+    setTechText('service-limit', d?.serviceLimit ? t('tech.svcLim.val', { val: fmt(d.serviceLimit) }) : t('tech.svcLim.none'));
+    setTechText('percent', d?.percent != null && !danger && !stale
       ? (d.compacted ? t('tech.pct.compactedVal', { pct: d.percent.toFixed(1) }) : t('tech.pct.val', { pct: d.percent.toFixed(1) }))
-      : t('tech.pct.none');
-    el('session-total').textContent = session?.total ? range(session.total) + (incomplete ? t('tech.plusUnknown') : '') : state.scanError ? t('tech.scanIncomplete') : t('tech.scanning');
-    el('characters').textContent = session?.total ? fmt(session.total.chars) : '—';
+      : t('tech.pct.none'));
+    setTechText('session-total', session?.total ? range(session.total) + (incomplete ? t('tech.plusUnknown') : '') : state.scanError ? t('tech.scanIncomplete') : t('tech.scanning'));
+    setTechText('characters', session?.total ? fmt(session.total.chars) : '—');
     for (const name of ['user', 'assistant', 'thinking', 'tools', 'summaries']) {
       if (name === 'summaries' && session?.groups?.summaries && Number(session.checkpointCount) > 0 && Number.isInteger(session.lastCheckpointIndex) && session.lastCheckpointIndex >= 0) {
-        el(name).textContent = t('tech.summaries.withCheckpoints', {
+        setTechText(name, t('tech.summaries.withCheckpoints', {
           range: range(session.groups.summaries),
           count: session.checkpointCount,
           step: session.lastCheckpointIndex
-        });
+        }));
       } else {
-        el(name).textContent = session?.groups ? range(session.groups[name]) : '—';
+        setTechText(name, session?.groups ? range(session.groups[name]) : '—');
       }
     }
-    el('system').textContent = session?.groups ? range({ low: (session.groups.system?.low || 0) + (session.groups.definitions?.low || 0), high: (session.groups.system?.high || 0) + (session.groups.definitions?.high || 0) }) : '—';
+    setTechText('system', session?.groups ? range({ low: (session.groups.system?.low || 0) + (session.groups.definitions?.low || 0), high: (session.groups.system?.high || 0) + (session.groups.definitions?.high || 0) }) : '—');
     const subGrp = session?.compositionSubgroups;
-    if (el('injections')) {
-      el('injections').textContent = (subGrp && Number(subGrp.injectionCount) > 0)
-        ? t('session.tech.subCount', { range: range(subGrp.injections), count: subGrp.injectionCount })
-        : '—';
-    }
-    if (el('skills')) {
-      el('skills').textContent = (subGrp && Number(subGrp.skillCount) > 0)
-        ? t('session.tech.subCount', { range: range(subGrp.skills), count: subGrp.skillCount })
-        : '—';
-    }
+    setTechText('injections', (subGrp && Number(subGrp.injectionCount) > 0)
+      ? t('session.tech.subCount', { range: range(subGrp.injections), count: subGrp.injectionCount })
+      : '—');
+    setTechText('skills', (subGrp && Number(subGrp.skillCount) > 0)
+      ? t('session.tech.subCount', { range: range(subGrp.skills), count: subGrp.skillCount })
+      : '—');
     if (el('composition-gap')) {
       const comp = (session && typeof buildSessionCompositionBreakdown === 'function')
         ? buildSessionCompositionBreakdown(session, d)
         : null;
       if (comp && comp.actualTokens != null && comp.estimatedTotalMedian > 0) {
         const diffSign = comp.diffTokens > 0 ? '+' : (comp.diffTokens < 0 ? '-' : '');
-        el('composition-gap').textContent = t('session.tech.gapVal', {
+        setTechText('composition-gap', t('session.tech.gapVal', {
           actual: short(comp.actualTokens),
           est: short(comp.estimatedTotalMedian),
           diff: `${diffSign}${short(Math.abs(comp.diffTokens || 0))}`
-        });
+        }));
       } else {
-        el('composition-gap').textContent = '—';
+        setTechText('composition-gap', '—');
       }
     }
-    el('attachment-total').textContent = session?.attachmentTotal ? range(session.attachmentTotal) + (incomplete ? t('tech.plusUnknownShort') : '') : '—';
-    el('steps').textContent = session?.steps != null ? t('tech.stepsVal', { steps: fmt(session.steps), user: session.userMessages, assistant: session.assistantMessages }) : t('tech.stepsNone');
-    el('coverage').textContent = Array.isArray(session?.attachments)
+    setTechText('attachment-total', session?.attachmentTotal ? range(session.attachmentTotal) + (incomplete ? t('tech.plusUnknownShort') : '') : '—');
+    setTechText('steps', session?.steps != null ? t('tech.stepsVal', { steps: fmt(session.steps), user: session.userMessages, assistant: session.assistantMessages }) : t('tech.stepsNone'));
+    setTechText('coverage', Array.isArray(session?.attachments)
       ? t('tech.coverageVal', {
         total: session.attachments.length,
         user: session.attachments.filter(f => f.source === 'user').length,
@@ -25201,12 +16768,13 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         rescan: state.scanBusy ? t('tech.coverageRescan') : '',
         err: state.scanError ? t('tech.coverageErr', { err: translateBackendText(state.scanError) }) : ''
       })
-      : (state.scanError ? translateBackendText(state.scanError) : t('tech.coverageScanning'));
-    el('updated').textContent = t('tech.updatedVal', {
+      : (state.scanError ? translateBackendText(state.scanError) : t('tech.coverageScanning')));
+    setTechText('updated', t('tech.updatedVal', {
       req: state.requestAt ? new Date(state.requestAt).toLocaleTimeString() : t('tech.unread'),
       scan: state.scan ? new Date(state.scan.scannedAt).toLocaleTimeString() : t('tech.unfinished')
-    });
-    el('refresh').disabled = state.scanBusy;
+    }));
+    const refreshBtn = el('refresh');
+    if (refreshBtn) refreshBtn.disabled = state.scanBusy;
     scheduleLatestCallRefresh({ allowTimelineRefresh: false });
     if (typeof syncContextPanelContainerWidthTier === 'function') syncContextPanelContainerWidthTier();
     if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
@@ -25908,13 +17476,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           state.latest = resolveEffectiveLatestWithCompaction(value, rows[i], offset + i);
           const callInfo = parseGeneratorCall ? parseGeneratorCall(rows[i], id, 'desktop', { cascadeModelConfigs: modelConfigsList }) : null;
           updateLiveSpeedTracker(id, rows[i], state.latest, callInfo);
-          if (!state.latest?.compacted || state.latest?.postCompactSource === 'host_context_window_usage') {
-            recordObservationFromSummary(state.latest, id, {
-              callId: state.latest?.compacted ? null : (callInfo?.callId || null),
-              stepCount: state.count,
-              ts: Date.now()
-            });
-          }
           break;
         }
       }
@@ -26000,25 +17561,12 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           state.compacting.postDomEndScans = (state.compacting.postDomEndScans || 0) + 1;
         }
       }
-      if (result.data.modelCapabilitiesById && typeof result.data.modelCapabilitiesById === 'object') {
-        mergeCapabilitiesMapClient(result.data.modelCapabilitiesById);
-      }
       if (Array.isArray(result.data.cascadeModelConfigs) && result.data.cascadeModelConfigs.length) {
         state.cascadeModelConfigs = result.data.cascadeModelConfigs;
       }
       if (result.data.scannedAt >= state.requestAt && result.data.latest) {
         state.latest = result.data.latest;
         state.requestAt = result.data.scannedAt;
-        const genSteps = Number(result.data.generatorCount);
-        const msgSteps = Number(result.data.session?.userMessages || 0) + Number(result.data.session?.assistantMessages || 0);
-        const resolvedStepCount = Number.isFinite(genSteps) && genSteps >= 0 ? genSteps : (msgSteps > 0 ? msgSteps : state.count);
-        if (!state.latest?.compacted) {
-          recordObservationFromSummary(state.latest, id, {
-            callId: result.data.latestCallId || null,
-            stepCount: resolvedStepCount,
-            ts: Number(result.data.scannedAt || Date.now())
-          });
-        }
       }
       state.latest = resolveEffectiveLatestWithCompaction(
         state.latest || result.data.latest || null,
@@ -26061,72 +17609,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         }
         state.scanNext = Date.now() + (document.hidden ? 60000 : 20000);
         render();
-        if (nextPromptEnabled && !state.compacting && id === state.route && typeof maybeRequestNextPromptPrediction === 'function') {
-          void maybeRequestNextPromptPrediction({ routeId: id });
-        }
       }
-    }
-  }
-
-  let lastAvailableModelsSync = 0;
-  let availableModelsFetchInFlight = false;
-  async function fetchAvailableModelsIfNeeded() {
-    if (availableModelsFetchInFlight) return;
-    if (typeof fetch !== 'function') return;
-    const csrf = getRendererCsrfToken();
-    if (!csrf) return;
-    if (Date.now() - lastAvailableModelsSync < 300000 && state.modelCapabilitiesById && Object.keys(state.modelCapabilitiesById).length > 0) {
-      return;
-    }
-    availableModelsFetchInFlight = true;
-    try {
-      const response = await fetch('/exa.language_server_pb.LanguageServerService/GetAvailableModels', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'x-codeium-csrf-token': csrf },
-        body: JSON.stringify({ forceRefresh: false })
-      });
-      if (!response.ok) return;
-      const data = await response.json();
-      const modelsObj = data?.response?.models || data?.models;
-      if (!modelsObj || typeof modelsObj !== 'object') return;
-      const entries = Array.isArray(modelsObj)
-        ? modelsObj.map(item => [item?.model || item?.modelId || '', item])
-        : Object.entries(modelsObj);
-      const nextCaps = {};
-      for (const [entryKey, d] of entries) {
-        if (!d || typeof d !== 'object') continue;
-        const rawId = String(d.model || d.modelId || entryKey || '').trim();
-        if (!rawId) continue;
-        const normKey = rawId.toLowerCase().replace(/^model_/, '');
-        const maxTokens = Number.isSafeInteger(Number(d.maxTokens)) && Number(d.maxTokens) > 0 ? Number(d.maxTokens) : null;
-        const maxOutputTokens = d.maxOutputTokens != null && Number.isSafeInteger(Number(d.maxOutputTokens)) && Number(d.maxOutputTokens) >= 0
-          ? Number(d.maxOutputTokens)
-          : null;
-        const rec = {
-          modelId: rawId,
-          displayName: d.displayName || null,
-          maxTokens,
-          maxOutputTokens,
-          thinkingBudget: d.thinkingBudget ?? null,
-          minThinkingBudget: d.minThinkingBudget ?? null,
-          thinkingLevel: d.thinkingLevel || null,
-          supportsModelInfoOverride: typeof d.supportsModelInfoOverride === 'boolean' ? d.supportsModelInfoOverride : null,
-          capabilitySource: 'get_available_models'
-        };
-        if (normKey) nextCaps[normKey] = rec;
-        if (entryKey) nextCaps[String(entryKey).trim().toLowerCase().replace(/^model_/, '')] = rec;
-      }
-      if (Object.keys(nextCaps).length > 0) {
-        mergeCapabilitiesMapClient(nextCaps);
-        lastAvailableModelsSync = Date.now();
-        if (!isContextSettingsView && activeContextTab === 'models') {
-          renderModelSettingsTab();
-          renderPresetSelectionUI();
-        }
-      }
-    } catch { }
-    finally {
-      availableModelsFetchInFlight = false;
     }
   }
 
@@ -26589,33 +18072,14 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     const h = Math.floor((sec % 86400) / 3600);
     const m = Math.floor((sec % 3600) / 60);
     const s = sec % 60;
-    if (currentPanelLanguage === 'en') {
-      if (d > 0) return `${d}d ${h}h`;
-      if (h > 0) return `${h}h ${m}m`;
-      if (m > 0) return `${m}m`;
-      return `${s}s`;
-    }
-    const hrUnit = currentPanelLanguage === 'zh-TW' ? '小時' : '小时';
-    if (d > 0) return `${d}天${h}${hrUnit}`;
-    if (h > 0) return `${h}${hrUnit}${m}分`;
+    if (d > 0) return `${d}天${h}小时`;
+    if (h > 0) return `${h}小时${m}分`;
     if (m > 0) return `${m}分`;
     return `${s}秒`;
   }
 
   function formatQuotaWindowTitle(bucket) {
     if (!bucket) return '';
-    if (currentPanelLanguage === 'en') {
-      if (bucket.windowKey === '5h') return '5h Window';
-      if (bucket.windowKey === 'weekly') return 'Weekly Window';
-      if (bucket.windowKey === 'daily') return 'Daily Window';
-      return 'Primary Quota';
-    }
-    if (currentPanelLanguage === 'zh-TW') {
-      if (bucket.windowKey === '5h') return '5小時限額';
-      if (bucket.windowKey === 'weekly') return '每週限額';
-      if (bucket.windowKey === 'daily') return '每日限額';
-      return '目前主限額';
-    }
     return bucket.windowLabel || '周期限额';
   }
 
@@ -27997,9 +19461,9 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       const tipModel = view.currentModel?.productLabel || t('quota.current.unmatched');
       const matchedPoolObj = matchedPoolObjTop;
       const reasonMap = {
-        tighter_window: currentPanelLanguage === 'en' ? 'tightest window' : (currentPanelLanguage === 'zh-TW' ? '最緊縮視窗優先' : '最紧缩窗口优先'),
-        tie_window: currentPanelLanguage === 'en' ? '5h priority on tie' : (currentPanelLanguage === 'zh-TW' ? '同餘量優先短視窗' : '同余量优先短窗口'),
-        single_window: currentPanelLanguage === 'en' ? 'single window' : (currentPanelLanguage === 'zh-TW' ? '單一限額視窗' : '单一限额窗口'),
+        tighter_window: '最紧缩窗口优先',
+        tie_window: '同余量优先短窗口',
+        single_window: '单一限额窗口',
         user_5h: t('quota.modeTag.5h'),
         user_weekly: t('quota.modeTag.weekly')
       };
@@ -28021,7 +19485,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       const nextTitle = [
         `${tipModel}${poolHeader} · ${view.activeStatusLabel} (${view.badge.text})${selNote ? ` [${selNote}]` : ''} · [${modeTag}]`,
         winLines.length ? winLines.join(' | ') : `${t('quota.time.reset')}: ${tipReset}`,
-        `${currentPanelLanguage === 'en' ? 'Updated' : '更新'}: ${updatedStr}`,
+        `更新: ${updatedStr}`,
         t('settings.quotaBadgeMode.desc')
       ].filter(Boolean).join('\n');
       if (bQuota.title !== nextTitle) bQuota.title = nextTitle;
@@ -28583,222 +20047,8 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       }
     }
 
-    syncModelListQuotaIndicators(view, nowMs);
     renderComposerQuotaSummary(view, nowMs);
     scheduleQuotaResetConfirmIfNeeded(view, nowMs);
-    renderAccountsTabPoolsSection(view, nowMs, { shouldAnimate, renderQuotaModelChips });
-  }
-
-  function renderAccountPoolWindowSummary(container, pool, opts = {}) {
-    if (!container) return;
-    const nowMs = Number.isFinite(Number(opts.nowMs)) ? Number(opts.nowMs) : Date.now();
-    if (!pool || pool.noPermission) {
-      container.replaceChildren();
-      return;
-    }
-    const rawBuckets = Array.isArray(pool.buckets) ? pool.buckets.filter(Boolean) : [];
-    const seenWin = new Set();
-    const deduped = [];
-    for (const b of rawBuckets) {
-      const rawKey = String(b.windowKey || b.windowShort || b.bucketId || '').trim().toLowerCase();
-      const normWinKey = (rawKey === 'weekly' || rawKey === '7d') ? '7d' : (rawKey || String(deduped.length));
-      if (seenWin.has(normWinKey)) continue;
-      seenWin.add(normWinKey);
-      deduped.push({ bucket: b, normWinKey });
-    }
-    if (!deduped.length) {
-      container.replaceChildren();
-      return;
-    }
-    container.replaceChildren();
-    for (const { bucket: b, normWinKey } of deduped) {
-      const row = document.createElement('div');
-      row.className = 'ctx-pool-summary-row';
-      row.setAttribute('data-window-key', normWinKey);
-      const winEl = document.createElement('span');
-      winEl.className = 'ctx-pool-summary-win';
-      winEl.textContent = formatQuotaWindowTitle(b);
-
-      const valEl = document.createElement('span');
-      valEl.className = 'ctx-pool-summary-val';
-      const pctEl = document.createElement('span');
-      pctEl.className = 'ctx-pool-summary-pct';
-      const resolvedFrac = b.remainingFraction != null
-        ? Number(b.remainingFraction)
-        : (Number.isFinite(Number(b.remainingPct)) ? Number(b.remainingPct) / 100 : null);
-      if (b.percentText && b.percentText !== '未知') {
-        pctEl.textContent = b.percentText;
-      } else if (resolvedFrac != null && Number.isFinite(resolvedFrac)) {
-        pctEl.textContent = `${Math.round(resolvedFrac * 100)}%`;
-      } else {
-        pctEl.textContent = t('quota.time.unknown');
-      }
-      const resetEl = document.createElement('span');
-      resetEl.className = 'ctx-pool-summary-reset';
-      if (b.hasResetTime) {
-        const cdStr = b.countdownText
-          ? (b.isResetPassed ? b.countdownText : formatCountdownMsCompact((b.resetAtMs || 0) - nowMs))
-          : '';
-        resetEl.textContent = cdStr ? `${b.resetTimeText} · ${cdStr}` : String(b.resetTimeText || '');
-      } else if (b.resetText) {
-        resetEl.textContent = String(b.resetText);
-      } else {
-        resetEl.textContent = `${t('quota.time.reset')}: ${t('quota.time.unknown')}`;
-      }
-      valEl.appendChild(pctEl);
-      valEl.appendChild(resetEl);
-      row.appendChild(winEl);
-      row.appendChild(valEl);
-      container.appendChild(row);
-    }
-  }
-
-  function renderAccountsTabPoolsSection(view, nowMs = Date.now(), opts = {}) {
-    const sec = el('ctx-shared-pools-section');
-    if (!sec) return;
-    const ov = accountsUiState?.overview || {};
-    const activeEmailLabel = ov.activeAccountEmail
-      || (Array.isArray(ov.accounts) ? (ov.accounts.find(a => a?.isActive)?.maskedEmail || ov.accounts.find(a => a?.isActive)?.email) : '')
-      || ANTIGRAVITY_TOKEN_DATA.planStatus?.email
-      || '';
-    const acctTag = el('ctx-pools-account-tag');
-    if (acctTag) {
-      const activeAccObj = Array.isArray(ov.accounts) ? ov.accounts.find(a => a?.isActive) : null;
-      const dispEmail = activeAccObj?.maskedEmail || activeEmailLabel || t('quota.state.unknown');
-      setQuotaTextIfChanged(acctTag, dispEmail);
-    }
-    const updEl = el('ctx-pools-updated-at');
-    if (updEl) {
-      setQuotaTextIfChanged(updEl, formatQuotaDateTime(view.fetchedAtMs));
-    }
-
-    const banner = el('ctx-pools-banner');
-    const bannerTxt = el('ctx-pools-banner-text');
-    const hasNoPermPool = (view.pools || []).some(p => p && p.noPermission);
-    if (banner && bannerTxt) {
-      if (view.syncState === 'error' && view.lastError) {
-        setQuotaHiddenIfChanged(banner, false);
-        setQuotaAttrIfChanged(banner, 'data-tone', 'error');
-        setQuotaTextIfChanged(bannerTxt, t('quota.errorBanner', { reason: view.lastError }));
-      } else if (view.syncState === 'stale') {
-        setQuotaHiddenIfChanged(banner, false);
-        setQuotaAttrIfChanged(banner, 'data-tone', 'warn');
-        const staleReason = view.lastError
-          || (view.pools.some(p => p.isResetPassed && p.remainingFraction === 0) ? t('quota.resetPassReason') : t('quota.ageExpiredReason'));
-        setQuotaTextIfChanged(bannerTxt, t('quota.staleBanner', { reason: staleReason }));
-      } else if (!view.pools.length) {
-        setQuotaHiddenIfChanged(banner, false);
-        setQuotaAttrIfChanged(banner, 'data-tone', 'warn');
-        setQuotaTextIfChanged(bannerTxt, t('quota.pools.empty'));
-      } else if (hasNoPermPool) {
-        setQuotaHiddenIfChanged(banner, false);
-        setQuotaAttrIfChanged(banner, 'data-tone', 'warn');
-        setQuotaTextIfChanged(bannerTxt, t('accountsTab.noPermissionBanner'));
-      } else {
-        setQuotaHiddenIfChanged(banner, true);
-      }
-    }
-
-    const matchedPoolObj = (view.pools || []).find(p => p.poolKey === view.currentModel?.poolKey) || (view.pools || [])[0] || null;
-    const curModelEl = el('ctx-pools-cur-model');
-    const curPoolEl = el('ctx-pools-cur-pool');
-    const curStatusEl = el('ctx-pools-cur-status');
-    const curAlertEl = el('ctx-pools-cur-alert');
-    const curBucketsEl = el('ctx-pools-cur-buckets');
-    const curChipsEl = el('ctx-pools-cur-models-chips');
-
-    if (curModelEl) {
-      setQuotaTextIfChanged(curModelEl, view.currentModel?.productLabel || matchedPoolObj?.title || t('quota.current.unmatched'));
-    }
-    if (curPoolEl) {
-      setQuotaTextIfChanged(curPoolEl, matchedPoolObj?.title || '');
-    }
-    if (curStatusEl) {
-      const st = matchedPoolObj?.noPermission ? 'no_permission' : (matchedPoolObj?.status || view.activeStatus || 'unknown');
-      setQuotaClassIfChanged(curStatusEl, `key-pill ${getQuotaPillClass(st)}`);
-      const pctText = !matchedPoolObj?.noPermission && matchedPoolObj?.percentText && matchedPoolObj.percentText !== '未知'
-        ? ` · ${matchedPoolObj.percentText}`
-        : '';
-      setQuotaTextIfChanged(curStatusEl, `${getQuotaStatusLabelText(st)}${pctText}`);
-    }
-    if (curAlertEl) {
-      if (matchedPoolObj?.noPermission && (matchedPoolObj?.unavailabilityReason || view.currentModel?.unavailabilityReason)) {
-        setQuotaHiddenIfChanged(curAlertEl, false);
-        setQuotaAttrIfChanged(curAlertEl, 'data-kind', 'noperm');
-        setQuotaTextIfChanged(curAlertEl, matchedPoolObj.unavailabilityReason || view.currentModel.unavailabilityReason);
-      } else {
-        setQuotaHiddenIfChanged(curAlertEl, true);
-      }
-    }
-    if (curBucketsEl) {
-      renderAccountPoolWindowSummary(curBucketsEl, matchedPoolObj, { nowMs });
-    }
-    if (curChipsEl) {
-      setQuotaHiddenIfChanged(curChipsEl, true);
-    }
-
-    const othersHeadingEl = el('ctx-pools-others-heading');
-    const othersListEl = el('ctx-pools-others-list');
-    if (othersListEl) {
-      const hasMain = Boolean(matchedPoolObj);
-      if (othersHeadingEl) {
-        setQuotaTextIfChanged(othersHeadingEl, t(hasMain ? 'quota.pools.othersHeading' : 'quota.pools.heading'));
-      }
-      const otherPools = (view.pools || []).filter(p => p && (!matchedPoolObj || p.poolKey !== matchedPoolObj.poolKey));
-      if (!otherPools.length) {
-        othersListEl.replaceChildren();
-        if (!view.pools.length) {
-          const emptyEl = document.createElement('div');
-          emptyEl.className = 'quota-pools-empty-state';
-          if (emptyEl.style) emptyEl.style.cssText = 'font-size:11px;color:var(--ag-text-muted);padding:10px;text-align:center;border:1px dashed var(--ag-border-subcard);border-radius:7px';
-          emptyEl.textContent = t('quota.pools.empty');
-          othersListEl.appendChild(emptyEl);
-          setQuotaHiddenIfChanged(othersListEl, false);
-        } else {
-          setQuotaHiddenIfChanged(othersListEl, true);
-        }
-        return;
-      }
-
-      setQuotaHiddenIfChanged(othersListEl, false);
-      othersListEl.replaceChildren();
-      for (const pool of otherPools) {
-        const card = document.createElement('div');
-        card.className = 'quota-pool-card ctx-pool-summary-card';
-        card.setAttribute('data-pool-key', pool.poolKey);
-
-        const top = document.createElement('div');
-        top.className = 'quota-pool-top';
-        const titleEl = document.createElement('div');
-        titleEl.className = 'quota-pool-title';
-        titleEl.textContent = pool.title || pool.poolKey;
-        const tagsEl = document.createElement('div');
-        tagsEl.className = 'quota-pool-tags';
-        const stPill = document.createElement('span');
-        const pStatus = pool.noPermission ? 'no_permission' : (pool.status || 'unknown');
-        stPill.className = `key-pill quota-pool-status-pill ${getQuotaPillClass(pStatus)}`;
-        const pctStr = !pool.noPermission && pool.percentText && pool.percentText !== '未知' ? ` · ${pool.percentText}` : '';
-        stPill.textContent = `${getQuotaStatusLabelText(pStatus)}${pctStr}`;
-        tagsEl.appendChild(stPill);
-        top.appendChild(titleEl);
-        top.appendChild(tagsEl);
-        card.appendChild(top);
-
-        if (pool.noPermission && pool.unavailabilityReason) {
-          const reasonEl = document.createElement('div');
-          reasonEl.className = 'quota-pool-reason';
-          if (reasonEl.style) reasonEl.style.cssText = 'font-size:10.5px;color:var(--ag-text-muted);margin-bottom:4px';
-          reasonEl.textContent = pool.unavailabilityReason;
-          card.appendChild(reasonEl);
-        } else if (pool.buckets && pool.buckets.length) {
-          const summaryBox = document.createElement('div');
-          summaryBox.className = 'ctx-pool-summary-list';
-          renderAccountPoolWindowSummary(summaryBox, pool, { nowMs });
-          card.appendChild(summaryBox);
-        }
-        othersListEl.appendChild(card);
-      }
-    }
   }
 
   function scheduleQuotaResetConfirmIfNeeded(view, nowMs = Date.now()) {
@@ -28942,15 +20192,11 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
           rpcErr = t('quota.bridgeMissing');
         } else {
           quotaAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          const isGeneratingNow = hasActiveCompactionOrGeneration();
-          const hasDraftNow = Boolean(autoSwitchDraftDirty || accountsUiState.autoSwitchDraft?.dirty || hasUnsavedChatComposerDraft());
           const out = await callBackendWithPriority({
-            ipcCall: hasIpcGetQuota ? () => window.contextMeterAPI.getQuota({ force: Boolean(force), isGenerating: isGeneratingNow, hasUnsavedDraft: hasDraftNow }) : null,
+            ipcCall: hasIpcGetQuota ? () => window.contextMeterAPI.getQuota({ force: Boolean(force) }) : null,
             liveRoute: '/quota',
             liveBody: {
               force: Boolean(force),
-              isGenerating: isGeneratingNow,
-              hasUnsavedDraft: hasDraftNow,
               origin: typeof window !== 'undefined' ? (window.location?.origin || undefined) : undefined
             },
             liveFetchOpts: { signal: quotaAbortController?.signal }
@@ -28961,36 +20207,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
             payload = resObj.data;
           } else if (resObj?.error) {
             rpcErr = resObj.error;
-          }
-          if (resObj?.accountSyncResult) {
-            const sr = resObj.accountSyncResult;
-            if (sr.overview) {
-              accountsUiState.overview = sr.overview;
-              renderAccountsOverviewSection();
-            }
-            if (sr.action === 'restart_pending') {
-              autoSwitchWaitingIdle = false;
-              accountsUiState.feedback = sr.switchResult?.message || '已触发自动切号，正在重启客户端';
-              accountsUiState.feedbackTone = 'info';
-            } else if (sr.action === 'switch_failed_halted') {
-              autoSwitchWaitingIdle = false;
-              accountsUiState.feedback = sr.error || '自动切号失败，已停止自动切换';
-              accountsUiState.feedbackTone = 'error';
-            } else if (sr.action === 'pending_debounce') {
-              autoSwitchWaitingIdle = false;
-              if (autoSwitchDebounceTimer) clearTimeout(autoSwitchDebounceTimer);
-              const waitMs = Math.max(1500, Math.min(35000, ((Number(sr.retryInSec) || 15) * 1000) + 500));
-              autoSwitchDebounceTimer = setTimeout(() => {
-                autoSwitchDebounceTimer = null;
-                if (!state.disposed && !quotaInFlightPromise) {
-                  void syncQuotaFromHost(true, { silent: true });
-                }
-              }, waitMs);
-            } else if (sr.action === 'waiting_idle' && sr.reason === 'generation_in_progress') {
-              autoSwitchWaitingIdle = true;
-            } else if (sr.action === 'switched' || sr.action === 'ok_above_threshold' || sr.action === 'noop' || sr.action === 'no_candidates' || sr.action === 'all_candidates_exhausted') {
-              autoSwitchWaitingIdle = false;
-            }
           }
         }
       } catch (e) {
@@ -29038,11 +20254,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
               payload.accountSwitched ? [] : state.cascadeModelConfigs,
               payload.cascadeModelConfigs
             );
-            renderHeaderModelDropdown();
             syncContextModelSelectionFromState();
-            if (!isContextSettingsView && activeContextTab === 'models') {
-              renderModelSettingsTab();
-            }
           }
         } else {
           quotaState.error = payload.error || '刷新失败';
@@ -29077,9 +20289,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
         quotaState.nextRefreshAtMs = null;
       } else {
         scheduleQuotaAutoRefresh();
-      }
-      if (typeof refreshAccountsOverview === 'function') {
-        void refreshAccountsOverview({ silent: !isManual, refreshAllRemote: Boolean(isManual) });
       }
       if (
         requestSucceeded &&
@@ -29143,27 +20352,16 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
   });
   el('btn-session-history-toggle')?.addEventListener('click', () => {
     state.historyDrawerOpen = !state.historyDrawerOpen;
-    if (state.historyDrawerOpen && (!state.ctxCockpitTab || state.ctxCockpitTab === 'tree')) {
-      state.ctxCockpitTab = state.timelineInsightTab && state.timelineInsightTab !== 'tree' ? state.timelineInsightTab : 'turns';
-    } else if (!state.historyDrawerOpen) {
-      state.ctxCockpitTab = 'tree';
-      if (state.pinnedCallRecord) {
-        state.pinnedCallRecord = null;
-        renderLatestCallCard({ fromUserAction: true, skipAnim: true });
-      }
+    if (!state.historyDrawerOpen && state.pinnedCallRecord) {
+      state.pinnedCallRecord = null;
+      renderLatestCallCard({ fromUserAction: true, skipAnim: true });
     }
-    syncCockpitAuditTabUi();
     renderSessionTimeline();
     if (state.historyDrawerOpen && state.route) {
       void fetchSessionTimeline(state.route, { force: !state.sessionTimeline });
     }
     positionFloatingPanels();
     syncPanelPickerActiveState();
-  });
-  el('ctx-cockpit-audit-tabs')?.addEventListener('click', (e) => {
-    const btn = e?.target?.closest?.('[data-cockpit-tab]') || (e?.target?.getAttribute?.('data-cockpit-tab') ? e.target : null);
-    const nextTab = btn?.getAttribute?.('data-cockpit-tab');
-    if (nextTab) switchCockpitAuditTab(nextTab);
   });
   el('btn-timeline-load-more')?.addEventListener('click', () => {
     state.timelinePageLimit = (Number(state.timelinePageLimit) || 10) + 10;
@@ -29315,14 +20513,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     state.ctxSubtrackMode = 'cache';
     renderSessionBentoSections();
   });
-  el('ctx-tree-mode-full')?.addEventListener('click', () => {
-    state.ctxTreeMode = 'full';
-    renderSessionBentoSections();
-  });
-  el('ctx-tree-mode-delta')?.addEventListener('click', () => {
-    state.ctxTreeMode = 'delta';
-    renderSessionBentoSections();
-  });
+
   el('btn-ctx-cmp-step')?.addEventListener('click', () => {
     state.ctxCompareBase = 'prev_step';
     renderSessionBentoSections();
@@ -29356,7 +20547,7 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       jumpToStepOrTurn({ stepIndex: targetPt.stepIndex ?? null, turnIndex: targetPt.turnIndex ?? null, callId: targetPt.callId || null });
     }
   });
-  ['btn-save-default-view-ctx', 'btn-save-default-view-tokens', 'btn-save-default-view-speed'].forEach(btnId => {
+  ['btn-save-default-view-ctx', 'btn-save-default-view-tokens'].forEach(btnId => {
     el(btnId)?.addEventListener('click', () => {
       void saveCurrentViewAsDefault(btnId);
     });
@@ -29369,1487 +20560,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     void syncQuotaFromHost(true, { manual: true });
   });
 
-  // =========================================================================
-  // 多账号账本筛选、切号交互、ELV-57 配额对照表与 ELV-52 保活保障渲染
-  // =========================================================================
-
-  function syncTokenAccountFilterOptions(payload = null) {
-    const sel = el('token-account-select');
-    const noteEl = el('token-account-scope-note');
-    if (!sel) return;
-    const isEn = currentPanelLanguage === 'en';
-    const isTw = currentPanelLanguage === 'zh-TW';
-    const ov = accountsUiState.overview;
-    const acctList = Array.isArray(ov?.accounts) ? ov.accounts : [];
-    const usageMap = payload?.usageByAccount || ANTIGRAVITY_TOKEN_DATA.rawPayload?.usageByAccount || {};
-    const curScope = payload?.accountScopeKey || ov?.activeAccountScopeKey || '';
-
-    const knownMap = new Map();
-    for (const a of acctList) {
-      knownMap.set(a.accountScopeKey, a.maskedEmail || a.email || a.accountScopeKey);
-    }
-    for (const scopeK of Object.keys(usageMap)) {
-      if (!knownMap.has(scopeK)) knownMap.set(scopeK, scopeK);
-    }
-
-    const optsHtml = [];
-    optsHtml.push({ val: 'all', label: t('accounts.filterAll') });
-    for (const [scopeK, disp] of knownMap.entries()) {
-      const isCur = scopeK === curScope;
-      const suffix = isCur ? ` (${t('accounts.activeTag')})` : '';
-      optsHtml.push({ val: scopeK, label: `${disp}${suffix}` });
-    }
-    optsHtml.push({ val: 'unattributed', label: t('accounts.filterUnattributed') });
-
-    const prevVal = activeTokenAccountFilter || 'all';
-    sel.replaceChildren();
-    for (const item of optsHtml) {
-      const opt = document.createElement('option');
-      opt.value = item.val;
-      opt.textContent = item.label;
-      if (item.val === prevVal) opt.selected = true;
-      sel.appendChild(opt);
-    }
-    if (!optsHtml.some(o => o.val === prevVal)) {
-      activeTokenAccountFilter = 'all';
-      sel.value = 'all';
-    } else {
-      sel.value = prevVal;
-    }
-
-    if (noteEl) {
-      if (activeTokenAccountFilter === 'unattributed') {
-        const unAttrTot = Number(payload?.unattributedUsage?.totalTokens ?? ANTIGRAVITY_TOKEN_DATA.rawPayload?.unattributedUsage?.totalTokens ?? 0);
-        noteEl.textContent = isEn
-          ? `Unattributed history (${formatTokensK(unAttrTot)}): offline Desktop/CLI/IDE files without verified email.`
-          : (isTw ? `歷史未歸屬 (${formatTokensK(unAttrTot)})：無帳號依據的舊檔案不計入當前帳號。` : `历史未归属 (${formatTokensK(unAttrTot)}): 无账号依据的旧文件不计入当前账号。`);
-      } else if (activeTokenAccountFilter !== 'all') {
-        const b = usageMap[activeTokenAccountFilter];
-        const bTot = Number(b?.totalTokens || 0);
-        const kaReqs = Number(b?.keepaliveRequests || 0);
-        const kaTok = Number(b?.keepaliveTokens || 0);
-        if (bTot <= 0 && kaReqs <= 0) {
-          noteEl.textContent = t('accounts.filterNoData');
-        } else if (kaReqs > 0) {
-          noteEl.textContent = t('accounts.filterKeepaliveNote', { reqs: kaReqs, tok: formatTokensK(kaTok) });
-        } else {
-          noteEl.textContent = isEn ? 'Isolated account ledger (zero cross-account mixing).' : (isTw ? '單帳號獨立帳本（零跨號混算）。' : '单账号独立账本（零跨号混算）。');
-        }
-      } else {
-        const attrCount = Object.keys(usageMap).length;
-        noteEl.textContent = attrCount > 0
-          ? (isEn ? `${attrCount} attributed account(s) + isolated legacy history.` : (isTw ? `含 ${attrCount} 個已歸屬帳號 + 獨立未歸屬歷史。` : `含 ${attrCount} 个已归属账号 + 独立未归属历史。`))
-          : '';
-      }
-    }
-    if (typeof enhancedDropdowns !== 'undefined' && enhancedDropdowns?.get) {
-      enhancedDropdowns.get('token-account-select')?.refresh?.();
-    }
-  }
-
-  el('token-account-select')?.addEventListener('change', (ev) => {
-    activeTokenAccountFilter = ev.target?.value || 'all';
-    resetAccountScopedViewOffsets();
-    if (ANTIGRAVITY_TOKEN_DATA.rawPayload) {
-      applyTokenHistoryPayload(ANTIGRAVITY_TOKEN_DATA.rawPayload);
-    }
-  });
-
-  const AUTO_SWITCH_VALID_TARGET_KEYS = new Set([
-    'shared_gemini_main:5h',
-    'shared_gemini_main:7d',
-    'shared_3p_pool:5h',
-    'shared_3p_pool:7d'
-  ]);
-
-  function encodeAutoSwitchTargetKey(poolKey, windowKey) {
-    const pk = String(poolKey || '').trim();
-    const wk = String(windowKey || '').trim().toLowerCase();
-    const key = `${pk}:${wk}`;
-    return AUTO_SWITCH_VALID_TARGET_KEYS.has(key) ? key : '';
-  }
-
-  function decodeAutoSwitchTargetKey(targetKey, fallbackCfg = null) {
-    const clean = String(targetKey || '').trim();
-    if (AUTO_SWITCH_VALID_TARGET_KEYS.has(clean)) {
-      const [poolKey, windowKey] = clean.split(':');
-      return { valid: true, targetKey: clean, poolKey, windowKey };
-    }
-    return {
-      valid: false,
-      targetKey: '',
-      poolKey: String(fallbackCfg?.poolKey || '').trim(),
-      windowKey: String(fallbackCfg?.windowKey || '').trim()
-    };
-  }
-
-  function formatAutoSwitchTargetLabel(poolKey, windowKey) {
-    const key = encodeAutoSwitchTargetKey(poolKey, windowKey);
-    if (key === 'shared_gemini_main:5h') return t('accounts.target.gemini5h');
-    if (key === 'shared_gemini_main:7d') return t('accounts.target.gemini7d');
-    if (key === 'shared_3p_pool:5h') return t('accounts.target.claude5h');
-    if (key === 'shared_3p_pool:7d') return t('accounts.target.claude7d');
-    return t('accounts.target.legacyPlaceholder');
-  }
-
-  function buildAutoSwitchRuleSummary(cfg = {}, ov = null) {
-    const targetKey = encodeAutoSwitchTargetKey(cfg?.poolKey, cfg?.windowKey);
-    if (!targetKey) {
-      return {
-        valid: false,
-        available: false,
-        targetKey: '',
-        text: t('accounts.liveMetricLegacy'),
-        shortText: t('accounts.target.legacyPlaceholder'),
-        tone: 'warn'
-      };
-    }
-    const targetLabel = formatAutoSwitchTargetLabel(cfg.poolKey, cfg.windowKey);
-    const thVal = Number.isFinite(Number(cfg?.thresholdPct)) ? Number(cfg.thresholdPct) : 10;
-    const isUsed = cfg?.metricMode === 'used_pct';
-    const isEn = currentPanelLanguage === 'en';
-    const condText = isUsed
-      ? (isEn ? `Used >= ${thVal}%` : `已用 ≥ ${thVal}%`)
-      : (isEn ? `Remaining <= ${thVal}%` : (currentPanelLanguage === 'zh-TW' ? `剩餘 ≤ ${thVal}%` : `剩余 ≤ ${thVal}%`));
-    const shortText = `${targetLabel} · ${condText}`;
-
-    // 从当前活跃账号的最新可信快照提取同池同周期的实时已用/剩余百分比
-    const activeEmail = String(ov?.activeAccountEmail || '').trim().toLowerCase();
-    const accts = Array.isArray(ov?.accounts) ? ov.accounts : [];
-    const activeAcc = accts.find(a => a?.isActive) || (activeEmail ? accts.find(a => String(a?.email || '').trim().toLowerCase() === activeEmail) : null);
-    let snap = null;
-    if (quotaState?.snapshot && (!activeEmail || !quotaState.email || String(quotaState.email).trim().toLowerCase() === activeEmail) && !quotaState.error) {
-      snap = quotaState.snapshot;
-    } else if (activeAcc?.quotaSnapshot && !activeAcc.lastQuotaError) {
-      snap = activeAcc.quotaSnapshot;
-    }
-    const pools = Array.isArray(snap?.pools) ? snap.pools : [];
-    const targetPool = pools.find(p => p && p.poolKey === cfg.poolKey && !p.noPermission && p.status !== 'no_permission') || null;
-    const buckets = Array.isArray(targetPool?.buckets) ? targetPool.buckets.filter(Boolean) : [];
-    const wk = String(cfg.windowKey || '').toLowerCase();
-    const bucket = buckets.find(b =>
-      String(b.windowShort || '').toLowerCase() === wk ||
-      String(b.windowKey || '').toLowerCase() === wk ||
-      (wk === '7d' && b.windowKey === 'weekly')
-    ) || null;
-    const frac = bucket && !bucket.isResetPassed && !bucket.resetPassed && bucket.remainingFraction != null && Number.isFinite(Number(bucket.remainingFraction))
-      ? Number(bucket.remainingFraction)
-      : null;
-    if (frac === null) {
-      return {
-        valid: true,
-        available: false,
-        targetKey,
-        text: t('accounts.liveMetricUnavailable', { target: targetLabel, cond: condText }),
-        shortText,
-        tone: 'warn'
-      };
-    }
-    const rem = Math.round(frac * 100);
-    const used = Math.round((1 - frac) * 100);
-    return {
-      valid: true,
-      available: true,
-      targetKey,
-      text: t('accounts.liveMetricSummary', { target: targetLabel, cond: condText, used, rem }),
-      shortText,
-      tone: 'ok'
-    };
-  }
-
-  let autoSwitchFloatingNoticeEl = null;
-  let autoSwitchFloatingNoticeTimer = null;
-  let autoSwitchLastNoticeState = { visible: false, text: '', tone: 'info', kind: null, noticeId: null };
-  const CONSUMED_AUTOSWITCH_NOTICE_STORAGE_KEY = 'ag_cm_consumed_autoswitch_notice_id';
-  const consumedAutoSwitchNoticeIdsMem = new Set();
-
-  function hasUnsavedChatComposerDraft() {
-    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return false;
-    try {
-      const nodes = Array.from(document.querySelectorAll('[contenteditable="true"], textarea') || []);
-      for (const node of nodes) {
-        if (!node || node.disabled || node.readOnly) continue;
-        if (typeof isPluginOwnedNode === 'function' && isPluginOwnedNode(node)) continue;
-        if (typeof isSearchOrFilterTextbox === 'function' && isSearchOrFilterTextbox(node)) continue;
-        if (node.closest?.('#ag-context-meter, #ag-cm-host-settings-page, [role="dialog"]')) continue;
-        const rect = node.getBoundingClientRect?.();
-        if (rect && rect.width === 0 && rect.height === 0) continue;
-        const raw = typeof node.value === 'string' ? node.value : (node.innerText || node.textContent || '');
-        if (String(raw || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim().length > 0) {
-          return true;
-        }
-      }
-    } catch { }
-    return false;
-  }
-
-  function getLiveAutoSwitchGuardState() {
-    return {
-      isGenerating: Boolean(typeof hasActiveCompactionOrGeneration === 'function' && hasActiveCompactionOrGeneration()),
-      hasComposerDraft: hasUnsavedChatComposerDraft(),
-      hasRuleDraft: Boolean(autoSwitchDraftDirty || accountsUiState.autoSwitchDraft?.dirty)
-    };
-  }
-
-  function clearAutoSwitchFloatingNotice(reasonText = '') {
-    if (autoSwitchFloatingNoticeTimer) {
-      clearTimeout(autoSwitchFloatingNoticeTimer);
-      autoSwitchFloatingNoticeTimer = null;
-    }
-    if (reasonText) {
-      showAutoSwitchFloatingNotice(String(reasonText), 'warn', 3200, 'aborted', null);
-      return;
-    }
-    if (autoSwitchFloatingNoticeEl) {
-      autoSwitchFloatingNoticeEl.hidden = true;
-      autoSwitchFloatingNoticeEl.textContent = '';
-    }
-    autoSwitchLastNoticeState = { visible: false, text: '', tone: 'info', kind: null, noticeId: null };
-  }
-
-  function showAutoSwitchFloatingNotice(text, tone = 'info', durationMs = 4500, kind = 'info', noticeId = null) {
-    const clean = String(text || '').trim();
-    if (!clean) return;
-    if (autoSwitchFloatingNoticeTimer) {
-      clearTimeout(autoSwitchFloatingNoticeTimer);
-      autoSwitchFloatingNoticeTimer = null;
-    }
-    autoSwitchLastNoticeState = { visible: true, text: clean, tone, kind, noticeId };
-    try {
-      if (typeof document !== 'undefined' && document.body) {
-        if (!autoSwitchFloatingNoticeEl || !autoSwitchFloatingNoticeEl.isConnected) {
-          const box = document.createElement('div');
-          box.id = 'ag-cm-autoswitch-toast';
-          box.setAttribute('role', 'status');
-          box.setAttribute('aria-live', 'polite');
-          if (box.style) {
-            box.style.position = 'fixed';
-            box.style.right = '18px';
-            box.style.bottom = '18px';
-            box.style.zIndex = '2147483000';
-            box.style.maxWidth = '420px';
-            box.style.padding = '10px 14px';
-            box.style.borderRadius = '10px';
-            box.style.fontSize = '12px';
-            box.style.lineHeight = '1.45';
-            box.style.fontWeight = '500';
-            box.style.boxShadow = '0 10px 28px rgba(0, 0, 0, 0.36)';
-            box.style.pointerEvents = 'none';
-          }
-          document.body.appendChild(box);
-          autoSwitchFloatingNoticeEl = box;
-        }
-        autoSwitchFloatingNoticeEl.hidden = false;
-        autoSwitchFloatingNoticeEl.textContent = clean;
-        if (autoSwitchFloatingNoticeEl.style) {
-          const isOk = tone === 'success';
-          const isWarn = tone === 'warn' || tone === 'error';
-          autoSwitchFloatingNoticeEl.style.background = isOk ? '#12261e' : (isWarn ? '#2b1e12' : '#1f1b2e');
-          autoSwitchFloatingNoticeEl.style.color = '#f4f4f6';
-          autoSwitchFloatingNoticeEl.style.border = isOk
-            ? '1px solid rgba(16, 185, 129, 0.55)'
-            : (isWarn ? '1px solid rgba(245, 158, 11, 0.55)' : '1px solid rgba(119, 72, 207, 0.65)');
-        }
-      }
-    } catch { }
-    if (durationMs > 0) {
-      autoSwitchFloatingNoticeTimer = setTimeout(() => {
-        autoSwitchFloatingNoticeTimer = null;
-        clearAutoSwitchFloatingNotice();
-      }, durationMs);
-    }
-  }
-
-  function showAutoSwitchPreRestartNotice(meta = {}) {
-    const targetLabel = formatAutoSwitchTargetLabel(meta.poolKey, meta.windowKey);
-    const isUsed = meta.metricMode === 'used_pct';
-    const remDisp = Number.isFinite(Number(meta.displayRemPct))
-      ? Number(meta.displayRemPct)
-      : (Number.isFinite(Number(meta.currentRemPct)) ? Math.round(Number(meta.currentRemPct)) : '--');
-    const usedDisp = Number.isFinite(Number(meta.displayUsedPct))
-      ? Number(meta.displayUsedPct)
-      : (Number.isFinite(Number(meta.currentUsedPct)) ? Math.round(Number(meta.currentUsedPct)) : '--');
-    const metricStr = isUsed ? `已用 ${usedDisp}%` : `剩余 ${remDisp}%`;
-    const msg = t('accounts.preRestartNotice', {
-      target: targetLabel,
-      metric: metricStr,
-      threshold: meta.thresholdPct ?? '--',
-      email: meta.targetEmailMasked || '—'
-    });
-    accountsUiState.feedback = msg;
-    accountsUiState.feedbackTone = 'info';
-    showAutoSwitchFloatingNotice(msg, 'info', 8000, 'pre_restart', meta.noticeId || null);
-    return msg;
-  }
-
-  function maybeConsumeVerifiedAutoSwitchNotice(ov = null) {
-    const lr = ov?.autoSwitchStatus?.lastResult;
-    if (!lr || lr.trigger !== 'auto_switch' || lr.ok !== true || lr.verifiedEffective !== true) return false;
-    const explicitNoticeId = typeof lr.noticeId === 'string' ? lr.noticeId.trim() : '';
-    // 无 noticeId 的历史旧事件或后端已落盘确认消费的事件绝不再回放，仍保留在历史记录中查阅
-    if (!explicitNoticeId || lr.isLegacyNotice === true || lr.noticeConsumed === true || Boolean(lr.noticeConsumedAtMs)) {
-      if (explicitNoticeId) consumedAutoSwitchNoticeIdsMem.add(explicitNoticeId);
-      return false;
-    }
-    const persistedConsumed = Array.isArray(ov?.autoSwitchStatus?.consumedNoticeIds)
-      ? ov.autoSwitchStatus.consumedNoticeIds
-      : [];
-    if (persistedConsumed.includes(explicitNoticeId) || consumedAutoSwitchNoticeIdsMem.has(explicitNoticeId)) {
-      consumedAutoSwitchNoticeIdsMem.add(explicitNoticeId);
-      return false;
-    }
-    let storedId = '';
-    try {
-      if (typeof localStorage !== 'undefined') {
-        storedId = String(localStorage.getItem(CONSUMED_AUTOSWITCH_NOTICE_STORAGE_KEY) || '');
-      }
-    } catch { }
-    if (storedId === explicitNoticeId) {
-      consumedAutoSwitchNoticeIdsMem.add(explicitNoticeId);
-      return false;
-    }
-    consumedAutoSwitchNoticeIdsMem.add(explicitNoticeId);
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(CONSUMED_AUTOSWITCH_NOTICE_STORAGE_KEY, explicitNoticeId);
-      }
-    } catch { }
-    void callBackendWithPriority({
-      ipcCall: typeof window?.contextMeterAPI?.accountsAction === 'function'
-        ? () => window.contextMeterAPI.accountsAction({ action: 'ack_auto_switch_notice', noticeId: explicitNoticeId })
-        : null,
-      liveRoute: '/accounts-action',
-      liveBody: { action: 'ack_auto_switch_notice', noticeId: explicitNoticeId }
-    }).catch(() => { });
-    const masked = lr.targetEmailMasked || (lr.toEmail ? String(lr.toEmail).replace(/^([^@]{1,2})[^@]*(@.*)$/, '$1***$2') : '—');
-    const msg = t('accounts.verifiedAutoSwitchedNotice', { email: masked });
-    showAutoSwitchFloatingNotice(msg, 'success', 5500, 'verified_switched', explicitNoticeId);
-    return true;
-  }
-
-  function readAutoSwitchFormValues() {
-    const chk = el('chk-auto-switch-enabled');
-    const targetSel = el('sel-auto-switch-target');
-    const modeSel = el('sel-auto-switch-mode');
-    const thInp = el('inp-auto-switch-threshold');
-    const candWrap = el('auto-switch-candidates-list');
-    let checkedCands = [];
-    if (candWrap && typeof candWrap.querySelectorAll === 'function') {
-      checkedCands = Array.from(candWrap.querySelectorAll('.auto-switch-cand-checkbox:checked') || []).map(n => n.value);
-    } else if (candWrap) {
-      checkedCands = Array.from(candWrap.children || [])
-        .map(lbl => lbl?.children?.find?.(c => c?.type === 'checkbox' || c?.className === 'auto-switch-cand-checkbox') || (lbl?.checked !== undefined ? lbl : null))
-        .filter(box => box && box.checked)
-        .map(box => box.value);
-    } else {
-      const roots = typeof getPluginSearchRoots === 'function' ? getPluginSearchRoots() : [shadow].filter(Boolean);
-      const seen = new Set();
-      for (const r of roots) {
-        if (typeof r?.querySelectorAll === 'function') {
-          for (const n of Array.from(r.querySelectorAll('.auto-switch-cand-checkbox:checked') || [])) {
-            if (n?.value && !seen.has(n.value)) {
-              seen.add(n.value);
-              checkedCands.push(n.value);
-            }
-          }
-        }
-      }
-    }
-    const fallbackCfg = accountsUiState.overview?.autoSwitch || { poolKey: 'shared_gemini_main', windowKey: '5h' };
-    const decoded = targetSel
-      ? decodeAutoSwitchTargetKey(targetSel.value, fallbackCfg)
-      : decodeAutoSwitchTargetKey(encodeAutoSwitchTargetKey(fallbackCfg.poolKey, fallbackCfg.windowKey), fallbackCfg);
-    return {
-      enabled: Boolean(chk?.checked),
-      poolKey: decoded.poolKey || 'shared_gemini_main',
-      metricMode: modeSel?.value || 'remaining_pct',
-      windowKey: decoded.windowKey || '5h',
-      thresholdPct: thInp ? Number(thInp.value) : 10,
-      candidates: checkedCands
-    };
-  }
-
-  function isEditingAutoSwitchDraft() {
-    if (autoSwitchDraftDirty || accountsUiState.autoSwitchDraft?.dirty) return true;
-    try {
-      const body = el('auto-switch-config-body');
-      const chk = el('chk-auto-switch-enabled');
-      const roots = typeof getPluginSearchRoots === 'function' ? getPluginSearchRoots() : [shadow].filter(Boolean);
-      for (const r of roots) {
-        const ae = r?.activeElement;
-        if (ae && ((body && body.contains?.(ae)) || ae === chk)) return true;
-      }
-      return false;
-    } catch {
-      return false;
-    }
-  }
-
-  function clearTransientAutoSwitchStatusKey() {
-    const key = accountsUiState.autoSwitchDraft?.saveStatusKey;
-    if (key === 'accounts.toggleNeedCandidates'
-      || key === 'accounts.toggleNeedSaveDraft'
-      || key === 'accounts.toggleNeedValidTarget'
-      || key === 'accounts.ruleThreshold'
-      || key === 'prefs.toggleFailed') {
-      accountsUiState.autoSwitchDraft.saveStatusKey = '';
-      accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-    }
-  }
-
-  let autoSwitchDraftDirty = false;
-  let autoSwitchSaving = false;
-  const AUTO_SWITCH_STATUS_KEYS = new Set([
-    'disabled', 'unsaved', 'saving', 'save_failed', 'watching', 'pending_debounce',
-    'waiting_idle', 'cooldown', 'switching', 'restarting', 'no_candidates',
-    'all_candidates_exhausted', 'blocked_untrusted_quota', 'blocked_missing_pool',
-    'blocked_missing_account', 'blocked_legacy_rule', 'error'
-  ]);
-
-  function resolveAutoSwitchBlockedReasonText(ov = {}) {
-    const stObj = ov.autoSwitchStatus || {};
-    const br = String(stObj.blockedReason || '').trim();
-    const bm = stObj.blockedMeta || {};
-    const poolName = bm.poolKey || ov.autoSwitch?.poolKey || '';
-    const activeAccEmail = ov.activeAccountEmail || bm.activeEmail || '';
-    if (br === 'legacy_rule_needs_migration' || stObj.state === 'blocked_legacy_rule') {
-      return t('accounts.blockedReason.legacy_rule');
-    }
-    if (br === 'target_pool_no_permission') {
-      return t('accounts.blockedReason.no_permission', { email: activeAccEmail || '—', pool: poolName });
-    }
-    if (br === 'target_pool_missing_in_snapshot' || br === 'target_pool_unavailable_or_no_permission') {
-      return t('accounts.blockedReason.missing_pool', { email: activeAccEmail || '—', pool: poolName });
-    }
-    if (br === 'target_window_unavailable') {
-      return t('accounts.blockedReason.missing_window', { email: activeAccEmail || '—', pool: poolName, window: bm.windowKey || ov.autoSwitch?.windowKey || '' });
-    }
-    if (br === 'target_window_reset_passed') {
-      return t('accounts.blockedReason.reset_passed', { pool: poolName, window: bm.windowKey || ov.autoSwitch?.windowKey || '' });
-    }
-    if (br === 'target_pool_missing_value') {
-      return t('accounts.blockedReason.missing_value', { email: activeAccEmail || '—', pool: poolName });
-    }
-    if (br === 'no_active_account_or_snapshot') {
-      return t('accounts.blockedReason.missing_active_account');
-    }
-    if (br === 'no_candidates_configured') {
-      return t('accounts.blockedReason.no_candidates');
-    }
-    if (br === 'all_candidates_insufficient_or_stale') {
-      return t('accounts.blockedReason.all_candidates_exhausted', { pool: poolName });
-    }
-    if (br === 'quota_state_account_mismatch') {
-      return t('accounts.blockedReason.account_mismatch');
-    }
-    if (br === 'quota_state_unverified_account') {
-      return t('accounts.blockedReason.unverified_account');
-    }
-    if (br === 'quota_state_untrusted_timestamp') {
-      return t('accounts.blockedReason.untrusted_timestamp');
-    }
-    if (br === 'rule_changed_during_eval' || br === 'rule_changed_before_commit') {
-      return t('accounts.blockedReason.rule_changed');
-    }
-    if (br.startsWith('quota_state_')) {
-      return t('accounts.blockedReason.untrusted_quota');
-    }
-    if (br === 'unsaved_draft_present') {
-      return t('accounts.blockedReason.unsaved_draft');
-    }
-    if (br === 'generation_in_progress') {
-      return t('accounts.blockedReason.waiting_idle');
-    }
-    if (br === 'multi_window_open') return t('accounts.blockedReason.multi_window_open');
-    if (br === 'live_mode_cannot_auto_restart') return t('accounts.blockedReason.live_mode_cannot_auto_restart');
-    if (br === 'client_restart_requires_idle_window') return t('accounts.blockedReason.restartWindow');
-    if (stObj.state === 'pending_debounce') return t('accounts.blockedReason.pending_debounce');
-    if (stObj.state === 'cooldown') return t('accounts.blockedReason.cooldown');
-    return '';
-  }
-
-  function resolveAutoSwitchDisplayState(ovOverride = null) {
-    const ov = ovOverride || accountsUiState.overview || { accounts: [], autoSwitch: {}, autoSwitchStatus: { state: 'disabled' } };
-    const lr = ov.autoSwitchStatus?.lastResult;
-    const isRestartPend = Boolean(lr?.restartPending);
-    const hasDraft = Boolean(autoSwitchDraftDirty || accountsUiState.autoSwitchDraft?.dirty);
-    const savedTargetValid = Boolean(encodeAutoSwitchTargetKey(ov.autoSwitch?.poolKey, ov.autoSwitch?.windowKey));
-    let sKey = isRestartPend ? 'restarting' : (ov.autoSwitchStatus?.state || (ov.autoSwitch?.enabled ? 'watching' : 'disabled'));
-    if (!hasDraft && ov.autoSwitch?.enabled && !savedTargetValid && !['error', 'switching', 'restarting'].includes(sKey)) {
-      sKey = 'blocked_legacy_rule';
-    }
-    if (autoSwitchSaving || accountsUiState.autoSwitchDraft?.saving) {
-      sKey = 'saving';
-    } else if (hasDraft && accountsUiState.autoSwitchDraft?.saveStatusKey === 'prefs.saveError') {
-      sKey = 'save_failed';
-    } else if (hasDraft) {
-      sKey = 'unsaved';
-    }
-    const label = AUTO_SWITCH_STATUS_KEYS.has(sKey) ? t(`accounts.status.${sKey}`) : sKey;
-    const isWarn = sKey === 'error' || sKey === 'save_failed' || sKey === 'unsaved' || sKey === 'no_candidates'
-      || sKey === 'all_candidates_exhausted' || sKey === 'blocked_missing_pool'
-      || sKey === 'blocked_missing_account' || sKey === 'blocked_untrusted_quota'
-      || sKey === 'blocked_legacy_rule';
-    const isInfo = sKey === 'saving' || sKey === 'restarting' || sKey === 'switching'
-      || sKey === 'waiting_idle' || sKey === 'pending_debounce';
-    const pillClass = `key-pill ${sKey === 'watching' ? 'pill-good' : (isWarn ? 'pill-warn' : (isInfo ? 'pill-info' : 'pill-muted'))}`;
-    const blockedReasonText = sKey === 'blocked_legacy_rule'
-      ? t('accounts.blockedReason.legacy_rule')
-      : resolveAutoSwitchBlockedReasonText(ov);
-    return {
-      key: sKey,
-      label,
-      pillClass,
-      hasDraft,
-      blockedReasonText,
-      lr
-    };
-  }
-
-  function syncQuotaAccountsSummaryCard(ovOverride = null) {
-    const ov = ovOverride || accountsUiState.overview || { accounts: [], autoSwitch: {}, autoSwitchStatus: { state: 'disabled' } };
-    const pillEl = el('quota-entry-autoswitch-pill');
-    const acctEl = el('quota-entry-active-account');
-    const ruleEl = el('quota-entry-rule-summary');
-    const refreshEntryBtn = el('btn-quota-entry-refresh-accts');
-    if (refreshEntryBtn) refreshEntryBtn.disabled = Boolean(accountsUiState.busy);
-    const accts = Array.isArray(ov.accounts) ? ov.accounts : [];
-    const activeAcc = accts.find(a => a?.isActive) || null;
-    const activeLabel = activeAcc?.email || ov.activeAccountEmail || '';
-    if (acctEl) {
-      acctEl.textContent = activeLabel
-        ? t('accounts.entryActiveLabel', { email: activeLabel, count: accts.length })
-        : t('accounts.entryNoActive', { count: accts.length });
-    }
-    const disp = resolveAutoSwitchDisplayState(ov);
-    if (pillEl) {
-      pillEl.textContent = disp.label;
-      pillEl.className = disp.pillClass;
-    }
-    if (ruleEl) {
-      const ruleCfg = disp.hasDraft
-        ? (accountsUiState.autoSwitchDraft?.values || ov.autoSwitch || {})
-        : (ov.autoSwitch || {});
-      const ruleSummary = buildAutoSwitchRuleSummary(ruleCfg, ov);
-      ruleEl.textContent = disp.hasDraft
-        ? t('accounts.entryRuleUnsaved')
-        : `${disp.label} · ${ruleSummary.shortText}`;
-    }
-  }
-
-  function markAutoSwitchDraftEdited() {
-    autoSwitchDraftDirty = true;
-    accountsUiState.autoSwitchDraft.dirty = true;
-    accountsUiState.autoSwitchDraft.values = readAutoSwitchFormValues();
-    accountsUiState.autoSwitchDraft.saveStatusKey = 'accounts.ruleUnsaved';
-    accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-    accountsUiState.mutationSeq += 1;
-    renderAccountsOverviewSection();
-  }
-
-  function renderAccountsOverviewSection() {
-    const ov = accountsUiState.overview || {
-      accounts: [],
-      autoSwitch: {},
-      autoSwitchStatus: { state: 'disabled' },
-      keepalive: {},
-      keepaliveState: {},
-      quotaIntervals: [],
-      protocolEvidence: {
-        checkedVersion: '2.32.1',
-        rpcCountChecked: 375,
-        conclusion: '在已检查的 Antigravity 2.32.1 语言服务 375 个 RPC 和响应中，未发现明确的 Prompt Cache 续期或 TTL 接口，响应亦未见 cacheWriteTokens 或 cacheTtl；因此不展示虚构到期倒计时，缓存保活保持待验证/默认关闭。',
-        minimalExperimentPlan: {
-          targetModel: 'Gemini 4 Hydrogen (High)',
-          totalRequestsPlanned: 5,
-          groupB: '实验组（3 次请求，含 1 次 "ok" 心跳）对比对照组（2 次请求，无保活），约 20K 固定只读前缀、预计总输出 60~150 tok，待维护者确认后再发实验请求。'
-        }
-      }
-    };
-    const isEn = currentPanelLanguage === 'en';
-    const isTw = currentPanelLanguage === 'zh-TW';
-
-    // 1. 工具按钮显隐与反馈横幅
-    const hasTools = Boolean(accountsUiState.toolsPreview?.available && (accountsUiState.toolsPreview.count || 0) > 0);
-    for (const tid of ['btn-acct-import-tools', 'btn-tab-acct-import-tools']) {
-      const tBtn = el(tid);
-      if (tBtn) tBtn.hidden = !hasTools;
-    }
-    const lr = ov.autoSwitchStatus?.lastResult;
-    const rawLastErr = (lr?.ok === false && lr?.error) ? lr.error : ov.autoSwitchStatus?.lastError;
-    const formatPersistedError = (raw) => {
-      if (!raw) return '';
-      const txt = typeof translateBackendText === 'function' ? translateBackendText(raw) : String(raw);
-      if (lr?.rolledBack && !/(回滚|回滾|rolled back)/i.test(txt)) {
-        return t('accounts.lastSwitchRolledBack', { detail: txt });
-      }
-      return txt;
-    };
-    const hasRecentPersistedResult = Boolean(
-      !accountsUiState.feedback
-      && !accountsUiState.busy
-      && lr
-      && (lr.ok === false || (lr.atMs != null && Math.abs(Date.now() - Number(lr.atMs)) <= 15 * 60 * 1000))
-    );
-    let displayFeedback = accountsUiState.feedback || '';
-    let displayTone = accountsUiState.feedbackTone;
-    if (!displayFeedback && hasRecentPersistedResult) {
-      if (lr.ok === false) {
-        displayFeedback = formatPersistedError(rawLastErr || t('accounts.actionFail'));
-        displayTone = 'error';
-      } else if (lr.ok === true && (lr.message || lr.toEmail)) {
-        displayFeedback = lr.message
-          ? (typeof translateBackendText === 'function' ? translateBackendText(lr.message) : lr.message)
-          : t('accounts.lastSwitchedTo', { email: lr.toEmail });
-        displayTone = 'success';
-      }
-    }
-    for (const fid of ['quota-acct-feedback', 'ctx-acct-feedback']) {
-      const fbEl = el(fid);
-      if (fbEl) {
-        fbEl.hidden = !displayFeedback;
-        fbEl.textContent = displayFeedback;
-        fbEl.className = `quota-acct-feedback${displayTone === 'error' ? ' is-error' : (displayTone === 'success' ? ' is-success' : '')}`;
-      }
-    }
-
-    // 2. 账号清单（设置工作区 #quota-accounts-list 与看板第四标签 #ctx-accounts-list 共用同一渲染器）
-    const accts = Array.isArray(ov.accounts) ? ov.accounts : [];
-    const loadErrText = accountsUiState.loadError
-      ? (typeof translateBackendText === 'function' ? translateBackendText(accountsUiState.loadError) : accountsUiState.loadError)
-      : '';
-    const activeSummaryEl = el('ctx-acct-active-summary');
-    if (activeSummaryEl) {
-      const activeAcc = accts.find(a => a?.isActive) || null;
-      const activeLabel = activeAcc?.maskedEmail || activeAcc?.email || ov.activeAccountEmail || '';
-      activeSummaryEl.textContent = (!accts.length && loadErrText)
-        ? t('accounts.loadErrorSummary', { reason: loadErrText })
-        : (activeLabel
-          ? t('accounts.entryActiveLabel', { email: activeLabel, count: accts.length })
-          : t('accounts.entryNoActive', { count: accts.length }));
-    }
-    const renderAccountsCardsIntoList = (listEl, { preferMasked = false } = {}) => {
-      if (!listEl) return;
-      const prevScrollTop = Number(listEl.scrollTop || 0);
-      listEl.replaceChildren();
-      if (!accts.length) {
-        const empty = document.createElement('div');
-        empty.className = loadErrText ? 'quota-acct-error' : 'quota-muted-note';
-        empty.textContent = loadErrText ? t('accounts.loadErrorSummary', { reason: loadErrText }) : t('accounts.empty');
-        listEl.appendChild(empty);
-      } else {
-        for (const acc of accts) {
-          const card = document.createElement('div');
-          card.className = `quota-acct-card${acc.isActive ? ' is-active' : ''}`;
-          const topRow = document.createElement('div');
-          topRow.className = 'quota-subcard-row';
-          const left = document.createElement('span');
-          left.className = 'quota-acct-email';
-          const resolveAccountTierLabel = (a) => {
-            if (!a) return '';
-            const curEmail = ANTIGRAVITY_TOKEN_DATA.planStatus?.email;
-            if (a.isActive && curEmail && (typeof normalizeEmail === 'function' ? normalizeEmail(a.email) === normalizeEmail(curEmail) : a.email === curEmail)) {
-              const curName = ANTIGRAVITY_TOKEN_DATA.planStatus?.tierName;
-              if (curName && curName !== '未知') return curName;
-            }
-            return a.tierName || a.tierId || '';
-          };
-          const accTierLabel = resolveAccountTierLabel(acc);
-          const dispLabelEmail = preferMasked ? (acc.maskedEmail || acc.email) : acc.email;
-          left.textContent = `${dispLabelEmail}${accTierLabel ? ` · ${accTierLabel}` : ''}`;
-          left.title = dispLabelEmail;
-          const right = document.createElement('div');
-          right.className = 'quota-subsec-actions';
-          if (acc.hasRefreshToken) {
-            const refBtn = document.createElement('button');
-            refBtn.className = 'switch-pill-btn quota-acct-refresh-btn';
-            refBtn.type = 'button';
-            refBtn.disabled = accountsUiState.busy;
-            refBtn.textContent = t('accounts.retryQuota');
-            refBtn.addEventListener('click', () => void performAccountAction('refresh_quota', { email: acc.email }));
-            right.appendChild(refBtn);
-          }
-          if (acc.isActive) {
-            const pill = document.createElement('span');
-            pill.className = 'key-pill pill-good';
-            pill.textContent = t('accounts.activeTag');
-            right.appendChild(pill);
-          } else {
-            const swBtn = document.createElement('button');
-            swBtn.className = 'switch-pill-btn';
-            swBtn.type = 'button';
-            swBtn.disabled = accountsUiState.busy || Boolean(accountsUiState.removeModal?.busy) || !acc.hasRefreshToken || Boolean(acc.authInvalid);
-            swBtn.textContent = t('accounts.switchBtn');
-            swBtn.addEventListener('click', () => void performAccountAction('switch', { email: acc.email }));
-            right.appendChild(swBtn);
-          }
-          const rmBtn = document.createElement('button');
-          rmBtn.className = 'quota-acct-remove-btn';
-          rmBtn.type = 'button';
-          rmBtn.disabled = accountsUiState.busy || Boolean(accountsUiState.removeModal?.busy);
-          rmBtn.textContent = t('accounts.removeBtn');
-          if (rmBtn.dataset) rmBtn.dataset.removeEmail = acc.email;
-          rmBtn.addEventListener('click', () => openRemoveAccountModal(acc));
-          right.appendChild(rmBtn);
-          topRow.appendChild(left);
-          topRow.appendChild(right);
-          card.appendChild(topRow);
-
-          const CORE_POOL_NAMES = {
-            shared_gemini_main: 'Gemini (Neon/Hydrogen)',
-            shared_3p_pool: 'Claude/3P',
-            shared_gemini_argon: 'Argon',
-            shared_gemini_carbon: 'Carbon'
-          };
-
-          const poolSummaries = [];
-          for (const p of (acc.quotaSnapshot?.pools || [])) {
-            if (!p || typeof p !== 'object') continue;
-            const pName = CORE_POOL_NAMES[p.poolKey];
-            if (!pName) continue;
-
-            if (p.poolKey === 'shared_gemini_carbon') {
-              if (p.noPermission) continue;
-              const hasQuotaData = (Array.isArray(p.buckets) && p.buckets.some(b => b && b.remainingFraction !== null && b.remainingFraction !== undefined && Number.isFinite(Number(b.remainingFraction))))
-                || (p.remainingFraction !== null && p.remainingFraction !== undefined && Number.isFinite(Number(p.remainingFraction)));
-              if (!hasQuotaData) continue;
-            }
-
-            if (p.noPermission) {
-              poolSummaries.push(`${pName}: ${t('accounts.poolNoAccess')}`);
-              continue;
-            }
-
-            const buckets = Array.isArray(p.buckets) ? p.buckets.filter(Boolean) : [];
-            const b5h = buckets.find(b => b.windowKey === '5h' || b.windowShort === '5h') || null;
-            const b7d = buckets.find(b => b.windowKey === 'weekly' || b.windowShort === '7d') || null;
-
-            const formatBucketPct = (b) => {
-              if (!b) return '';
-              if (b.percentText && b.percentText !== '未知') return b.percentText;
-              if (b.remainingFraction !== null && b.remainingFraction !== undefined && Number.isFinite(Number(b.remainingFraction))) {
-                return `${Math.round(b.remainingFraction * 100)}%`;
-              }
-              return '—';
-            };
-
-            if (b5h && b7d) {
-              poolSummaries.push(`${pName}: 5h ${formatBucketPct(b5h)} / 7d ${formatBucketPct(b7d)}`);
-            } else if (b5h) {
-              const tag = b5h.windowShort || '5h';
-              poolSummaries.push(`${pName}: ${tag} ${formatBucketPct(b5h)}`);
-            } else if (b7d) {
-              const tag = b7d.windowShort || '7d';
-              poolSummaries.push(`${pName}: ${tag} ${formatBucketPct(b7d)}`);
-            } else if (buckets.length === 1 && buckets[0]?.windowShort) {
-              poolSummaries.push(`${pName}: ${buckets[0].windowShort} ${formatBucketPct(buckets[0])}`);
-            } else {
-              const pVal = p.percentText && p.percentText !== '未知' ? p.percentText : t('accounts.poolUnknown');
-              poolSummaries.push(`${pName}: ${pVal}`);
-            }
-          }
-          const metaRow = document.createElement('div');
-          metaRow.className = 'quota-acct-meta';
-          const updRaw = acc.lastQuotaUpdatedAtMs ? new Date(acc.lastQuotaUpdatedAtMs).toLocaleTimeString() : '—';
-          const upd = (acc.quotaSnapshot && acc.lastQuotaError && acc.lastQuotaUpdatedAtMs)
-            ? t('accounts.lastSnapshotTime', { time: updRaw })
-            : updRaw;
-          const authNote = acc.authInvalid ? ` · ${t('accounts.reauthRequired')}` : '';
-          const emptyPoolText = acc.lastQuotaError ? t('accounts.poolPending') : t('accounts.poolUnknown');
-          metaRow.textContent = `${poolSummaries.length ? poolSummaries.join(' | ') : emptyPoolText} · ${upd}${authNote}`;
-          card.appendChild(metaRow);
-          if (acc.lastQuotaError) {
-            const errRow = document.createElement('div');
-            errRow.className = 'quota-acct-error';
-            const meta = acc.lastQuotaErrorMeta;
-            const detailParts = [];
-            if (meta?.stage) detailParts.push(meta.stage);
-            if (meta?.targetHost) detailParts.push(meta.targetHost);
-            if (meta?.httpStatus != null) detailParts.push(`HTTP ${meta.httpStatus}`);
-            const translatedErr = typeof translateBackendText === 'function' ? translateBackendText(acc.lastQuotaError) : acc.lastQuotaError;
-            const detailStr = detailParts.length ? `[${detailParts.join(' · ')}] ${translatedErr}` : translatedErr;
-            errRow.textContent = t('accounts.quotaStageErr', { detail: detailStr });
-            card.appendChild(errRow);
-          }
-          listEl.appendChild(card);
-        }
-      }
-      if (prevScrollTop > 0) {
-        const maxScroll = Math.max(0, (listEl.scrollHeight || 0) - (listEl.clientHeight || 0));
-        listEl.scrollTop = maxScroll > 0 ? Math.min(prevScrollTop, maxScroll) : prevScrollTop;
-      }
-    };
-    renderAccountsCardsIntoList(el('quota-accounts-list'), { preferMasked: false });
-    renderAccountsCardsIntoList(el('ctx-accounts-list'), { preferMasked: true });
-
-    // 3. 自动切号状态与控件回填（客户端设置与看板第四标签完全共用同一状态源）
-    const stPill = el('auto-switch-status-pill');
-    const lastNote = el('auto-switch-last-note');
-    const tabStPill = el('ctx-autoswitch-status-pill');
-    const tabReasonEl = el('ctx-autoswitch-reason');
-    const tabRuleEl = el('ctx-autoswitch-rule-summary');
-    const dispState = resolveAutoSwitchDisplayState(ov);
-    const blockedReasonText = dispState.blockedReasonText;
-
-    if (stPill) {
-      stPill.textContent = dispState.label;
-      stPill.className = dispState.pillClass;
-    }
-    if (tabStPill) {
-      tabStPill.textContent = dispState.label;
-      tabStPill.className = dispState.pillClass;
-    }
-
-    let resolvedNote = '';
-    const draftStatusKey = accountsUiState.autoSwitchDraft?.saveStatusKey;
-    if (autoSwitchSaving || accountsUiState.autoSwitchDraft?.saving) {
-      resolvedNote = t('accounts.status.saving');
-    } else if (draftStatusKey === 'prefs.toggleFailed') {
-      resolvedNote = t('prefs.toggleFailed', { reason: accountsUiState.autoSwitchDraft.saveErrorDetail || t('accounts.actionFail') });
-    } else if (draftStatusKey === 'accounts.toggleNeedSaveDraft' || draftStatusKey === 'accounts.toggleNeedCandidates' || draftStatusKey === 'accounts.toggleNeedValidTarget' || draftStatusKey === 'accounts.ruleThreshold') {
-      resolvedNote = t(draftStatusKey);
-    } else if (accountsUiState.autoSwitchDraft?.dirty && draftStatusKey === 'prefs.saveError') {
-      resolvedNote = t('prefs.saveError', { reason: accountsUiState.autoSwitchDraft.saveErrorDetail || t('accounts.actionFail') });
-    } else if (rawLastErr) {
-      resolvedNote = formatPersistedError(rawLastErr);
-    } else if (lr?.ok === false && lr?.restartPending) {
-      resolvedNote = lr.message
-        ? (typeof translateBackendText === 'function' ? translateBackendText(lr.message) : lr.message)
-        : t('accounts.status.restarting');
-    } else if (lr?.ok === false) {
-      resolvedNote = formatPersistedError(t('accounts.actionFail'));
-    } else if (blockedReasonText) {
-      resolvedNote = blockedReasonText;
-    } else if (lr?.toEmail) {
-      resolvedNote = t('accounts.lastSwitchedTo', { email: lr.toEmail });
-    }
-
-    if (lastNote) lastNote.textContent = resolvedNote;
-    if (tabReasonEl) {
-      tabReasonEl.textContent = resolvedNote || (dispState.hasDraft ? t('accounts.entryRuleUnsaved') : '');
-    }
-    maybeConsumeVerifiedAutoSwitchNotice(ov);
-
-    const editingDraft = isEditingAutoSwitchDraft();
-    const draftValues = editingDraft ? (accountsUiState.autoSwitchDraft?.values || readAutoSwitchFormValues()) : null;
-    const activeRuleCfg = editingDraft ? draftValues : (ov.autoSwitch || {});
-    const liveRuleSummary = buildAutoSwitchRuleSummary(activeRuleCfg, ov);
-    const liveSummaryEl = el('auto-switch-live-summary');
-    if (liveSummaryEl) {
-      liveSummaryEl.textContent = liveRuleSummary.text;
-    }
-    if (tabRuleEl) {
-      const candsLen = Array.isArray(activeRuleCfg?.candidates) ? activeRuleCfg.candidates.length : 0;
-      tabRuleEl.textContent = `${liveRuleSummary.text} · ${candsLen}`;
-    }
-    if (!editingDraft) {
-      const cfg = ov.autoSwitch || {};
-      const chk = el('chk-auto-switch-enabled');
-      const targetSel = el('sel-auto-switch-target');
-      const legacyOpt = el('opt-auto-switch-legacy-target');
-      const modeSel = el('sel-auto-switch-mode');
-      const thInp = el('inp-auto-switch-threshold');
-      if (chk) chk.checked = Boolean(cfg.enabled);
-      const targetVal = encodeAutoSwitchTargetKey(cfg.poolKey, cfg.windowKey);
-      if (legacyOpt) legacyOpt.hidden = Boolean(targetVal);
-      if (targetSel) targetSel.value = targetVal;
-      if (modeSel && cfg.metricMode) modeSel.value = cfg.metricMode;
-      if (thInp && cfg.thresholdPct != null) thInp.value = String(cfg.thresholdPct);
-      if (typeof enhancedDropdowns !== 'undefined' && enhancedDropdowns?.get) {
-        enhancedDropdowns.get('sel-auto-switch-target')?.refresh?.();
-        enhancedDropdowns.get('sel-auto-switch-mode')?.refresh?.();
-      }
-    }
-
-    const candWrap = el('auto-switch-candidates-list');
-    if (candWrap) {
-      const accountsList = Array.isArray(ov.accounts) ? ov.accounts : [];
-      const currentDomEmails = Array.from(candWrap.querySelectorAll('.auto-switch-cand-checkbox')).map(n => n.value);
-      const nextEmails = accountsList.map(a => a.email);
-      const candListChanged = currentDomEmails.length !== nextEmails.length || currentDomEmails.some((v, idx) => v !== nextEmails[idx]);
-      if (!editingDraft || candListChanged) {
-        candWrap.replaceChildren();
-        const selectedSet = new Set(Array.isArray(activeRuleCfg?.candidates) ? activeRuleCfg.candidates : []);
-        for (const acc of accountsList) {
-          const lbl = document.createElement('label');
-          lbl.className = 'auto-switch-cand-chip';
-          const box = document.createElement('input');
-          box.type = 'checkbox';
-          box.value = acc.email;
-          box.checked = selectedSet.has(acc.email);
-          box.className = 'auto-switch-cand-checkbox';
-          if (box.checked) lbl.classList.add('is-checked');
-          box.addEventListener('change', () => {
-            lbl.classList.toggle('is-checked', Boolean(box.checked));
-            markAutoSwitchDraftEdited();
-          });
-          const span = document.createElement('span');
-          span.textContent = acc.maskedEmail || acc.email;
-          lbl.appendChild(box);
-          lbl.appendChild(span);
-          candWrap.appendChild(lbl);
-        }
-      }
-    }
-
-    const saveStatusEl = el('auto-switch-save-status');
-    if (saveStatusEl) {
-      const draftState = accountsUiState.autoSwitchDraft || {};
-      if (draftState.saving || autoSwitchSaving) {
-        saveStatusEl.textContent = t('accounts.status.saving');
-      } else if (draftState.saveStatusKey === 'prefs.saveError') {
-        saveStatusEl.textContent = t('prefs.saveError', { reason: draftState.saveErrorDetail || t('accounts.actionFail') });
-      } else if (draftState.saveStatusKey === 'prefs.toggleFailed') {
-        saveStatusEl.textContent = t('prefs.toggleFailed', { reason: draftState.saveErrorDetail || t('accounts.actionFail') });
-      } else if (draftState.saveStatusKey === 'accounts.toggleNeedSaveDraft' || draftState.saveStatusKey === 'accounts.toggleNeedCandidates' || draftState.saveStatusKey === 'accounts.toggleNeedValidTarget' || draftState.saveStatusKey === 'accounts.ruleThreshold') {
-        saveStatusEl.textContent = t(draftState.saveStatusKey);
-      } else if (draftState.dirty) {
-        saveStatusEl.textContent = t('accounts.ruleUnsaved');
-      } else if (draftState.saveStatusKey) {
-        saveStatusEl.textContent = t(draftState.saveStatusKey);
-      } else {
-        saveStatusEl.textContent = '';
-      }
-    }
-
-    // 4. ELV-57 配额变化对照表
-    const cmpEl = el('quota-compare-list');
-    if (cmpEl) {
-      cmpEl.replaceChildren();
-      const intervals = Array.isArray(ov.quotaIntervals) ? ov.quotaIntervals.slice(0, 8) : [];
-      if (!intervals.length) {
-        const emp = document.createElement('div');
-        emp.className = 'quota-muted-note';
-        emp.textContent = t('quota.compareEmpty');
-        cmpEl.appendChild(emp);
-      } else {
-        for (const iv of intervals) {
-          const card = document.createElement('div');
-          card.className = 'quota-compare-card';
-          const deltaLabel = iv.deltaPp < 0
-            ? (isEn ? `-${Math.abs(iv.deltaPp)} pp` : (isTw ? `下降 ${Math.abs(iv.deltaPp)} 個百分點` : `下降 ${Math.abs(iv.deltaPp)} 个百分点`))
-            : (iv.deltaPp > 0 ? (isEn ? `+${iv.deltaPp} pp` : (isTw ? `回升 ${iv.deltaPp} 個百分點` : `回升 ${iv.deltaPp} 个百分点`)) : (isEn ? '0 pp' : (isTw ? '無變化' : '无变化')));
-          const splitText = iv.splitReason
-            ? (t(`quota.split.${iv.splitReason}`) !== `quota.split.${iv.splitReason}` ? t(`quota.split.${iv.splitReason}`) : iv.splitReason)
-            : '';
-          const splitBadge = splitText ? ` [${splitText}]` : '';
-          const sTime = new Date(iv.startAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          const eTime = new Date(iv.endAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          const head = document.createElement('div');
-          head.className = 'quota-subcard-row';
-          head.innerHTML = '';
-          const hLeft = document.createElement('strong');
-          hLeft.textContent = `${iv.poolTitle} (${iv.windowShort || iv.windowKey}) · ${iv.startRemainingPct}% → ${iv.endRemainingPct}% (${deltaLabel})`;
-          const hRight = document.createElement('span');
-          hRight.className = 'quota-acct-meta';
-          hRight.textContent = `${sTime}–${eTime}${splitBadge}`;
-          head.appendChild(hLeft);
-          head.appendChild(hRight);
-
-          const body = document.createElement('div');
-          body.className = 'quota-acct-meta';
-          body.textContent = isEn
-            ? `Account: ${iv.email} · Local reqs: ${iv.requestCount} | Uncached In: ${formatTokensK(iv.uncachedInputTokens)} · Cache Read: ${formatTokensK(iv.cacheReadTokens)} · Out: ${formatTokensK(iv.outputTokens)}${iv.hasSamplingGap ? ' · Sampling gap split' : ''}`
-            : (isTw
-              ? `帳號: ${iv.email} · 本機請求 ${iv.requestCount} 次 | 未快取輸入 ${formatTokensK(iv.uncachedInputTokens)} · 快取讀取 ${formatTokensK(iv.cacheReadTokens)} · 輸出 ${formatTokensK(iv.outputTokens)}${iv.hasSamplingGap ? ' · 含採樣缺口已切分' : ''}`
-              : `账号: ${iv.email} · 本机请求 ${iv.requestCount} 次 | 未缓存输入 ${formatTokensK(iv.uncachedInputTokens)} · 缓存读取 ${formatTokensK(iv.cacheReadTokens)} · 输出 ${formatTokensK(iv.outputTokens)}${iv.hasSamplingGap ? ' · 含采样缺口已切分' : ''}`);
-          card.appendChild(head);
-          card.appendChild(body);
-          cmpEl.appendChild(card);
-        }
-      }
-    }
-
-    // 5. ELV-52 保活协议证据与安全控制
-    const kaPill = el('keepalive-status-pill');
-    const kaProto = el('keepalive-protocol-summary');
-    const kaExp = el('keepalive-experiment-summary');
-    const kaRun = el('keepalive-runtime-note');
-    const kaStopBtn = el('btn-keepalive-stop');
-    const ka = ov.keepalive || {};
-    const ks = ov.keepaliveState || {};
-    if (kaPill) {
-      kaPill.textContent = ks.running
-        ? (isEn ? 'Running' : (isTw ? '保活執行中' : '保活运行中'))
-        : (isEn ? 'Unverified · Off' : (isTw ? '待驗證 · 預設關閉' : '待验证 · 默认关闭'));
-      kaPill.className = `key-pill ${ks.running ? 'pill-warn' : 'pill-muted'}`;
-    }
-    if (kaProto && ov.protocolEvidence) {
-      kaProto.textContent = t('keepalive.protocolSummary', {
-        ver: ov.protocolEvidence.checkedVersion || '2.32.1',
-        rpcs: ov.protocolEvidence.rpcCountChecked || 375
-      });
-    }
-    if (kaExp && ov.protocolEvidence?.minimalExperimentPlan) {
-      const plan = ov.protocolEvidence.minimalExperimentPlan;
-      kaExp.textContent = t('keepalive.experimentSummary', {
-        reqs: plan.totalRequestsPlanned || 5,
-        model: plan.targetModel || 'Gemini 4 Hydrogen (High)'
-      });
-    }
-    if (kaRun) {
-      const blockedTxt = ks.blockedReason && typeof translateBackendText === 'function' ? translateBackendText(ks.blockedReason) : ks.blockedReason;
-      const stopTxt = ks.stopReason && typeof translateBackendText === 'function' ? translateBackendText(ks.stopReason) : ks.stopReason;
-      kaRun.textContent = blockedTxt
-        ? t('keepalive.blockedReason', { reason: blockedTxt })
-        : (stopTxt ? t('keepalive.stopReason', { reason: stopTxt }) : t('keepalive.defaultNote'));
-    }
-    if (kaStopBtn) kaStopBtn.hidden = !ks.running;
-
-    syncQuotaAccountsSummaryCard(ov);
-    syncTokenAccountFilterOptions(ANTIGRAVITY_TOKEN_DATA.rawPayload);
-    if (accountsUiState.removeModal?.open) renderAccountRemoveModal();
-    syncHostSettingsUi();
-  }
-
-  async function refreshAccountsOverview({ silent = true, refreshAllRemote = false } = {}) {
-    if (state.disposed) return null;
-    const reqSeq = accountsUiState.mutationSeq;
-    try {
-      const hasIpc = typeof window !== 'undefined' && typeof window.contextMeterAPI?.getAccountsOverview === 'function';
-      const hasLive = hasLiveHttpBridge() && hasLiveRouteCapability('/accounts-overview');
-      if (!hasIpc && !hasLive) return null;
-      if (refreshAllRemote) {
-        const res = await callBackendWithPriority({
-          ipcCall: typeof window?.contextMeterAPI?.accountsAction === 'function'
-            ? () => window.contextMeterAPI.accountsAction({ action: 'refresh_quota' })
-            : null,
-          liveRoute: '/accounts-action',
-          liveBody: { action: 'refresh_quota' }
-        });
-        if (reqSeq !== accountsUiState.mutationSeq) {
-          return accountsUiState.overview;
-        }
-        const out = res?.result || {};
-        const data = out.overview || out;
-        if (data?.accounts) accountsUiState.overview = data;
-        if (out.ok === false) {
-          const errRaw = out.error || out.message || t('accounts.actionFail');
-          accountsUiState.loadError = (!data?.accounts?.length) ? errRaw : null;
-          accountsUiState.feedback = typeof translateBackendText === 'function' ? translateBackendText(errRaw) : errRaw;
-          accountsUiState.feedbackTone = 'error';
-        } else if (out.ok === true) {
-          accountsUiState.loadError = null;
-          if (accountsUiState.feedbackTone === 'error') {
-            const msgRaw = out.message || t('accounts.actionDone');
-            accountsUiState.feedback = typeof translateBackendText === 'function' ? translateBackendText(msgRaw) : msgRaw;
-            accountsUiState.feedbackTone = 'success';
-          }
-        }
-      } else {
-        const res = await callBackendWithPriority({
-          ipcCall: hasIpc ? () => window.contextMeterAPI.getAccountsOverview() : null,
-          liveRoute: '/accounts-overview',
-          liveBody: {}
-        });
-        if (reqSeq !== accountsUiState.mutationSeq) {
-          return accountsUiState.overview;
-        }
-        const data = res?.result;
-        if (data?.ok) {
-          accountsUiState.loadError = null;
-          accountsUiState.overview = data;
-          if (!autoSwitchDraftDirty) {
-            clearTransientAutoSwitchStatusKey();
-          }
-        } else if (data && data.ok === false) {
-          const errRaw = data.error || t('accounts.actionFail');
-          accountsUiState.loadError = errRaw;
-          accountsUiState.feedback = typeof translateBackendText === 'function' ? translateBackendText(errRaw) : errRaw;
-          accountsUiState.feedbackTone = 'error';
-        }
-      }
-      if (!accountsUiState.toolsPreview) {
-        const prevRes = await callBackendWithPriority({
-          ipcCall: typeof window?.contextMeterAPI?.accountsAction === 'function'
-            ? () => window.contextMeterAPI.accountsAction({ action: 'preview_tools' })
-            : null,
-          liveRoute: '/accounts-action',
-          liveBody: { action: 'preview_tools' }
-        }).catch(() => null);
-        if (reqSeq === accountsUiState.mutationSeq && prevRes?.result?.ok) {
-          accountsUiState.toolsPreview = prevRes.result;
-        }
-      }
-      renderAccountsOverviewSection();
-      return accountsUiState.overview;
-    } catch (e) {
-      if (reqSeq === accountsUiState.mutationSeq) {
-        const errMsg = e?.message || t('accounts.actionFail');
-        accountsUiState.loadError = errMsg;
-        if (!silent || !accountsUiState.overview?.accounts?.length) {
-          accountsUiState.feedback = errMsg;
-          accountsUiState.feedbackTone = 'error';
-        }
-        renderAccountsOverviewSection();
-      }
-      return null;
-    }
-  }
-
-  function renderAccountRemoveModal() {
-    const modal = el('account-remove-modal');
-    const titleEl = el('modal-account-remove-title');
-    const textEl = el('modal-account-remove-text');
-    const fbEl = el('modal-account-remove-feedback');
-    const cancelBtn = el('btn-modal-account-remove-cancel');
-    const confirmBtn = el('btn-modal-account-remove-confirm');
-    const st = accountsUiState.removeModal || {};
-    if (!modal) return;
-    modal.hidden = !st.open;
-    if (!st.open) return;
-    if (titleEl) titleEl.textContent = t('accounts.removeModal.title');
-    if (textEl) {
-      textEl.textContent = st.isActive
-        ? t('accounts.removeModal.bodyActive', { email: st.email || '' })
-        : t('accounts.removeModal.body', { email: st.email || '' });
-    }
-    if (fbEl) {
-      fbEl.hidden = !st.error;
-      fbEl.textContent = st.error || '';
-    }
-    if (cancelBtn) {
-      cancelBtn.textContent = t('accounts.removeModal.cancel');
-      cancelBtn.disabled = Boolean(st.busy);
-    }
-    if (confirmBtn) {
-      confirmBtn.textContent = st.busy ? t('accounts.removeModal.removing') : t('accounts.removeModal.confirm');
-      confirmBtn.disabled = Boolean(st.busy) || !st.email;
-    }
-  }
-
-  function openRemoveAccountModal(acc) {
-    if (!acc || !acc.email || accountsUiState.busy || accountsUiState.removeModal?.busy) return;
-    const scopeKey = acc.accountScopeKey || String(acc.email).trim().toLowerCase();
-    accountsUiState.removeModal = {
-      open: true,
-      email: acc.email,
-      scopeKey,
-      isActive: Boolean(acc.isActive),
-      busy: false,
-      error: ''
-    };
-    renderAccountRemoveModal();
-  }
-
-  function closeRemoveAccountModal(forceClose = false) {
-    if (!forceClose && accountsUiState.removeModal?.busy) return;
-    accountsUiState.removeModal = {
-      open: false,
-      email: '',
-      scopeKey: '',
-      isActive: false,
-      busy: false,
-      error: ''
-    };
-    renderAccountRemoveModal();
-  }
-
-  async function confirmRemoveAccountModal() {
-    const st = accountsUiState.removeModal;
-    if (!st?.open || !st.email || st.busy || accountsUiState.busy) return null;
-    const targetEmail = st.email;
-    const targetScopeKey = st.scopeKey || String(targetEmail).trim().toLowerCase();
-    st.busy = true;
-    st.error = '';
-    renderAccountRemoveModal();
-    renderAccountsOverviewSection();
-    try {
-      const out = await performAccountAction('remove', { email: targetEmail });
-      if (out && out.ok) {
-        const effectiveRemovedScope = out.removedScopeKey || targetScopeKey;
-        closeRemoveAccountModal(true);
-        accountsUiState.feedback = t('accounts.removeSuccess', { email: targetEmail });
-        accountsUiState.feedbackTone = 'success';
-        if (activeTokenAccountFilter && activeTokenAccountFilter === effectiveRemovedScope) {
-          activeTokenAccountFilter = 'all';
-          resetAccountScopedViewOffsets();
-        }
-        if (ANTIGRAVITY_TOKEN_DATA.rawPayload) {
-          applyTokenHistoryPayload(ANTIGRAVITY_TOKEN_DATA.rawPayload);
-        }
-        renderAccountsOverviewSection();
-        void refreshAccountsOverview({ silent: true });
-        void syncTokenHistoryFromHost(true);
-        return out;
-      }
-      const errDetail = translateBackendText(out?.error || t('accounts.actionFail'));
-      accountsUiState.removeModal = {
-        ...accountsUiState.removeModal,
-        open: true,
-        busy: false,
-        error: t('accounts.removeModal.failed', { detail: errDetail })
-      };
-      renderAccountRemoveModal();
-      return out || { ok: false, error: errDetail };
-    } catch (err) {
-      const errDetail = translateBackendText(err?.message || t('accounts.actionFail'));
-      accountsUiState.removeModal = {
-        ...accountsUiState.removeModal,
-        open: true,
-        busy: false,
-        error: t('accounts.removeModal.failed', { detail: errDetail })
-      };
-      renderAccountRemoveModal();
-      return { ok: false, error: errDetail };
-    }
-  }
-
-  el('btn-modal-account-remove-cancel')?.addEventListener('click', () => closeRemoveAccountModal());
-  el('btn-modal-account-remove-confirm')?.addEventListener('click', () => void confirmRemoveAccountModal());
-  el('account-remove-modal')?.addEventListener('click', (ev) => {
-    if (ev.target === el('account-remove-modal')) closeRemoveAccountModal();
-  });
-
-  async function performAccountAction(action, extraPayload = {}) {
-    if (accountsUiState.busy) return null;
-    accountsUiState.busy = true;
-    accountsUiState.mutationSeq += 1;
-    accountsUiState.feedback = t('accounts.actionBusy');
-    accountsUiState.feedbackTone = 'info';
-    renderAccountsOverviewSection();
-    try {
-      const res = await callBackendWithPriority({
-        ipcCall: typeof window?.contextMeterAPI?.accountsAction === 'function'
-          ? () => window.contextMeterAPI.accountsAction({ action, ...extraPayload })
-          : null,
-        liveRoute: '/accounts-action',
-        liveBody: { action, ...extraPayload }
-      });
-      accountsUiState.mutationSeq += 1;
-      const out = res?.result || {};
-      if (out.overview) accountsUiState.overview = out.overview;
-      if (out.cancelled) {
-        accountsUiState.feedback = '';
-        return out;
-      }
-      const isOk = out.ok === true;
-      const isPartialOAuthQuotaWarn = isOk && action === 'oauth_login' && out.quotaOk === false && Boolean(out.quotaError);
-      const rawFb = isPartialOAuthQuotaWarn
-        ? `${out.account?.email ? `${out.account.email} ` : ''}${translateBackendText(out.quotaError)}`
-        : (isOk
-          ? (out.message || t('accounts.actionDone'))
-          : (out.error || out.message || t('accounts.actionFail')));
-      accountsUiState.feedback = typeof translateBackendText === 'function' ? translateBackendText(rawFb) : rawFb;
-      accountsUiState.feedbackTone = isOk ? (isPartialOAuthQuotaWarn || out.restartPending ? 'info' : 'success') : 'error';
-      if (action === 'switch' && isOk && !out.restartPending) {
-        void syncQuotaFromHost(true, { manual: false });
-        void syncTokenHistoryFromHost(true);
-      }
-      return out;
-    } catch (e) {
-      accountsUiState.mutationSeq += 1;
-      const errTxt = e.message || t('accounts.actionFail');
-      accountsUiState.feedback = typeof translateBackendText === 'function' ? translateBackendText(errTxt) : errTxt;
-      accountsUiState.feedbackTone = 'error';
-      return { ok: false, error: e.message };
-    } finally {
-      accountsUiState.busy = false;
-      renderAccountsOverviewSection();
-    }
-  }
-
-  el('btn-acct-import-current')?.addEventListener('click', () => void performAccountAction('import_current'));
-  el('btn-acct-import-tools')?.addEventListener('click', () => void performAccountAction('import_tools'));
-  el('btn-acct-oauth-add')?.addEventListener('click', () => void performAccountAction('oauth_login'));
-  el('btn-tab-acct-refresh')?.addEventListener('click', () => void refreshAccountsOverview({ silent: false, refreshAllRemote: true }));
-  el('btn-tab-acct-import-current')?.addEventListener('click', () => void performAccountAction('import_current'));
-  el('btn-tab-acct-import-tools')?.addEventListener('click', () => void performAccountAction('import_tools'));
-  el('btn-tab-acct-oauth-add')?.addEventListener('click', () => void performAccountAction('oauth_login'));
-  el('btn-ctx-open-autoswitch-rules')?.addEventListener('click', () => openContextSettings({ section: 'settings-accounts-card' }));
-  el('btn-ctx-pools-refresh')?.addEventListener('click', () => void syncQuotaFromHost(true, { manual: true }));
-  el('btn-ctx-pools-retry')?.addEventListener('click', () => void syncQuotaFromHost(true, { manual: true }));
-  el('btn-ctx-open-quota-board')?.addEventListener('click', () => showPanel('quota'));
-  el('btn-quota-open-accounts-settings')?.addEventListener('click', () => openPluginAccountsTab());
-  el('btn-quota-entry-refresh-accts')?.addEventListener('click', () => void refreshAccountsOverview({ silent: false, refreshAllRemote: true }));
-  el('btn-keepalive-stop')?.addEventListener('click', () => void performAccountAction('stop_keepalive', { reason: 'manual_button' }));
-  async function onAutoSwitchMasterToggle(e) {
-    const chk = el('chk-auto-switch-enabled');
-    const ov = accountsUiState.overview || { autoSwitch: {} };
-    const lastConfirmedEnabled = Boolean(ov.autoSwitch?.enabled);
-    const nextEnabled = e?.target ? Boolean(e.target.checked) : (chk ? Boolean(chk.checked) : lastConfirmedEnabled);
-    const status = el('auto-switch-save-status');
-
-    // 防快速连点：正在写入或账号操作忙时直接回退到最后确认值并忽略并发请求
-    if (autoSwitchSaving || accountsUiState.busy || chk?.getAttribute?.('aria-busy') === 'true') {
-      if (chk) chk.checked = lastConfirmedEnabled;
-      return { ok: false, busy: true, enabled: lastConfirmedEnabled };
-    }
-
-    // 存在未保存草稿改动时，提示先保存规则，避免把未确认参数带入直启停
-    if (autoSwitchDraftDirty || accountsUiState.autoSwitchDraft?.dirty) {
-      if (chk) chk.checked = lastConfirmedEnabled;
-      const msg = t('accounts.toggleNeedSaveDraft');
-      accountsUiState.autoSwitchDraft.saveStatusKey = 'accounts.toggleNeedSaveDraft';
-      accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-      accountsUiState.feedback = msg;
-      accountsUiState.feedbackTone = 'error';
-      renderAccountsOverviewSection();
-      return { ok: false, error: msg, enabled: lastConfirmedEnabled };
-    }
-
-    const baseCfg = ov.autoSwitch || {};
-    const formVals = readAutoSwitchFormValues();
-    const poolKey = formVals.poolKey || baseCfg.poolKey || 'shared_gemini_main';
-    const metricMode = formVals.metricMode || baseCfg.metricMode || 'remaining_pct';
-    const windowKey = formVals.windowKey || baseCfg.windowKey || '5h';
-    const thresholdPct = Number.isFinite(Number(formVals.thresholdPct))
-      ? Number(formVals.thresholdPct)
-      : Number(baseCfg.thresholdPct ?? 20);
-    const candidates = Array.isArray(formVals.candidates) && formVals.candidates.length
-      ? formVals.candidates
-      : (Array.isArray(baseCfg.candidates) ? baseCfg.candidates : []);
-
-    if (nextEnabled) {
-      if (!encodeAutoSwitchTargetKey(poolKey, windowKey)) {
-        if (chk) chk.checked = lastConfirmedEnabled;
-        const msg = t('accounts.toggleNeedValidTarget');
-        accountsUiState.autoSwitchDraft.saveStatusKey = 'accounts.toggleNeedValidTarget';
-        accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-        accountsUiState.feedback = msg;
-        accountsUiState.feedbackTone = 'error';
-        renderAccountsOverviewSection();
-        return { ok: false, error: msg, enabled: lastConfirmedEnabled };
-      }
-      if (!(thresholdPct >= 1 && thresholdPct <= 95)) {
-        if (chk) chk.checked = lastConfirmedEnabled;
-        const msg = t('accounts.ruleThreshold');
-        accountsUiState.autoSwitchDraft.saveStatusKey = 'accounts.ruleThreshold';
-        accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-        accountsUiState.feedback = msg;
-        accountsUiState.feedbackTone = 'error';
-        renderAccountsOverviewSection();
-        return { ok: false, error: msg, enabled: lastConfirmedEnabled };
-      }
-      if (!candidates.length) {
-        if (chk) chk.checked = lastConfirmedEnabled;
-        const msg = t('accounts.toggleNeedCandidates');
-        accountsUiState.autoSwitchDraft.saveStatusKey = 'accounts.toggleNeedCandidates';
-        accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-        accountsUiState.feedback = msg;
-        accountsUiState.feedbackTone = 'error';
-        renderAccountsOverviewSection();
-        return { ok: false, error: msg, enabled: lastConfirmedEnabled };
-      }
-    }
-
-    autoSwitchSaving = true;
-    accountsUiState.autoSwitchDraft.saving = true;
-    accountsUiState.autoSwitchDraft.saveStatusKey = '';
-    accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-    accountsUiState.mutationSeq += 1;
-    if (chk) {
-      chk.checked = nextEnabled;
-      chk.disabled = true;
-      chk.setAttribute?.('aria-busy', 'true');
-    }
-    const saveBtn = el('btn-save-auto-switch');
-    if (saveBtn) saveBtn.disabled = true;
-    renderAccountsOverviewSection();
-
-    let out = null;
-    try {
-      out = await performAccountAction('update_auto_switch', {
-        config: { enabled: nextEnabled, poolKey, metricMode, windowKey, thresholdPct, candidates }
-      });
-    } finally {
-      autoSwitchSaving = false;
-      accountsUiState.autoSwitchDraft.saving = false;
-      if (chk) {
-        chk.disabled = false;
-        chk.removeAttribute?.('aria-busy');
-      }
-      if (saveBtn) saveBtn.disabled = false;
-    }
-
-    if (!out?.ok) {
-      const reason = out?.error || t('accounts.actionFail');
-      if (chk) chk.checked = lastConfirmedEnabled;
-      accountsUiState.autoSwitchDraft.dirty = false;
-      autoSwitchDraftDirty = false;
-      accountsUiState.autoSwitchDraft.values = null;
-      accountsUiState.autoSwitchDraft.saveStatusKey = 'prefs.toggleFailed';
-      accountsUiState.autoSwitchDraft.saveErrorDetail = reason;
-      if (status) status.textContent = t('prefs.toggleFailed', { reason });
-      accountsUiState.feedback = t('prefs.toggleFailed', { reason });
-      accountsUiState.feedbackTone = 'error';
-      accountsUiState.mutationSeq += 1;
-      renderAccountsOverviewSection();
-      return { ok: false, error: reason, enabled: lastConfirmedEnabled };
-    }
-
-    if (out.overview) {
-      accountsUiState.overview = out.overview;
-    }
-    const confirmedEnabled = Boolean(out.overview?.autoSwitch?.enabled ?? out.autoSwitch?.enabled ?? nextEnabled);
-    if (chk) chk.checked = confirmedEnabled;
-    autoSwitchDraftDirty = false;
-    accountsUiState.autoSwitchDraft.dirty = false;
-    accountsUiState.autoSwitchDraft.values = null;
-    accountsUiState.autoSwitchDraft.saveStatusKey = confirmedEnabled ? 'accounts.ruleSavedOn' : 'accounts.ruleSavedOff';
-    accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-    accountsUiState.mutationSeq += 1;
-    renderAccountsOverviewSection();
-    if (confirmedEnabled) void syncQuotaFromHost(true, { manual: false });
-    return { ok: true, enabled: confirmedEnabled, overview: accountsUiState.overview };
-  }
-
-  el('chk-auto-switch-enabled')?.addEventListener('change', (e) => { void onAutoSwitchMasterToggle(e); });
-  for (const id of ['sel-auto-switch-target', 'sel-auto-switch-mode', 'inp-auto-switch-threshold']) {
-    el(id)?.addEventListener(id === 'inp-auto-switch-threshold' ? 'input' : 'change', markAutoSwitchDraftEdited);
-  }
-  el('btn-save-auto-switch')?.addEventListener('click', async () => {
-    if (autoSwitchSaving || accountsUiState.busy) return;
-    const { enabled, poolKey, metricMode, windowKey, thresholdPct, candidates } = readAutoSwitchFormValues();
-    const status = el('auto-switch-save-status');
-    if (!encodeAutoSwitchTargetKey(poolKey, windowKey)) {
-      const msg = t('accounts.toggleNeedValidTarget');
-      accountsUiState.autoSwitchDraft.saveStatusKey = 'accounts.toggleNeedValidTarget';
-      accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-      if (status) status.textContent = msg;
-      accountsUiState.feedback = msg;
-      accountsUiState.feedbackTone = 'error';
-      renderAccountsOverviewSection();
-      return;
-    }
-    if (!(thresholdPct >= 1 && thresholdPct <= 95)) {
-      if (status) status.textContent = t('accounts.ruleThreshold');
-      return;
-    }
-    autoSwitchSaving = true;
-    accountsUiState.autoSwitchDraft.saving = true;
-    accountsUiState.mutationSeq += 1;
-    const button = el('btn-save-auto-switch');
-    if (button) button.disabled = true;
-    renderAccountsOverviewSection();
-    const out = await performAccountAction('update_auto_switch', {
-      config: { enabled, poolKey, metricMode, windowKey, thresholdPct, candidates }
-    });
-    autoSwitchSaving = false;
-    accountsUiState.autoSwitchDraft.saving = false;
-    if (button) button.disabled = false;
-    if (!out?.ok) {
-      autoSwitchDraftDirty = true;
-      accountsUiState.autoSwitchDraft.dirty = true;
-      accountsUiState.autoSwitchDraft.values = { enabled, poolKey, metricMode, windowKey, thresholdPct, candidates };
-      accountsUiState.autoSwitchDraft.saveStatusKey = 'prefs.saveError';
-      accountsUiState.autoSwitchDraft.saveErrorDetail = out?.error || t('accounts.actionFail');
-      renderAccountsOverviewSection();
-      return;
-    }
-    if (out.overview) {
-      accountsUiState.overview = out.overview;
-    }
-    autoSwitchDraftDirty = false;
-    accountsUiState.autoSwitchDraft.dirty = false;
-    accountsUiState.autoSwitchDraft.values = null;
-    const confirmedEnabled = Boolean(out.overview?.autoSwitch?.enabled ?? out.autoSwitch?.enabled ?? enabled);
-    accountsUiState.autoSwitchDraft.saveStatusKey = confirmedEnabled ? 'accounts.ruleSavedOn' : 'accounts.ruleSavedOff';
-    accountsUiState.autoSwitchDraft.saveErrorDetail = '';
-    accountsUiState.mutationSeq += 1;
-    renderAccountsOverviewSection();
-    if (confirmedEnabled) void syncQuotaFromHost(true, { manual: false });
-  });
   const btnQuotaBannerRestartInit = el('btn-quota-banner-restart');
   if (btnQuotaBannerRestartInit) {
     btnQuotaBannerRestartInit.hidden = true;
@@ -30926,16 +20636,10 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
 
   let quotaTickCounter = 0;
   let hasTriggeredInitialQuotaSync = false;
-  let autoSwitchWaitingIdle = false;
-  let autoSwitchDebounceTimer = null;
   function tick() {
     if (state.disposed || (globalThis.__AGContextMeterActiveHost && globalThis.__AGContextMeterActiveHost !== host)) {
       earlyForceDispose();
       return;
-    }
-    if (autoSwitchWaitingIdle && !hasActiveCompactionOrGeneration() && !quotaInFlightPromise) {
-      autoSwitchWaitingIdle = false;
-      void syncQuotaFromHost(true, { silent: true });
     }
     if (!host.isConnected) {
       ensureHostDocked();
@@ -30958,7 +20662,6 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
       const sameScreenSwitch = isSameScreenSessionSwitch(prevLayout, nextLayout, prevRoute, id);
       const cachedSnap = (sameScreenSwitch && id) ? readSessionSnapshotFromCache(id) : null;
       for (const controller of state.controllers) controller.abort(); state.controllers.clear(); state.generation++;
-if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggestion(true);
       if (timelineFetchController) {
         try { timelineFetchController.abort(); } catch { }
         timelineFetchController = null;
@@ -31029,12 +20732,8 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     const historyInView = !el('panel-tokens')?.hidden
       || (!el('panel')?.hidden && !isContextSettingsView && activeContextTab === 'speed');
     if (Date.now() - lastHistorySync > (historyInView ? 15000 : 60000)) {
-      const isInitialSync = lastHistorySync === 0;
       lastHistorySync = Date.now();
       void syncTokenHistoryFromHost(false);
-      if (!isInitialSync && activeContextTab === 'models' && !isContextSettingsView) {
-        void fetchAvailableModelsIfNeeded();
-      }
     }
     quotaTickCounter = (quotaTickCounter + 1) % 2;
     if (quotaTickCounter === 0) void maybeAutoCompact();
@@ -31148,10 +20847,7 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       if (n && Number(n.scrollTop) > 0) scrollTops[sId] = Number(n.scrollTop);
     }
     const openDrawers = [];
-    for (const btnId of [
-      'btn-toggle-details', 'btn-toggle-card-details', 'btn-toggle-unlock-details',
-      'btn-toggle-enhance-details', 'btn-toggle-proxy', 'btn-toggle-colors', 'btn-toggle-token-colors'
-    ]) {
+    for (const btnId of ['btn-toggle-rehydrate-details']) {
       if (el(btnId)?.getAttribute?.('aria-expanded') === 'true') {
         openDrawers.push(btnId);
       }
@@ -31175,17 +20871,7 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       browsePoolKey: quotaState.browsePoolKey || null,
       scrollTops,
       openDrawers,
-      drafts: {
-        proxyInputDirty: Boolean(proxyInputDirty),
-        proxyUrl: inputProxyUrl ? inputProxyUrl.value : null,
-        proxyBypass: inputProxyBypass ? inputProxyBypass.value : null,
-        ctxDraftDirty: Boolean(ctxDraftDirty),
-        ctxCustomValue: ctxCustomInput ? ctxCustomInput.value : null,
-        enhanceTierDirty: Boolean(enhanceTierDirty),
-        selectedEnhanceTier: selectedEnhanceTier ?? null,
-        enhanceTitleDirty: Boolean(enhanceTitleDirty),
-        enhanceTitleDraft: enhanceTitleDraft ?? null
-      }
+      drafts: {}
     };
   }
 
@@ -31207,31 +20893,6 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     if (saved.updatePopoverOpen && typeof showUpdatePopover === 'function') {
       showUpdatePopover(saved.updatePopoverTrigger || 'ctx');
     }
-    const d = saved.drafts || {};
-    if (d.proxyInputDirty) {
-      if (inputProxyUrl && typeof d.proxyUrl === 'string') inputProxyUrl.value = d.proxyUrl;
-      if (inputProxyBypass && typeof d.proxyBypass === 'string') inputProxyBypass.value = d.proxyBypass;
-      proxyInputDirty = true;
-      syncProxySaveButtonState();
-    }
-    if (d.ctxDraftDirty && ctxCustomInput && typeof d.ctxCustomValue === 'string') {
-      ctxCustomInput.value = d.ctxCustomValue;
-      ctxDraftDirty = true;
-    }
-    if (d.enhanceTierDirty && d.selectedEnhanceTier != null) {
-      selectedEnhanceTier = d.selectedEnhanceTier;
-      enhanceTierDirty = true;
-    }
-    if (d.enhanceTitleDirty && d.enhanceTitleDraft != null) {
-      enhanceTitleDraft = d.enhanceTitleDraft;
-      if (enhanceChineseTitleCheck && typeof d.enhanceTitleDraft === 'boolean') {
-        enhanceChineseTitleCheck.checked = d.enhanceTitleDraft;
-      }
-      enhanceTitleDirty = true;
-    }
-    if (d.enhanceTierDirty || d.enhanceTitleDirty) {
-      renderEnhanceSectionUI();
-    }
     if (saved.browsePoolKey) {
       quotaState.browsePoolKey = saved.browsePoolKey;
     }
@@ -31242,9 +20903,7 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     if (saved.openPanel && saved.openPanel !== 'none') {
       showPanel(saved.openPanel);
       if (saved.openPanel === 'context' && saved.activeContextTab) {
-        switchContextTab(saved.activeContextTab === 'settings' ? 'accounts' : saved.activeContextTab);
-      } else if (saved.openPanel === 'context' && saved.isContextSettingsView) {
-        switchContextTab('accounts');
+        switchContextTab('session');
       }
     }
     if (Array.isArray(saved.openDrawers)) {
@@ -31282,21 +20941,9 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     },
     theme: () => resolveTheme(),
     setTheme: mode => { currentThemeMode = mode; try { localStorage.setItem('ag_theme_mode', mode); } catch { }; applyTheme(); },
-    getCustomColors: () => ({ ...customColors }),
-    setCustomColor,
-    resetCustomColors,
-    resetHeatmapLevels,
-    getHeatPreset: () => heatPreset,
-    setHeatPreset,
     getHeatPalette: () => getEffectiveHeatmapScale(),
-    getActivePickerSlot: () => activePickerSlot,
-    openColorPicker,
-    closeColorPicker,
     applyTokenHistoryPayload,
-    applyPickerHex,
     setTokenHistoryForTest: payload => applyTokenHistoryPayload(payload),
-    getPlanDetailExpanded: () => planDetailExpanded,
-    setPlanDetailExpanded,
     switchTokenView,
     switchHeatView: view => switchHeatView(view),
     getActiveHeatView: () => activeHeatView,
@@ -31307,21 +20954,8 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     getLatestRelease: () => cachedLatestRelease,
     openGithubRepo: path => openGithubRepo(path),
     updateHeatTabThumb: () => updateHeatTabThumb(),
-    getPlanSettings: () => ({
-      country: ANTIGRAVITY_TOKEN_DATA.planStatus?.country || '未知',
-      subscriptionRegion: ANTIGRAVITY_TOKEN_DATA.planStatus?.subscriptionRegion || ANTIGRAVITY_TOKEN_DATA.planStatus?.region || '未知',
-      region: ANTIGRAVITY_TOKEN_DATA.planStatus?.region || '未知',
-      currency: ANTIGRAVITY_TOKEN_DATA.planStatus?.currency || 'USD',
-      currencySymbol: ANTIGRAVITY_TOKEN_DATA.planStatus?.currencySymbol || '$',
-      actualPricePaid: ANTIGRAVITY_TOKEN_DATA.planStatus?.actualPricePaid ?? null,
-      lastSaveResult
-    }),
-    setCountry: val => applyDirectCountrySelection(val),
-    setCurrency: val => applyDirectCurrencySelection(val),
     restoreSettingsFromHost,
     syncTokenHistoryFromHost,
-    launchCli: opts => triggerLaunchCli(opts),
-    getLastCliLaunchResult: () => lastCliLaunchResult,
     getTimelineWindow: () => {
       const w = computeTimelineWindow();
       return {
@@ -31351,22 +20985,13 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       activeSessionModelUnknown,
       activeSessionModelRole,
       activeSessionModelLabel,
-      selectedEditModelKey,
-      selectedProductKey,
       activeContextTab,
       isContextSettingsView,
-      draft: { ...ctxDraft },
-      contextPreferences: { ...contextPreferencesMap },
-      unlockStatus: currentUnlockStatus ? { ...currentUnlockStatus } : null,
-      pendingRestartVerification: pendingRestartVerification ? { ...pendingRestartVerification } : null,
       needsRestartAfterApply
     }),
     extractHostSelectedModelForTest: () => extractHostSelectedModel(),
     syncContextModelSelectionForTest: (nowMs = Date.now()) => {
       syncContextModelSelectionFromState();
-      renderCompactSessionCard();
-      const prod = getSelectedProductObj();
-      if (prod) renderModelDetailCard(prod);
       if (typeof renderQuotaBoard === 'function') renderQuotaBoard(Number.isFinite(nowMs) ? nowMs : Date.now(), { animate: false });
       return {
         activeSessionModelKey,
@@ -31378,74 +21003,29 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
         activeSessionModelLabel
       };
     },
-    setContextLatestForTest: (latestObj, configs = [], capabilitiesById = null) => {
-      if (capabilitiesById && typeof capabilitiesById === 'object') mergeCapabilitiesMapClient(capabilitiesById);
+    setContextLatestForTest: (latestObj, configs = []) => {
       if (Array.isArray(configs) && configs.length) state.cascadeModelConfigs = configs;
       state.latest = latestObj;
-      if (latestObj && (state.route || state.activeConversationId)) {
-        recordObservationFromSummary(latestObj, state.route || state.activeConversationId, { ts: latestObj.ts || Date.now() });
-      }
-      manualModelSelection = false;
       render();
-      return { activeSessionModelKey, activeSessionProductKey, selectedEditModelKey, selectedProductKey, draft: { ...ctxDraft } };
+      return { activeSessionModelKey, activeSessionProductKey };
     },
     setCustomThresholdsForTest: ({ warning, critical } = {}) => {
       state.customWarnThreshold = (warning != null && Number.isFinite(Number(warning))) ? Number(warning) : 75;
       state.customDangerThreshold = (critical != null && Number.isFinite(Number(critical))) ? Number(critical) : 90;
       render();
     },
-    setModelCapabilitiesForTest: (capabilitiesById) => {
-      mergeCapabilitiesMapClient(capabilitiesById);
-      if (!isContextSettingsView && activeContextTab === 'models') renderModelSettingsTab();
-    },
-    getBudgetTrackerTracesForTest: () => (budgetTracker && typeof budgetTracker.exportDiagnosticTraces === 'function')
-      ? budgetTracker.exportDiagnosticTraces()
-      : [],
     switchContextTabForTest: (tab) => switchContextTab(tab),
     openContextSettingsForTest: (opts) => openContextSettings(opts),
     setSpeedRecordsForTest: (records, calls = []) => {
       ANTIGRAVITY_TOKEN_DATA.speedRecords = Array.isArray(records) ? records : [];
       if (Array.isArray(calls)) state.sessionCalls = calls;
-      if (!isContextSettingsView && activeContextTab === 'speed') renderSpeedComparisonTab();
-      if (!isContextSettingsView && activeContextTab === 'models') renderModelSettingsTab();
     },
-    setRestartVerificationForTest: (ver, preSnapshot = null) => {
-      pendingRestartVerification = ver ? { ...ver } : null;
-      if (preSnapshot) preRestartSnapshot = preSnapshot;
-      if (!isContextSettingsView && activeContextTab === 'models') renderModelSettingsTab();
-    },
-    getKnownModelProductsForTest: () => getKnownModelProducts(),
-    refreshUnlockStatusForTest: () => refreshUnlockStatus(),
-    refreshEnhanceStatusForTest: () => refreshEnhanceStatus(),
     refreshRehydrateStatusForTest: () => refreshRehydrateStatus(),
     getRehydrateStateForTest: () => ({
       currentRehydrateStatus: currentRehydrateStatus ? { ...currentRehydrateStatus } : null
     }),
-    getEnhanceStateForTest: () => ({
-      currentBrandTitle,
-      selectedEnhanceTier,
-      enhanceTitleDraft,
-      enhanceTierDirty,
-      enhanceTitleDirty,
-      proxyInputDirty,
-      currentProxyEnabled,
-      hasPendingLsReload,
-      currentEnhanceStatus: currentEnhanceStatus ? { ...currentEnhanceStatus } : null
-    }),
-    getUnlockUiStateForTest: () => ({
-      hostSupportsRestart,
-      needsRestartAfterApply,
-      resultBoxDisplay: unlockResultBox?.style?.display || '',
-      resultRestartHidden: btnUnlockResultRestart ? btnUnlockResultRestart.hidden : null,
-      resultRetryHidden: btnUnlockResultRetry ? btnUnlockResultRetry.hidden : null,
-      resultManualHidden: unlockResultManual ? unlockResultManual.hidden : null,
-      headerRestartHidden: btnRestartHost ? btnRestartHost.hidden : null
-    }),
-    getContextScopeModeForTest: () => getContextScopeMode(),
-    setContextScopeModeForTest: mode => setScopeMode(mode),
-    getContextUnifiedPreferenceForTest: () => getContextUnifiedPreference(),
-    getPanelLanguage: () => getPanelLanguage(),
-    setPanelLanguage: (lang, opts) => applyPanelLanguage(lang, opts),
+    getPanelLanguage: () => 'zh-CN',
+    setPanelLanguage: () => Promise.resolve('zh-CN'),
     restoreSettingsForTest: () => restoreSettingsFromHost(),
     translateForTest: (key, vars) => t(key, vars),
     applyStaticTranslationsForTest: (rootNode) => applyStaticPanelTranslations(rootNode),
@@ -31653,13 +21233,6 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     promoteQueuedRequestForTest: (cascadeId, nowMs) => promoteQueuedPendingRequestToDispatched(cascadeId || state.route, nowMs),
     cancelOrEditQueuedRequestForTest: (reason) => cancelOrEditQueuedPendingRequest(reason),
     getPendingRequestStateForTest: () => state.livePendingRequest ? { ...state.livePendingRequest } : null,
-    speedAlgorithmForTest: () => speedAlgorithm,
-    setSpeedAlgorithmForTest: (alg) => {
-      speedAlgorithm = ['median', 'mean', 'composite'].includes(alg) ? alg : 'median';
-      return speedAlgorithm;
-    },
-    speedMetricValueForTest: (group) => speedMetricValue(group),
-    speedDisplayNameForTest: (group) => speedDisplayName(group),
     getSpeedPanelStateForTest: () => ({      badgeText: el('speed-badge')?.textContent || '',
       badgeColor: el('speed-badge')?.style?.color || '',
       boltColor: el('badge-speed-icon')?.style?.color || '',
@@ -31754,7 +21327,6 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       renderComposerStatusBar();
       renderTurnFooterStats();
     },
-    syncPricingCatalog: opts => triggerSyncPricingCatalog(opts),
     ensureComposerStatusBarMountedForTest: () => ensureComposerStatusBarMounted(),
     getComposerStatusBarStateForTest: () => {
       renderComposerStatusBar();
@@ -31786,7 +21358,6 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     },
     resolveFocusedSessionTargetForTest: () => resolveFocusedSessionTarget(),
     openDashboardInRightPanelForTest: () => openDashboardInRightPanel(),
-    openStandaloneBrowserPageForTest: () => openStandaloneBrowserPage(),
     getTurnFooterStatsForTest: () => {
       const footerNodes = Array.from(document.querySelectorAll?.('.ag-cm-turn-footer') || []);
       return {
@@ -31840,51 +21411,9 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       linkedDailyDate: cumLinkedDailyDate,
       pressEscape: () => escape({ key: 'Escape' })
     }),
-    setTokenAccountFilterForTest: (scopeKey) => {
-      activeTokenAccountFilter = scopeKey || 'all';
-      resetAccountScopedViewOffsets();
-      if (ANTIGRAVITY_TOKEN_DATA.rawPayload) applyTokenHistoryPayload(ANTIGRAVITY_TOKEN_DATA.rawPayload);
-      return activeTokenAccountFilter;
-    },
-    getRemoveAccountModalStateForTest: () => ({ ...(accountsUiState.removeModal || {}) }),
-    openRemoveAccountModalForTest: (acc) => openRemoveAccountModal(acc),
-    confirmRemoveAccountModalForTest: () => confirmRemoveAccountModal(),
-    closeRemoveAccountModalForTest: () => closeRemoveAccountModal(),
-    setAccountsOverviewForTest: (overview) => {
-      accountsUiState.overview = overview || null;
-      if (!autoSwitchDraftDirty) {
-        clearTransientAutoSwitchStatusKey();
-      }
-      renderAccountsOverviewSection();
-      return accountsUiState.overview;
-    },
-    getAccountsPanelStateForTest: () => ({
-      activeFilter: activeTokenAccountFilter,
-      filterOptions: Array.from(el('token-account-select')?.children || []).map(o => ({ val: o.value, label: o.textContent })),
-      scopeNote: el('token-account-scope-note')?.textContent || '',
-      feedback: accountsUiState.feedback || '',
-      feedbackTone: accountsUiState.feedbackTone || 'info',
-      accountCount: el('quota-accounts-list')?.children?.length || 0,
-      compareCount: el('quota-compare-list')?.children?.length || 0,
-      autoSwitchStatus: el('auto-switch-status-pill')?.textContent || '',
-      keepaliveStatus: el('keepalive-status-pill')?.textContent || ''
-    }),
     getSettingsRouteStateForTest: () => ({
       ...settingsRouteState,
       hostState: hostSettingsCtrl?.getStateForTest?.() || null
-    }),
-    getAccountsTabStateForTest: () => ({
-      activeContextTab,
-      activeEmail: accountsUiState.overview?.activeAccountEmail || null,
-      autoSwitchEnabled: Boolean(accountsUiState.overview?.autoSwitch?.enabled),
-      autoSwitchStatus: accountsUiState.overview?.autoSwitchStatus || null,
-      draftDirty: Boolean(autoSwitchDraftDirty),
-      saving: Boolean(autoSwitchSaving),
-      mutationSeq: accountsUiState.mutationSeq,
-      tabAccountCount: el('ctx-accounts-list')?.children?.length || 0,
-      tabAutoSwitchStatus: el('ctx-autoswitch-status-pill')?.textContent || '',
-      tabMainPoolModel: el('ctx-pools-cur-model')?.textContent || '',
-      tabOtherPoolsCount: el('ctx-pools-others-list')?.children?.length || 0
     }),
     getConversationScopeStateForTest: () => ({
       layout: state.layout || parseConversationLayout(),
@@ -32036,7 +21565,6 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     toggleRadialMenuForTest: (mode, anchorNode) => toggleRadialMenu(mode, anchorNode),
     closeRadialMenuForTest: (immediate) => closeRadialMenu(Boolean(immediate)),
     computeRadialGeometryForTest: (mode, rect, vw, vh) => computeRadialGeometry(mode, rect, vw, vh),
-    switchCockpitAuditTabForTest: (tabName) => switchCockpitAuditTab(tabName),
     getSessionDashboardStateForTest: () => ({
       widthTier: el('panel')?.getAttribute?.('data-ctx-width-tier') || state.ctxWidthTier,
       ovTitle: el('ctx-ov-title')?.textContent || '',
@@ -32051,13 +21579,7 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       zerosExpanded: Boolean(state.ctxZerosExpanded),
       mainSegmentsCount: el('ctx-main-segments')?.children?.length || 0,
       unaccountedHidden: Boolean(el('ctx-main-unaccounted')?.hidden),
-      treeMode: state.ctxTreeMode,
       compareBase: state.ctxCompareBase,
-      cockpitTab: state.ctxCockpitTab || 'tree',
-      previewTitle: el('ctx-comp-preview-title')?.textContent || '',
-      previewEntriesCount: el('ctx-comp-preview-body')?.children?.length || 0,
-      treeNodes: Array.from(el('ctx-composition-tree-list')?.children || []).map(n => n.getAttribute?.('data-tree-cat')).filter(Boolean),
-      auditPills: Array.from(el('ctx-audit-quick-pills')?.children || []).map(b => b.textContent),
       marketplaceActive: host.getAttribute?.('data-marketplace-active') === 'true'
     }),
     getCockpitLayoutStateForTest: () => (typeof getCockpitLayout === 'function' ? getCockpitLayout() : null),
@@ -32089,13 +21611,7 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       };
     },
     getModule3WidgetsStateForTest: () => ({
-      traceRows: el('ctx-trace-stream-list')?.children?.length || 0,
-      traceGanttBars: el('ctx-trace-gantt-svg')?.querySelectorAll?.('[data-trace-node-id]')?.length || 0,
-      kpiPills: Array.from(el('ctx-kpi-link-pills')?.children || []).map(b => b.textContent),
-      tokenDonutSegs: el('ctx-token-donut-svg')?.children?.length || 0,
-      fileRadarRows: el('ctx-file-radar-list')?.children?.length || 0,
-      cmdAuditRows: el('ctx-cmd-audit-list')?.children?.length || 0,
-      collabEmptyHidden: Boolean(el('ctx-collab-empty')?.hidden)
+      tokenDonutSegs: el('ctx-token-donut-svg')?.children?.length || 0
     }),
     getCrossSessionInsightsStateForTest: () => ({
       selectedDate: state.csiSelectedDate,
@@ -32111,30 +21627,6 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       renderContextTrendCard({ force: true });
       renderSessionBentoSections({ force: true });
       renderSessionTimeline();
-    },
-    getPlanDetailTextStateForTest: () => {
-      const readTxt = (node) => {
-        if (!node) return '';
-        if (node.textContent) return String(node.textContent);
-        if (Array.isArray(node.children) && node.children.length) {
-          return node.children.map(readTxt).filter(Boolean).join(' ').trim();
-        }
-        return '';
-      };
-      return {
-        summaryText: readTxt(el('plan-summary-text')),
-        priceVal: readTxt(el('plan-summary-price-val')),
-        priceCny: readTxt(el('plan-summary-price-cny')),
-        tierLabel: readTxt(el('direct-tier-label')),
-        tierTag: readTxt(el('p-det-tier-tag')),
-        regionLabel: readTxt(el('direct-region-label')),
-        priceDetail: readTxt(el('p-det-price')),
-        priceTag: readTxt(el('p-det-price-tag')),
-        specsText: readTxt(el('p-det-tier-specs')),
-        promptCredits: readTxt(el('p-det-prompt-credits')),
-        flowCredits: readTxt(el('p-det-flow-credits')),
-        updatedText: readTxt(el('p-det-time'))
-      };
     },
     getDefaultViewPrefsStateForTest: () => ({
       current: collectCurrentViewPrefs(),
@@ -32153,7 +21645,6 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       auxWidthPx,
       auxResizerHidden: Boolean(el('dock-aux-resizer')?.hidden),
       auxSessionLabel: el('dock-aux-session-label')?.textContent || '',
-      lastPreciseDashboardUrl,
       feedbackText: el('dock-open-feedback')?.textContent || '',
       fallbackActionsHidden: Boolean(el('dock-fallback-actions')?.hidden),
       auxContainerFound: Boolean(findAuxSidebarContainer())
@@ -32162,13 +21653,11 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     setAuxCollapsedForTest: (col, opts = {}) => setAuxCollapsed(col, opts),
     resizeAuxPanelForTest: (px, opts = {}) => applyAuxWidthPx(px, opts),
     cleanupLegacyModelPickerForTest: () => cleanupLegacyModelPickerArtifacts(),
-    setNextPromptEnabledForTest: (enabled) => setNextPromptEnabledState(enabled === true, { persist: false }),
     setAllowBetaUpdatesForTest: (enabled) => setAllowBetaUpdatesState(enabled === true, { persist: false }),
     getStrictUpdateState: () => recomputeStrictUpdateState(),
     getUpdateStateForTest: () => ({
       ...recomputeStrictUpdateState(),
       allowBetaUpdates: Boolean(allowBetaUpdates),
-      nextPromptEnabled: Boolean(nextPromptEnabled),
       hasCachedRelease: Boolean(cachedLatestRelease)
     }),
     setBackendStatusForTest: (patch = {}) => {
@@ -32191,34 +21680,12 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
     getHostSettingsStateForTest: () => (hostSettingsCtrl ? hostSettingsCtrl.getStateForTest() : null),
     syncHostSettingsForTest: () => (hostSettingsCtrl ? hostSettingsCtrl.syncModalMount() : false),
     applyInheritedHotReloadStateForTest: (saved) => applyInheritedHotReloadState(saved),
-    maybeRequestNextPromptForTest: (opts = {}) => (typeof maybeRequestNextPromptPrediction === 'function' ? maybeRequestNextPromptPrediction(opts) : Promise.resolve({ skipped: true })),
-    acceptNextPromptForTest: (comp = null) => (typeof acceptNextPromptIntoComposer === 'function' ? acceptNextPromptIntoComposer(comp) : false),
-    dismissNextPromptForTest: (invalidate = true) => (typeof dismissNextPromptSuggestion === 'function' ? dismissNextPromptSuggestion(invalidate) : undefined),
-    getNextPromptStateForTest: () => ({
-      enabled: Boolean(nextPromptEnabled),
-      inFlight: Boolean(nextPromptState?.inFlight),
-      suggestion: nextPromptState?.suggestion || '',
-      routeId: nextPromptState?.routeId || null,
-      turnKey: nextPromptState?.turnKey || null,
-      model: nextPromptState?.model || null,
-      ghostHidden: Boolean(!nextPromptState?.ghostEl || nextPromptState.ghostEl.hidden),
-      isComposing: Boolean(nextPromptState?.isComposing)
-    }),
-    getLiveAutoSwitchGuardState,
-    showAutoSwitchPreRestartNotice,
-    clearAutoSwitchPreRestartNotice: clearAutoSwitchFloatingNotice,
-    getAutoSwitchNoticeStateForTest: () => ({ ...autoSwitchLastNoticeState }),
     isDisposedForTest: () => Boolean(state.disposed),
     dispose() {
-      clearAutoSwitchFloatingNotice();
-      try { autoSwitchFloatingNoticeEl?.remove?.(); } catch { }
-      autoSwitchFloatingNoticeEl = null;
       cancelClosePanelPicker();
       if (state.radialCloseTimer) { clearTimeout(state.radialCloseTimer); state.radialCloseTimer = null; }
       if (state.radialAlignTimer) { clearTimeout(state.radialAlignTimer); state.radialAlignTimer = null; }
-      if (state.orbCliFeedbackTimer) { clearTimeout(state.orbCliFeedbackTimer); state.orbCliFeedbackTimer = null; }
       if (state.orbSwapAnimTimer) { clearTimeout(state.orbSwapAnimTimer); state.orbSwapAnimTimer = null; }
-      state.orbCliFeedbackUntil = 0;
       state.orbLinkedPanel = null;
       state.orbOverrideForTest = null;
       clearBadgeLongPress();
@@ -32226,7 +21693,6 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       saveDefaultFeedbackTimers.clear();
       earlyForceDispose();
       clearQuotaTimers();
-      if (autoSwitchDebounceTimer) { clearTimeout(autoSwitchDebounceTimer); autoSwitchDebounceTimer = null; }
       if (nsHostToastTimer) { clearTimeout(nsHostToastTimer); nsHostToastTimer = null; }
       clearInterval(timer);
       sessionSnapshotCache.clear();
@@ -32261,13 +21727,11 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       try { document.getElementById('ag-topbar-host-fix')?.remove?.(); } catch { }
       turnFooterScopeState.clear();
       cleanupLegacyModelPickerArtifacts();
-      if (typeof disposeNextPrompt === 'function') disposeNextPrompt();
       disposeRadialTopLayer();
       composerSummary?.remove?.();
       host.remove();
     }
   };
-  syncPanelLanguageButtons(currentPanelLanguage);
   if (el('v-tokens')) el('v-tokens').textContent = formatDisplayVersion(METER_RENDERER_VERSION);
   syncDockPositionUi();
   syncQuotaWindowModeUi();
@@ -32275,9 +21739,7 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
   syncRadialOrbHiddenUi();
   if (el('chk-show-composer-quota')) el('chk-show-composer-quota').checked = showComposerQuotaSummary;
   cleanupLegacyModelPickerArtifacts();
-  if (el('chk-next-prompt-enabled')) el('chk-next-prompt-enabled').checked = nextPromptEnabled;
   if (el('chk-show-turn-footer-stats')) el('chk-show-turn-footer-stats').checked = showTurnFooterStats;
-  if (typeof bindNextPromptComposerListeners === 'function') bindNextPromptComposerListeners();
   applyStaticPanelTranslations(shadow);
   if (radialShadow) {
     applyStaticPanelTranslations(radialShadow);
@@ -32297,14 +21759,8 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
       activeDisposers.add(() => window?.removeEventListener?.('resize', onComposerResize));
     }
   } catch { }
-  refreshRegionPresetSelectOptions();
-  renderEnhanceSectionUI();
   if (typeof initSessionCockpitGrid === 'function') initSessionCockpitGrid();
   if (typeof initTrendPulseControls === 'function') initTrendPulseControls();
-  if (typeof initContextInspectorControls === 'function') initContextInspectorControls();
-  if (typeof initExecutionTraceControls === 'function') initExecutionTraceControls();
-  if (typeof initAgentCollabHubControls === 'function') initAgentCollabHubControls();
-  if (typeof initAuditWidgetsControls === 'function') initAuditWidgetsControls();
   if (typeof initCrossSessionInsightsControls === 'function') initCrossSessionInsightsControls();
   hostSettingsCtrl?.start?.();
   if (inheritedHotReloadState) {

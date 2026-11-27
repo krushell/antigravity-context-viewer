@@ -6,9 +6,6 @@ const {
   analyzeSteps,
   measure,
   calculateReferenceModelCost,
-  resolveEffectivePlanStatus,
-  SUBSCRIPTION_REGIONS_PRESET,
-  findRegionPreset,
   convertToCNY,
   getLvlForRange,
   getDailyModelCost,
@@ -24,26 +21,8 @@ const {
   formatTokensK,
   isValidSpeedSample,
   computeMedian,
-  parseSpeedDateRange,
-  summarizeSpeedByModel,
-  summarizeSessionRequestCosts,
-  MAX_SPEED_SAMPLES_PER_MODEL
+  summarizeSessionRequestCosts
 } = require('./meter-core');
-
-test('all-history speed compares more than 200 samples and custom dates are inclusive', () => {
-  const date = (day, hour = 0) => +new Date(2026, 10, day, hour);
-  const model = { status: 'final', modelExactId: 'gemini-3.8-flash', outputTokens: 200, durationSec: 5 };
-  const calls = Array.from({ length: 251 }, (_, i) => ({
-    ...model, callId: `sample-${i}`, timestamp: i < 250 ? date(23, 15) + i : date(24)
-  }));
-  const range = parseSpeedDateRange({ start: '2026-11-23', end: '2026-11-23' });
-  assert.equal(range.startMs, date(23));
-  assert.equal(range.endMs, date(24));
-  assert.equal(parseSpeedDateRange({ start: '2026-11-31', end: '2026-12-01' }), null);
-  assert.equal(summarizeSpeedByModel(calls, { days: 'all', fullHistory: true })[0].count, 251);
-  assert.equal(summarizeSpeedByModel(calls, { ...range, fullHistory: true })[0].count, 250);
-  assert.equal(summarizeSpeedByModel(calls, { days: '1', nowMs: date(24, 16), calendarDays: true, fullHistory: true })[0].count, 1);
-});
 
 test('request cost sums known rates and reports cache savings and unavailable prices separately', () => {
   const known = { model: 'gemini-3.8-flash', inputTokens: 1000, cacheReadTokens: 2000, outputTokens: 100, status: 'final' };
@@ -629,73 +608,6 @@ test('calculateReferenceModelCost: hybrid mode subtracts known usage without dou
   assert.equal(res.hybrid.combinedTotalUSD, 0.1138);
 });
 
-test('resolveEffectivePlanStatus: actual live values strictly take priority over custom settings', () => {
-  const live = {
-    status: 'identified',
-    tierKey: 'pro',
-    tierName: 'Google AI Pro',
-    email: 'user@example.com',
-    region: '日本 (JP)',
-    actualPricePaid: 0, // 0 元促销是有效实际值
-    officialPriceMonthly: 19.99,
-    currency: 'USD',
-    billingCycle: '月付'
-  };
-
-  const custom = {
-    email: 'user@example.com',
-    region: '中国香港 (HK)',
-    actualPricePaid: 19.99,
-    customNote: '促销备注'
-  };
-
-  const effective = resolveEffectivePlanStatus(live, custom);
-  // 实际值优先：地区为日本，实付为 0
-  assert.equal(effective.region, '日本 (JP)');
-  assert.equal(effective.regionSource, 'live');
-  assert.equal(effective.actualPricePaid, 0);
-  assert.equal(effective.priceSource, 'live');
-  assert.equal(effective.customNote, '促销备注'); // 备注仅作为展示旁注
-});
-
-test('resolveEffectivePlanStatus: fallback to custom when live is unknown and enforces account isolation', () => {
-  const live = {
-    status: 'identified',
-    tierKey: 'pro',
-    tierName: 'Google AI Pro',
-    email: 'current@example.com',
-    region: '未知',
-    actualPricePaid: null,
-    officialPriceMonthly: 19.99
-  };
-
-  // 1) 账号匹配时：采用自定义手填
-  const customMatched = {
-    email: 'current@example.com',
-    region: '新加坡 (SG)',
-    actualPricePaid: 21.50,
-    currency: 'USD',
-    billingCycle: '月付'
-  };
-  const effMatched = resolveEffectivePlanStatus(live, customMatched);
-  assert.equal(effMatched.region, '新加坡 (SG)');
-  assert.equal(effMatched.regionSource, 'custom');
-  assert.equal(effMatched.actualPricePaid, 21.5);
-  assert.equal(effMatched.priceSource, 'custom');
-
-  // 2) 账号不匹配时：绝不继承其他账号设置
-  const customOtherAccount = {
-    email: 'other@example.com',
-    region: '新加坡 (SG)',
-    actualPricePaid: 21.50
-  };
-  const effUnmatched = resolveEffectivePlanStatus(live, customOtherAccount);
-  assert.equal(effUnmatched.region, '未知');
-  assert.equal(effUnmatched.regionSource, 'unknown');
-  assert.equal(effUnmatched.actualPricePaid, null);
-  assert.equal(effUnmatched.priceSource, 'official_reference');
-});
-
 test('quarantineSyntheticCalls: isolates synthetic test items into quarantine file leaving production ledger clean', () => {
   const fs = require('fs');
   const os = require('os');
@@ -773,283 +685,15 @@ test('calculateReferenceModelCost: hybrid mode with full coverage has zero resid
   assert.equal(res.hybrid.residualTokensBreakdown.output, 0);
 });
 
-test('resolveEffectivePlanStatus: free/promotional users correctly display 0 paid and acquisition source without infinite ratio', () => {
-  const live = {
-    status: 'identified',
-    tierKey: 'pro',
-    tierName: 'Google AI Pro',
-    email: 'student@example.com',
-    region: '未知',
-    actualPricePaid: null,
-    officialPriceMonthly: 19.99
-  };
-
-  const custom = {
-    email: 'student@example.com',
-    acquisitionSource: 'student_offer',
-    isZeroExtraCost: true,
-    actualPricePaid: 0,
-    currency: 'CNY',
-    validEndDate: '2027-01-01',
-    customNote: '2026 学生优惠'
-  };
-
-  const effective = resolveEffectivePlanStatus(live, custom);
-  assert.equal(effective.actualPricePaid, 0);
-  assert.equal(effective.isZeroExtraCost, true);
-  assert.equal(effective.currency, 'CNY');
-  assert.equal(effective.currencySymbol, '¥');
-  assert.equal(effective.acquisitionSource, 'student_offer');
-  assert.match(effective.acquisitionSourceName, /学生认证优惠/);
-  assert.match(effective.priceRangeNote, /¥0/);
-  assert.equal(effective.isExpired, false);
-
-  // 测试已到期状态
-  const expiredCustom = {
-    ...custom,
-    validEndDate: '2025-01-01' // 历史已到期
-  };
-  const effExpired = resolveEffectivePlanStatus(live, expiredCustom);
-  assert.equal(effExpired.isExpired, true);
-  assert.match(effExpired.priceRangeNote, /权益已到期/);
+test('CNY currency conversion matches built-in rates', () => {
+  assert.equal(convertToCNY(19.99, 'USD'), 134.33);
+  assert.equal(convertToCNY(2900, 'JPY'), 123.25);
+  assert.equal(convertToCNY(158, 'HKD'), 135.41);
+  assert.equal(convertToCNY(10, 'EUR'), 75.2);
+  assert.equal(convertToCNY(10, 'GBP'), 87.5);
+  assert.equal(convertToCNY(100, 'TWD'), 21);
 });
 
-
-test('subscription regions preset and CNY currency conversion match market rates', () => {
-  assert.ok(SUBSCRIPTION_REGIONS_PRESET.length >= 15);
-
-  // 地区查询与别名识别
-  const us = findRegionPreset('美国');
-  assert.equal(us.id, 'US');
-  assert.equal(us.currency, 'USD');
-  assert.equal(us.monthlyPrice, 19.99);
-
-  const tr = findRegionPreset('土耳其');
-  assert.equal(tr.id, 'TR');
-  assert.equal(tr.currency, 'TRY');
-
-  const hk = findRegionPreset('港区');
-  assert.equal(hk.id, 'HK');
-  assert.equal(hk.currency, 'HKD');
-
-  const jp = findRegionPreset('日本');
-  assert.equal(jp.id, 'JP');
-  assert.equal(jp.currency, 'JPY');
-
-  const ng = findRegionPreset('尼日利亚');
-  assert.equal(ng.id, 'NG');
-  assert.equal(ng.currency, 'NGN');
-
-  // 汇率换算折合人民币核验
-  // 19.99 USD * 6.72 = 134.33
-  const cnyUS = convertToCNY(19.99, 'USD', '美国');
-  assert.equal(cnyUS, 134.33);
-
-  // 2900 JPY * 0.0425 = 123.25
-  const cnyJP = convertToCNY(2900, 'JPY', '日本');
-  assert.equal(cnyJP, 123.25);
-
-  // 158 HKD * 0.857 = 135.41
-  const cnyHK = convertToCNY(158, 'HKD', '中国香港');
-  assert.equal(cnyHK, 135.41);
-
-  // 869.99 TRY * 0.133 = 115.71
-  const cnyTR = convertToCNY(869.99, 'TRY', '土耳其');
-  assert.equal(cnyTR, 115.71);
-
-  // 28500 NGN * 0.0042 = 119.70
-  const cnyNG = convertToCNY(28500, 'NGN', '尼日利亚');
-  assert.equal(cnyNG, 119.7);
-});
-
-test('resolveEffectivePlanStatus: calculates CNY price and displays bracketed conversion', () => {
-  const live = {
-    status: 'identified',
-    tierKey: 'pro',
-    tierName: 'Google AI Pro',
-    email: 'user@example.com',
-    region: '未知',
-    actualPricePaid: null
-  };
-
-  const custom = {
-    email: 'user@example.com',
-    region: '日本 (JP)',
-    actualPricePaid: 2900,
-    currency: 'JPY',
-    billingCycle: '月付'
-  };
-
-  const effective = resolveEffectivePlanStatus(live, custom);
-  assert.equal(effective.region, '日本 (JP)');
-  assert.equal(effective.actualPricePaid, 2900);
-  assert.equal(effective.currency, 'JPY');
-  assert.equal(effective.currencySymbol, '¥');
-  assert.equal(effective.actualPricePaidCNY, 123.25);
-  assert.equal(effective.cnyFormatted, '折合 ≈ ¥123.3 CNY');
-  assert.match(effective.priceRangeNote, /¥2900/);
-  assert.match(effective.priceRangeNote, /折合 ≈ ¥123.3/);
-});
-
-test('plugin settings persistence: distinct country, subscriptionRegion, currency, legacy migration, corruption recovery, and failure feedback', () => {
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
-  const {
-    loadCustomPlanSettings,
-    savePluginSettings,
-    getPluginSettings
-  } = require('./meter-collector');
-
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-settings-test-'));
-  try {
-    // 1. 保存三项独立设置：国家 (美国)、订阅地区 (韩国)、币种 (KRW)
-    const saveRes = savePluginSettings({
-      email: 'user@example.com',
-      customPlan: {
-        country: '美国 (US)',
-        subscriptionRegion: '韩国 (KRW)',
-        currency: 'KRW',
-        actualPricePaid: 29000,
-        billingCycle: '月付'
-      }
-    }, { agDir: tmpDir });
-
-    assert.equal(saveRes.ok, true);
-    assert.equal(saveRes.planStatus.country, '美国 (US)');
-    assert.equal(saveRes.planStatus.subscriptionRegion, '韩国 (KRW)');
-    assert.equal(saveRes.planStatus.region, '韩国 (KRW)');
-    assert.equal(saveRes.planStatus.currency, 'KRW');
-    assert.equal(saveRes.planStatus.currencySymbol, '₩');
-
-    // 2. 重启后读取（含未识别邮箱时通过 default / lastAccount 恢复）
-    const loadedNoEmail = getPluginSettings({ agDir: tmpDir });
-    assert.equal(loadedNoEmail.ok, true);
-    assert.equal(loadedNoEmail.customPlan.country, '美国 (US)');
-    assert.equal(loadedNoEmail.customPlan.subscriptionRegion, '韩国 (KRW)');
-    assert.equal(loadedNoEmail.customPlan.currency, 'KRW');
-
-    // 3. 单独修改币种为 AUD，验证国家与订阅地区不被覆盖
-    const saveCurOnly = savePluginSettings({
-      email: 'user@example.com',
-      customPlan: {
-        currency: 'AUD',
-        actualPricePaid: 32.99
-      }
-    }, { agDir: tmpDir });
-    assert.equal(saveCurOnly.ok, true);
-    assert.equal(saveCurOnly.planStatus.country, '美国 (US)');
-    assert.equal(saveCurOnly.planStatus.subscriptionRegion, '韩国 (KRW)');
-    assert.equal(saveCurOnly.planStatus.currency, 'AUD');
-    assert.equal(saveCurOnly.planStatus.currencySymbol, 'AU$');
-
-    // 4. 兼容旧配置（仅含 region、含无效币种与非法价格）
-    const cfgFile = path.join(tmpDir, 'custom_plan_v1.json');
-    fs.writeFileSync(cfgFile, JSON.stringify({
-      version: '1.0.0',
-      accounts: {
-        default: {
-          region: '澳大利亚 (AUD)',
-          currency: 'INVALID_CURRENCY_CODE',
-          actualPricePaid: 'not-a-number'
-        }
-      }
-    }), 'utf8');
-    const legacyLoaded = getPluginSettings({ agDir: tmpDir });
-    assert.equal(legacyLoaded.customPlan.region, '澳大利亚 (AUD)');
-    assert.equal(legacyLoaded.customPlan.subscriptionRegion, '澳大利亚 (AUD)');
-    assert.equal(legacyLoaded.customPlan.currency, undefined);
-    const resolvedLegacy = resolveEffectivePlanStatus(null, legacyLoaded.customPlan);
-    assert.equal(resolvedLegacy.currency, 'AUD');
-    assert.equal(resolvedLegacy.actualPricePaid, 32.99);
-
-    // 5. 配置文件损坏时自动隔离备份并恢复默认结构
-    fs.writeFileSync(cfgFile, '{corrupted json content!!!', 'utf8');
-    const corruptLoaded = loadCustomPlanSettings(tmpDir);
-    assert.equal(corruptLoaded.recoveredFromCorruption, true);
-    assert.ok(fs.existsSync(path.join(tmpDir, 'custom_plan_v1.corrupt.bak.json')));
-
-    // 6. 保存失败时返回真实错误反馈（将目标文件位置建为目录以触发写入失败）
-    const badDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-settings-fail-'));
-    fs.mkdirSync(path.join(badDir, 'custom_plan_v1.json'), { recursive: true });
-    const failRes = savePluginSettings({
-      customPlan: { country: '日本 (JP)', subscriptionRegion: '日本 (JP)', currency: 'JPY' }
-    }, { agDir: badDir });
-    assert.equal(failRes.ok, false);
-    assert.match(failRes.error, /目录|失败/);
-    fs.rmSync(badDir, { recursive: true, force: true });
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test('CLI resolution & workspace handling: Chinese/space paths, fallback directory, and missing CLI error feedback', async () => {
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
-  const { pathToFileURL } = require('node:url');
-  const {
-    resolveCliExecutable,
-    resolveCliWorkspace,
-    launchCliSession
-  } = require('./meter-collector');
-
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-cli-test-'));
-  try {
-    // 1. 创建含中文与空格的项目目录及模拟 CLI 文件
-    const cnSpaceDir = path.join(tmpRoot, '测试 项目 (中文 Space Dir)');
-    fs.mkdirSync(cnSpaceDir, { recursive: true });
-    const fakeCli = path.join(tmpRoot, 'agy.exe');
-    fs.writeFileSync(fakeCli, 'fake-binary', 'utf8');
-
-    // 2. 验证显式传入及 file:// URI 编码的中文空格路径解析
-    const encodedUri = pathToFileURL(cnSpaceDir).href;
-    const wsFromUri = await resolveCliWorkspace({ cwd: encodedUri });
-    assert.equal(wsFromUri.ok, true);
-    assert.equal(wsFromUri.cwd, cnSpaceDir);
-
-    // 3. 验证 dryRun 启动命令组装与参数传递
-    const dryRes = await launchCliSession({
-      cliPath: fakeCli,
-      cwd: cnSpaceDir,
-      model: 'gemini-3.8-flash-high',
-      args: ['--continue'],
-      dryRun: true
-    });
-    assert.equal(dryRes.ok, true);
-    assert.equal(dryRes.exePath, fakeCli);
-    assert.equal(dryRes.cwd, cnSpaceDir);
-    assert.deepEqual(dryRes.args, ['--model', 'gemini-3.8-flash-high', '--continue']);
-
-    // 4. 验证 CLI 不存在时的明确报错反馈
-    const missingCliPath = path.join(tmpRoot, 'nonexistent-dir', 'missing-agy.exe');
-    const missingRes = await launchCliSession({
-      cliPath: missingCliPath,
-      cwd: cnSpaceDir
-    });
-    assert.equal(missingRes.ok, false);
-    assert.equal(missingRes.code, 'CLI_NOT_FOUND');
-    assert.match(missingRes.error, /不存在|不可用/);
-
-    // 5. 验证未打开项目时的默认目录回退
-    const fallbackWs = await resolveCliWorkspace({
-      cascadeId: '00000000-0000-0000-0000-000000000000',
-      agDir: tmpRoot,
-      appDataDir: tmpRoot,
-      configDir: tmpRoot,
-      defaultDir: cnSpaceDir
-    });
-    assert.equal(fallbackWs.ok, true);
-    assert.equal(fallbackWs.cwd, cnSpaceDir);
-    assert.equal(fallbackWs.source, 'default_fallback');
-  } finally {
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
-});
-
-// ============================================================================
-// 错误分类与状态识别行为测试
-// ============================================================================
 test('server explicit quota error classifies as quota_exhausted with affected model info', () => {
   const d = entry({ inputTokens: 5000 });
   d.chatModel.modelDisplayName = 'Gemini 4 Argon (High)';
@@ -1531,7 +1175,7 @@ test('产品分组严守档位白名单、不破坏 Carbon/Argon 与代际，且
   assert.equal(normalizeModelId('gemini-3.1-pro-high'), 'gemini-3.1-pro-preview');
 });
 
-test('formatTokensK 与速度统计纯函数：中位数、样本数、无效样本排除与 200 条上限', () => {
+test('formatTokensK 与单轮速度统计纯函数：中位数与无效样本排除', () => {
   assert.equal(formatTokensK(512000), '512K');
   assert.equal(formatTokensK(256000), '256K');
   assert.equal(formatTokensK(786432), '786.4K');
@@ -1548,42 +1192,6 @@ test('formatTokensK 与速度统计纯函数：中位数、样本数、无效样
   assert.equal(isValidSpeedSample({ status: 'final', isSynthetic: true, outputTokens: 100, durationSec: 2 }), false);
   assert.equal(isValidSpeedSample({ status: 'final', outputTokens: 0, durationSec: 2 }), false);
   assert.equal(isValidSpeedSample({ status: 'final', outputTokens: 100, durationSec: 0 }), false);
-
-  const now = Date.parse('2026-11-13T12:00:00Z');
-  const calls = [
-    // 模型 A: 2 条有效样本 + 1 条无效估算（排除）+ 1 条缺失 ttft（保持 null）
-    { callId: 'a1', modelExactId: 'gemini-4-hydrogen-low', modelLabel: 'Gemini 4 Hydrogen (Low)', status: 'final', outputTokens: 100, durationSec: 2, tps: 50, timestamp: now - 1000 },
-    { callId: 'a2', modelExactId: 'gemini-4-hydrogen-low', modelLabel: 'Gemini 4 Hydrogen (Low)', status: 'final', outputTokens: 200, durationSec: 2, tps: 100, ttftSec: 0.8, timestamp: now - 500 },
-    { callId: 'a-est', modelExactId: 'gemini-4-hydrogen-low', modelLabel: 'Gemini 4 Hydrogen (Low)', status: 'final', isEstimated: true, outputTokens: 500, durationSec: 1, tps: 500, timestamp: now - 200 }
-  ];
-  // 模型 B: 205 条样本（最旧 5 条 tps=10 应被 200 条上限裁掉，最近 200 条 tps=80）
-  for (let i = 0; i < 205; i++) {
-    const isOld = i < 5;
-    calls.push({
-      callId: `b-${i}`,
-      modelExactId: 'claude-sonnet-4-6',
-      modelLabel: 'Claude Sonnet 4.6',
-      status: 'final',
-      outputTokens: isOld ? 20 : 160,
-      durationSec: 2,
-      tps: isOld ? 10 : 80,
-      ttftSec: 1.2,
-      timestamp: now - (205 - i) * 1000
-    });
-  }
-
-  assert.equal(MAX_SPEED_SAMPLES_PER_MODEL, 200);
-  const summary = summarizeSpeedByModel(calls, { nowMs: now });
-  const rowA = summary.find(r => r.modelExactId === 'gemini-4-hydrogen-low');
-  const rowB = summary.find(r => r.modelExactId === 'claude-sonnet-4-6');
-  assert.ok(rowA && rowB);
-  assert.equal(rowA.count, 2);
-  assert.equal(rowA.lowSample, true);
-  assert.equal(rowA.medianTps, 75);
-  assert.equal(rowA.medianTtft, 0.8); // 缺失 ttft 的 a1 不补零，仅按有效 ttft 计算
-  assert.equal(rowB.count, 200);
-  assert.equal(rowB.lowSample, false);
-  assert.equal(rowB.medianTps, 80);
 });
 
 test('groupModelProduct: Hydrogen 与 Hydrogen (XHigh) 归入同一模型产品，Carbon/Argon/Orchestrator 保持独立', () => {
@@ -3969,13 +3577,7 @@ test('ELV-83: parseUserPlanStatus、resolveEffectivePlanStatus 与严格 allowed
   assert.equal(ultraFeedbackPlan.tierId, 'g1-ultra-tier');
   assert.equal(ultraFeedbackPlan.teamsTier, 'TEAMS_TIER_PRO');
 
-  const effLive = resolveEffectivePlanStatus(ultraFeedbackPlan, { subscriptionRegion: '美国 (US)' });
-  assert.equal(effLive.teamsTier, 'TEAMS_TIER_PRO');
-  assert.equal(effLive.tierId, 'g1-ultra-tier');
-
-  const effCached = resolveEffectivePlanStatus(null, null, { cachedLivePlan: ultraFeedbackPlan });
-  assert.equal(effCached.teamsTier, 'TEAMS_TIER_PRO');
-  assert.equal(effCached.tierId, 'g1-ultra-tier');
+  // 只读 parseUserPlanStatus 直接透传 teamsTier 与 tierId
 
   // 仅凭 planInfo.teamsTier 也可识别套餐
   const onlyTeamsTier = parseUserPlanStatus({
@@ -4870,24 +4472,8 @@ test('PR #30 supplement: archive dirty key re-bucketing, existing modelExactId l
   }
 });
 
-test('v0.8.8 i18n/货币基础能力: 48国预设含完整 nameTw/nameEn 且无简体残留，支持 USD/HKD/TWD/CNY 互转与结构化 currentPeriod', () => {
-  const {
-    SUBSCRIPTION_REGIONS_PRESET,
-    findRegionPreset,
-    convertCurrency,
-    normalizeTokenHistoryPayload
-  } = require('./meter-core');
-  assert.ok(SUBSCRIPTION_REGIONS_PRESET.length >= 40);
-  const simpChars = /[国韩亚欧乌罗马联东陆区宾兰达尔义]/;
-  for (const r of SUBSCRIPTION_REGIONS_PRESET) {
-    assert.ok(r.nameEn && /^[ -~]+$/.test(r.nameEn), `preset ${r.id} missing pure ASCII nameEn: ${r.nameEn}`);
-    assert.ok(r.nameTw && r.nameTw.length > 0, `preset ${r.id} missing nameTw`);
-    assert.equal(simpChars.test(r.nameTw), false, `preset ${r.id} nameTw has simplified chars: ${r.nameTw}`);
-  }
-  assert.equal(findRegionPreset('United States (US)')?.id, 'US');
-  assert.equal(findRegionPreset('美國 (USD)')?.id, 'US');
-  assert.equal(findRegionPreset('Taiwan (TWD)')?.id, 'TW');
-
+test('v0.8.8 货币基础能力: 支持 USD/HKD/TWD/CNY 互转与结构化 currentPeriod', () => {
+  const { convertCurrency, normalizeTokenHistoryPayload } = require('./meter-core');
   assert.equal(convertCurrency(10, 'USD', 'CNY'), 67.2);
   assert.equal(convertCurrency(1, 'USD', 'TWD'), 32);
   assert.equal(convertCurrency(1, 'USD', 'HKD'), Number((6.72 / 0.857).toFixed(2)));
@@ -4930,51 +4516,20 @@ test('Issue #41 & ELV-94 settings: selectPrimaryQuotaBucket supports auto/5h/wee
   }
 });
 
-test('Issue #49: parseUserPlanStatus 自动提取 5x/20x 倍率子档与 resolveEffectivePlanStatus 手动覆盖', () => {
-  // 1. 服务端返回 5x 明确子档倍率（字符串）
+test('Issue #49: parseUserPlanStatus 自动提取 5x/20x 倍率子档', () => {
   const res5x = parseUserPlanStatus({
-    userStatus: {
-      userTier: { id: 'g1-ultra-5x-tier', name: 'Google AI Ultra 5x' }
-    }
+    userStatus: { userTier: { id: 'g1-ultra-5x-tier', name: 'Google AI Ultra 5x' } }
   });
   assert.equal(res5x.tierKey, 'ultra');
   assert.equal(res5x.tierName, 'Google AI Ultra 5x');
   assert.equal(res5x.multiplier, 5);
 
-  // 2. 服务端返回 20x 明确子档倍率（数值 multiplier）
   const res20x = parseUserPlanStatus({
-    userStatus: {
-      userTier: { id: 'g1-ultra-tier', name: 'Google AI Ultra', multiplier: 20 }
-    }
+    userStatus: { userTier: { id: 'g1-ultra-tier', name: 'Google AI Ultra', multiplier: 20 } }
   });
   assert.equal(res20x.tierKey, 'ultra');
   assert.equal(res20x.tierName, 'Google AI Ultra 20x');
   assert.equal(res20x.multiplier, 20);
-
-  // 3. 用户手动选择覆盖：优先于服务端返回值
-  const effManual5x = resolveEffectivePlanStatus(res20x, {
-    planTierOverride: 'ultra_5x'
-  });
-  assert.equal(effManual5x.tierKey, 'ultra');
-  assert.equal(effManual5x.tierName, 'Google AI Ultra 5x');
-  assert.equal(effManual5x.multiplier, 5);
-  assert.equal(effManual5x.sources.tier, 'custom');
-
-  // 4. 手动覆盖为 Free / Pro / Ultra 20x
-  const effFree = resolveEffectivePlanStatus(res20x, { planTierOverride: 'free' });
-  assert.equal(effFree.tierKey, 'free');
-  assert.equal(effFree.tierName, 'Free');
-
-  const effPro = resolveEffectivePlanStatus(res20x, { planTierOverride: 'pro' });
-  assert.equal(effPro.tierKey, 'pro');
-  assert.equal(effPro.tierName, 'Google AI Pro');
-
-  // 5. 手动选择 auto 时，恢复以服务端返回为准
-  const effAuto = resolveEffectivePlanStatus(res20x, { planTierOverride: 'auto' });
-  assert.equal(effAuto.tierKey, 'ultra');
-  assert.equal(effAuto.tierName, 'Google AI Ultra 20x');
-  assert.equal(effAuto.multiplier, 20);
-  assert.equal(effAuto.sources.tier, 'live');
 });
 
 test('PR #37 核心遥测回归：cacheCreationInputTokens 归口、流式 warming 防抖与 summarizeTurnTiming 轮次墙钟拆解', () => {
@@ -5578,7 +5133,6 @@ test('PR #74 & PR #27: M537/M667/M668/M669/M681 归池、Neon 官方费率与未
     getModelPoolKey,
     getSharedQuotaGroupKey,
     getEffectivePricingRules,
-    setDynamicPricingCatalog,
     calculateRequestApiCost,
     summarizeApiCost,
     classifyModelQuotaAvailability,
@@ -5610,17 +5164,7 @@ test('PR #74 & PR #27: M537/M667/M668/M669/M681 归池、Neon 官方费率与未
   assert.equal(neonRules[0].outputPerMillion, 15.0);
   assert.equal(neonRules[0].cacheReadPerMillion, 0.15);
 
-  const prevDyn = require('./meter-core').getDynamicPricingCatalog();
-  try {
-    setDynamicPricingCatalog({
-      'gemini-4-neon': [{ inputPerMillion: 99, outputPerMillion: 99, cacheReadPerMillion: 9 }],
-      'gemini-5-alpha': [{ inputPerMillion: 2.0, outputPerMillion: 8.0, cacheReadPerMillion: 0.2 }]
-    });
-    assert.equal(getEffectivePricingRules('gemini-4-neon')[0].inputPerMillion, 3.0, '内置规则应优先于单点动态价格，保护历史分段定价');
-    assert.equal(getEffectivePricingRules('gemini-5-alpha')[0].inputPerMillion, 2.0, '内置缺省的新模型应允许动态价格生效');
-  } finally {
-    setDynamicPricingCatalog(prevDyn || {});
-  }
+  // 仅使用内置公开费率表，不支持外部动态费率覆盖
 
   // 3. 缺可靠费率时标记未定价且照常累计 Token；Orchestrator 不同变体名称归一化互不串池
   assert.notEqual(

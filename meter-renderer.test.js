@@ -241,21 +241,6 @@ test('speed badge and speed summary card accurately render model output speed an
   assert.match(h.elements.get('speed-takeaway').textContent, /83\.8 分|整体均速 112\.1 tok\/s/);
   h.sandbox.__AGContextMeter.dispose();
 });
-test('drawer toggle controls secondary technical details visibility', () => {
-  const h = harness();
-  const btn = h.elements.get('btn-toggle-details');
-  const body = h.elements.get('drawer-body');
-  const arrow = h.elements.get('drawer-arrow');
-  assert.ok(btn);
-  assert.ok(body);
-  btn.click();
-  assert.equal(body.style.display, 'block');
-  assert.equal(arrow.textContent, '▲ 点击收起明细');
-  btn.click();
-  assert.equal(body.style.display, 'none');
-  assert.equal(arrow.textContent, '▼ 点击展开明细');
-  h.sandbox.__AGContextMeter.dispose();
-});
 test('decoupled dual panels and hover switching between context and tokens', () => {
   const h = harness();
   const bContext = h.elements.get('badge');
@@ -396,14 +381,9 @@ test('progressive width collapse transitions smoothly across 4 stages with hyste
   api.dispose();
 });
 
-test('6 independent custom color slots support custom values, reset to theme default, and do not mask high-occupancy alerts', async () => {
+test('high-occupancy (>=90%) sets danger occupancy attribute and explicit warning text in tooltip bubble', async () => {
   const h = harness(); h.finishScan();
   const api = h.sandbox.__AGContextMeter;
-
-  api.setCustomColor('ringUsed', '#10b981');
-  api.setCustomColor('speedText', '#f59e0b');
-  assert.equal(h.host.style.getPropertyValue('--ag-custom-ring-used'), '#10b981');
-  assert.equal(h.host.style.getPropertyValue('--ag-custom-speed'), '#f59e0b');
 
   // High occupancy (>=90%) sets data-occupancy="danger" and explicit text warning in bubble
   h.pending[0].resolve(response({
@@ -414,10 +394,7 @@ test('6 independent custom color slots support custom values, reset to theme def
   assert.equal(h.host.getAttribute('data-occupancy'), 'danger');
   assert.match(h.elements.get('ctx-tip-title').textContent, /高占用告警/);
   assert.match(h.elements.get('ctx-tip-pct').textContent, /接近上限/);
-
-  api.resetCustomColors();
-  assert.equal(h.host.style.getPropertyValue('--ag-custom-ring-used'), '');
-  assert.equal(h.host.style.getPropertyValue('--ag-custom-speed'), '');
+  assert.equal(api.setCustomColor, undefined, '自定义配色 API 必须已移除');
   api.dispose();
 });
 
@@ -549,48 +526,6 @@ test('floating panels reposition clear of left project sidebar and overlay right
   api.dispose();
 });
 
-test('custom background color (panelBg), custom Color Picker HEX->RGB/HSL sync, and heatmap 5-stop presets & 2-endpoint interpolation', () => {
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-
-  // Custom panel background color unifies Level 1 & Level 2 and sets data-panel-tone
-  api.setCustomColor('panelBg', '#f8fafc');
-  assert.equal(h.host.style.getPropertyValue('--ag-custom-panel-bg'), '#f8fafc');
-  assert.equal(h.host.getAttribute('data-panel-tone'), 'light');
-
-  // Open custom Color Picker for tokenAccent and test direct HEX input without '#' ('652ab7')
-  api.openColorPicker('tokenAccent', null, 'Token 强调色');
-  assert.equal(h.elements.get('color-picker-popover').hidden, false);
-  const hexIn = h.elements.get('cp-input-hex');
-  const rgbIn = h.elements.get('cp-input-rgb');
-  const hslIn = h.elements.get('cp-input-hsl');
-  hexIn.value = '652ab7';
-  hexIn.trigger('input', { target: hexIn });
-  assert.equal(h.host.style.getPropertyValue('--ag-custom-token-accent'), '#652ab7');
-  assert.equal(rgbIn.value, 'rgb(101, 42, 183)');
-  assert.equal(hslIn.value, 'hsl(265, 63%, 44%)');
-
-  // Heatmap 5-stop preset switching
-  api.setHeatPreset('green');
-  assert.equal(api.getHeatPreset(), 'green');
-  assert.equal(h.host.style.getPropertyValue('--ag-heat-lvl-4'), '#86efac');
-
-  // Heatmap 2-endpoint custom interpolation (low = blue #1d4ed8, high = red #ef4444)
-  api.setCustomColor('heatLow', '#1d4ed8');
-  api.setCustomColor('heatHigh', '#ef4444');
-  const palette = api.getHeatPalette();
-  assert.equal(palette.length, 5);
-  assert.equal(palette[0], '#1d4ed8');
-  assert.equal(palette[4], '#ef4444');
-  assert.notEqual(palette[2], palette[0]);
-  assert.notEqual(palette[2], palette[4]);
-  assert.equal(h.host.style.getPropertyValue('--ag-heat-lvl-2'), palette[2]);
-
-  api.resetCustomColors();
-  assert.equal(h.host.getAttribute('data-panel-tone'), null);
-  api.dispose();
-});
-
 test('daily heatmap repaints low and high usage with the active purple theme', t => {
   const h = harness();
   const api = h.sandbox.__AGContextMeter;
@@ -672,66 +607,6 @@ test('timeline starts at actual firstUseDate with zero leading blank cells and s
   assert.equal(winEarliest.winStart, '2025-03-15');
   assert.equal(winEarliest.canPrev, false);
   assert.equal(winEarliest.canNext, true);
-
-  api.dispose();
-});
-
-test('5 heatmap levels (heatLvl0..4) support per-cell independent custom colors, free layering with presets/2-endpoint interpolation, and direct legend click color picker', () => {
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-
-  // 1) All 5 levels (heatLvl0..4) set to 5 completely distinct custom colors
-  const distinct5 = ['#1e293b', '#06b6d4', '#eab308', '#f97316', '#ec4899'];
-  distinct5.forEach((hex, idx) => api.setCustomColor(`heatLvl${idx}`, hex));
-  assert.deepEqual(Array.from(api.getHeatPalette()), distinct5);
-  for (let i = 0; i < 5; i++) {
-    assert.equal(h.host.style.getPropertyValue(`--ag-heat-lvl-${i}`), distinct5[i]);
-    assert.equal(h.elements.get(`heat-leg-${i}`).style.background, distinct5[i]);
-    assert.equal(h.elements.get(`heat-leg-${i}`).getAttribute('data-custom'), 'true');
-  }
-
-  // 2) Switching preset clears heatLvl0..4 and heatLow/heatHigh overrides, then single-cell override layers on top
-  api.setHeatPreset('green');
-  assert.equal(api.getHeatPreset(), 'green');
-  const greenBase = Array.from(api.getHeatPalette());
-  assert.equal(greenBase[4], '#86efac');
-  assert.equal(h.elements.get('heat-leg-2').getAttribute('data-custom'), 'false');
-
-  // Layer single-cell override on level 3 (heatLvl2 = bright orange #f97316) over green preset
-  api.setCustomColor('heatLvl2', '#f97316');
-  const greenWithOrangeMid = Array.from(api.getHeatPalette());
-  assert.equal(greenWithOrangeMid[0], greenBase[0]);
-  assert.equal(greenWithOrangeMid[1], greenBase[1]);
-  assert.equal(greenWithOrangeMid[2], '#f97316');
-  assert.equal(greenWithOrangeMid[3], greenBase[3]);
-  assert.equal(greenWithOrangeMid[4], greenBase[4]);
-
-  // Layer 2-endpoint interpolation (heatLow + heatHigh) with single-cell override on heatLvl2
-  api.setCustomColor('heatLow', '#1d4ed8');
-  api.setCustomColor('heatHigh', '#ef4444');
-  const interpWithOrangeMid = Array.from(api.getHeatPalette());
-  assert.equal(interpWithOrangeMid[0], '#1d4ed8');
-  assert.equal(interpWithOrangeMid[2], '#f97316');
-  assert.equal(interpWithOrangeMid[4], '#ef4444');
-
-  // 3) Clicking legend cell #heat-leg-0..4 directly opens #color-picker-popover bound to that exact level
-  api.closeColorPicker();
-  assert.equal(h.elements.get('color-picker-popover').hidden, true);
-  h.elements.get('heat-leg-3').click();
-  assert.equal(h.elements.get('color-picker-popover').hidden, false);
-  assert.equal(api.getActivePickerSlot(), 'heatLvl3');
-  api.applyPickerHex('#a855f7');
-  assert.equal(api.getHeatPalette()[3], '#a855f7');
-  assert.equal(h.host.style.getPropertyValue('--ag-heat-lvl-3'), '#a855f7');
-
-  // Resetting single slot via #reset-heatLvl3 restores level 3 to interpolated/preset color without losing heatLvl2
-  h.elements.get('reset-heatLvl3').click();
-  assert.notEqual(api.getHeatPalette()[3], '#a855f7');
-  assert.equal(api.getHeatPalette()[2], '#f97316');
-
-  // Reset all 5 heatmap levels via #reset-heat-lvls
-  h.elements.get('reset-heat-lvls').click();
-  assert.deepEqual(Array.from(api.getHeatPalette()), greenBase);
 
   api.dispose();
 });
@@ -867,65 +742,26 @@ test('default current period API reference amount, independent subscription spen
   h.elements.get('badge-tokens').click();
   h.elements.get('tok-view-cost').click();
 
-  // 1) 验证首屏默认并列展示：已记录用量按公开API折算金额（绝不显示为 $0）与用户实际支出
+  // 1) 验证首屏默认展示本期 API 参考金额（绝不显示为 $0），且已移除订阅支出对比区
   const titleEl = h.elements.get('cost-card-title');
   const periodTag = h.elements.get('cost-period-tag');
   const grandVal = h.elements.get('cost-grand-val');
   assert.equal(titleEl.textContent, '💰 本期 API 参考金额');
   assert.equal(periodTag.textContent, '2026-11 (自然月)');
   assert.equal(grandVal.textContent, '约 $69.50');
+  assert.equal(h.elements.get('cost-sub-spend-val'), undefined, '订阅支出对比区必须已移除');
+  assert.equal(h.elements.get('plan-custom-form'), undefined, '订阅自定义表单必须已移除');
 
-  // 2) 验证并列展示的订阅支出（严禁回本或节省词汇）
-  const subSpendVal = h.elements.get('cost-sub-spend-val');
-  const subNote = h.elements.get('cost-sub-compare-note');
-  assert.match(subSpendVal.textContent, /实付未知/);
-  assert.match(subNote.textContent, /公开参考价 \$19.99\/月/);
-
-  // 3) 切换为“仅已识别模型”模式：展示已识别记录 $0.03
+  // 2) 切换为“仅已识别模型”模式：展示已识别记录 $0.03
   h.elements.get('cost-btn-mode-identified').click();
   assert.equal(grandVal.textContent, '$0.03');
   assert.equal(h.elements.get('cost-coverage-pill').textContent, '4.8% 计价覆盖');
 
-  // 4) 切换回“参考模型折算”并切换至“全量历史”
+  // 3) 切换回“参考模型折算”并切换至“全量历史”
   h.elements.get('cost-btn-mode-ref').click();
   h.elements.get('cost-btn-scope-all').click();
   assert.equal(titleEl.textContent, '💰 全量 API 参考金额');
   assert.equal(grandVal.textContent, '约 $211.64');
-  assert.match(h.elements.get('cost-sub-compare-note').textContent, /全量累计不直接对比单月支出/);
-
-  // 5) 测试套餐详情卡片内的就地自定义表单：选择学生认证优惠，勾选免额外实付
-  h.elements.get('btn-plan-detail-toggle').click();
-  const editBtn = h.elements.get('btn-edit-plan-custom');
-  editBtn.click();
-  const customForm = h.elements.get('plan-custom-form');
-  assert.equal(customForm.style.display, 'block');
-
-  h.elements.get('select-custom-acq').value = 'student_offer';
-  // 模拟 change 事件
-  h.elements.get('select-custom-acq').trigger('change', { target: { value: 'student_offer' } });
-  assert.equal(h.elements.get('check-zero-extra').checked, true);
-  assert.equal(h.elements.get('input-custom-paid').value, '0');
-
-  h.elements.get('input-custom-region').value = '日本 (JP)';
-  h.elements.get('input-custom-note').value = '学生组合优惠';
-  h.elements.get('btn-custom-plan-save').click();
-
-  assert.equal(customForm.style.display, 'none');
-  assert.equal(h.elements.get('p-det-region').textContent, 'JP 日本');
-  assert.match(h.elements.get('p-det-acq').textContent, /学生.*优惠/);
-  assert.match(h.elements.get('p-det-price').textContent, /\$0/);
-  assert.equal(h.elements.get('p-det-price-tag').textContent, '免费');
-
-  // 验证在首屏估值卡片中，实际支出并列显示为 $0，且标注免费权益使用中
-  h.elements.get('cost-btn-scope-period').click();
-  assert.equal(h.elements.get('cost-sub-spend-val').textContent, '$0');
-  assert.match(h.elements.get('cost-sub-compare-note').textContent, /免费权益使用中/);
-
-  // 6) 清除自定义
-  editBtn.click();
-  h.elements.get('btn-custom-plan-clear').click();
-  assert.equal(customForm.style.display, 'none');
-  assert.equal(h.elements.get('p-det-region-tag').style.display, 'none');
 
   h.sandbox.__AGContextMeter.dispose();
 });
@@ -1019,82 +855,11 @@ test('integrated verification: legacy payload without referenceCost calculates d
   h.sandbox.__AGContextMeter.dispose();
 });
 
-test('instant region switch to Australia & Korea, price badge dynamic animation structure, and zero-latency state persistence', async () => {
-  const h = harness();
-  h.finishScan();
-  h.pending[0].resolve(response({
-    usage: { inputTokens: 10000, outputTokens: 1000 },
-    chatStartMetadata: { contextWindowMetadata: { maxContextTokens: 200000 } }
-  }));
-  await h.flush();
-
-  const api = h.sandbox.__AGContextMeter;
-
-  // 1. 初始化 payload：韩国 (KRW)
-  api.setTokenHistoryForTest({
-    summary: { grandTotalTokens: 10000, todayTokens: 1000 },
-    planStatus: {
-      status: 'identified',
-      tierKey: 'pro',
-      tierName: 'Google AI Pro',
-      email: 'user@example.com',
-      region: '韩国 (KRW)',
-      currency: 'KRW',
-      currencySymbol: '₩',
-      actualPricePaid: 29000,
-      actualPricePaidCNY: 147.9,
-      cnyFormatted: '折合 ≈ ¥147.9 CNY',
-      priceSource: 'preset_region',
-      billingCycle: '月付'
-    }
-  });
-
-  const priceVal = h.elements.get('plan-summary-price-val');
-  const priceCny = h.elements.get('plan-summary-price-cny');
-  const detPrice = h.elements.get('p-det-price');
-  const detPriceTag = h.elements.get('p-det-price-tag');
-  const directLabel = h.elements.get('direct-region-label');
-
-  // 验证初始状态：韩元 29000（整数不带 .00）
-  assert.match(priceVal.textContent, /₩29000/);
-  assert.match(priceVal.textContent, /月/);
-  assert.equal(priceCny.textContent, '· ≈ ¥147.9 CNY');
-  assert.match(detPrice.textContent, /₩29000 · 月付/);
-  assert.equal(detPriceTag.textContent, '官方定价');
-
-  // 2. 模拟切换为澳大利亚 (AU$) 32.99
-  const auPreset = h.sandbox.__AGContextMeterCore.SUBSCRIPTION_REGIONS_PRESET.find(p => p.id === 'AU');
-  assert.ok(auPreset, 'Australia preset exists');
-
-  // 通过菜单点击切换
-  const directWrap = h.elements.get('direct-region-wrap');
-  const directTrigger = h.elements.get('direct-region-trigger');
-  directTrigger.click();
-
-  const directMenu = h.elements.get('direct-region-menu');
-  const items = directMenu.children.find(c => c.className === 'ag-dropdown-list-container')?.children || [];
-  const auItem = items.find(it => (it.textContent && (it.textContent.includes('澳大利亚') || it.textContent.includes('AU'))) || it.children?.some?.(c => c.textContent && (c.textContent.includes('澳大利亚') || c.textContent.includes('AU'))));
-  assert.ok(auItem, 'Australia item rendered in direct dropdown menu');
-
-  // 点击澳大利亚
-  auItem.click();
-
-  // 3. 验证立即更新（0延迟保存与上面立即更改）
-  assert.match(priceVal.textContent, /AU\$32\.99/);
-  assert.match(priceVal.textContent, /月/);
-  assert.equal(priceCny.textContent, '· ≈ ¥146.8 CNY');
-  assert.match(detPrice.textContent, /AU\$32\.99 · 月付/);
-  assert.equal(detPriceTag.textContent, '官方定价');
-  assert.match(directLabel.textContent, /澳大利亚.*AU\$32\.99/);
-
-  api.dispose();
-});
-
-test('tray/root startup visibility, settings save/restore (country, subscriptionRegion, currency), detail collapse lifecycle, and CLI launch', async () => {
+test('tray/root startup visibility and ensureAlive idempotency', async () => {
   const h = harness();
   const api = h.sandbox.__AGContextMeter;
 
-  // 1. 验证从托盘或后台恢复到根路径 / (无活跃会话) 时，顶栏插件始终可见且 ensureAlive 幂等可用
+  // 验证从托盘或后台恢复到根路径 / (无活跃会话) 时，顶栏插件始终可见且 ensureAlive 幂等可用
   h.sandbox.location.pathname = '/';
   h.tick();
   assert.equal(h.host.hidden, false);
@@ -1102,192 +867,7 @@ test('tray/root startup visibility, settings save/restore (country, subscription
   assert.equal(h.elements.get('badge-pct-val').textContent, '--%');
   assert.equal(api.ensureAlive(), true);
   assert.equal(h.host.hidden, false);
-
-  // 2. 验证三项设置（国家、订阅地区、币种）独立持久化与失败反馈
-  const savedPayloads = [];
-  let shouldFailSave = false;
-  h.sandbox.window.contextMeterAPI.saveSettings = async (payload) => {
-    savedPayloads.push(payload);
-    if (shouldFailSave) return { ok: false, error: '模拟磁盘只读无法写入' };
-    return { ok: true, customPlan: payload.customPlan };
-  };
-
-  // 先设置订阅地区为韩国 (KR)
-  const krPreset = h.sandbox.__AGContextMeterCore.SUBSCRIPTION_REGIONS_PRESET.find(p => p.id === 'KR');
-  const directTrigger = h.elements.get('direct-region-trigger');
-  directTrigger.click();
-  const directMenu = h.elements.get('direct-region-menu');
-  const items = directMenu.children.find(c => c.className === 'ag-dropdown-list-container')?.children || [];
-  const krItem = items.find(it => it.children?.some?.(c => c.textContent && c.textContent.includes('韩国')));
-  assert.ok(krItem, 'Korea item exists');
-  krItem.click();
-  await h.flush();
-
-  // 再单独修改「国家」为 美国 (US)，验证订阅地区仍为韩国、币种仍为 KRW
-  api.setCountry('美国 (US)');
-  await h.flush();
-  let snapSettings = api.getPlanSettings();
-  assert.equal(snapSettings.country, '美国 (US)');
-  assert.match(snapSettings.subscriptionRegion, /韩国/);
-  assert.equal(snapSettings.currency, 'KRW');
-
-  // 再单独修改「币种」为 AUD，验证国家仍为美国、订阅地区仍为韩国、币种更新为 AUD
-  api.setCurrency('AUD');
-  await h.flush();
-  snapSettings = api.getPlanSettings();
-  assert.equal(snapSettings.country, '美国 (US)');
-  assert.match(snapSettings.subscriptionRegion, /韩国/);
-  assert.equal(snapSettings.currency, 'AUD');
-  assert.equal(snapSettings.lastSaveResult.ok, true);
-  assert.ok(savedPayloads.length >= 3);
-
-  // 模拟保存失败时的真实错误反馈
-  shouldFailSave = true;
-  api.setCurrency('JPY');
-  await h.flush();
-  assert.equal(api.getPlanSettings().lastSaveResult.ok, false);
-  assert.match(h.elements.get('plan-save-feedback').textContent, /保存失败.*模拟磁盘只读/);
-  shouldFailSave = false;
-
-  // 3. 验证 AI Pro 详情单入口展开/收起、切换预估费用自动关闭详情及异步返回防重开
-  h.elements.get('badge-tokens').click();
-  const detailCard = h.elements.get('plan-detail-card');
-  const toggleBtn = h.elements.get('btn-plan-detail-toggle');
-  const collapseBottomBtn = h.elements.get('btn-plan-detail-collapse');
-  const customForm = h.elements.get('plan-custom-form');
-
-  // 初始为收起
-  assert.equal(detailCard.style.display, 'none');
-  // 点击展开详情并打开自定义表单
-  toggleBtn.click();
-  assert.equal(detailCard.style.display, 'block');
-  assert.equal(api.getPlanDetailExpanded(), true);
-  h.elements.get('btn-edit-plan-custom').click();
-  assert.equal(customForm.style.display, 'block');
-
-  // 再次点击单一展开/收起按钮手动关闭
-  toggleBtn.click();
-  assert.equal(detailCard.style.display, 'none');
-  assert.equal(customForm.style.display, 'none');
-  assert.equal(api.getPlanDetailExpanded(), false);
-  assert.equal(toggleBtn.textContent, '详情 ▼');
-
-  // 再次展开详情，然后切换到“API 参考金额（预估费用）”界面 -> 必须主动关闭详情，无任何残留
-  toggleBtn.click();
-  assert.equal(detailCard.style.display, 'block');
-  h.elements.get('tok-view-cost').click();
-  assert.equal(detailCard.style.display, 'none');
-  assert.equal(customForm.style.display, 'none');
-  assert.equal(api.getPlanDetailExpanded(), false);
-
-  // 在预估费用界面期间，模拟后台旧请求完成返回 planStatus -> 绝不能重新撑开已关闭的详情面板
-  api.setTokenHistoryForTest({
-    summary: { grandTotalTokens: 50000, todayTokens: 5000 },
-    planStatus: {
-      status: 'identified',
-      tierKey: 'pro',
-      tierName: 'Google AI Pro',
-      email: 'user@example.com',
-      country: '美国 (US)',
-      region: '韩国 (KRW)',
-      currency: 'KRW',
-      actualPricePaid: 29000
-    }
-  });
-  assert.equal(detailCard.style.display, 'none');
-
-  // 切回 Token 统计视图 -> 保持干净的收起状态；再点展开并用底部“详情收回 ▲”按钮关闭
-  h.elements.get('tok-view-tokens').click();
-  assert.equal(detailCard.style.display, 'none');
-  toggleBtn.click();
-  assert.equal(detailCard.style.display, 'block');
-  collapseBottomBtn.click();
-  assert.equal(detailCard.style.display, 'none');
-
-  // 4. 验证一键启动 CLI 按钮成功与失败反馈
-  let cliMockResult = { ok: true, cwd: 'C:\\Projects\\测试 空格 目录', cliPath: 'C:\\Tools\\agy\\agy.exe' };
-  h.sandbox.window.contextMeterAPI.launchCli = async (opts) => ({ ...cliMockResult, receivedOpts: opts });
-  h.elements.get('badge-cli').click();
-  await h.flush();
-  assert.equal(api.getLastCliLaunchResult().ok, true);
-  assert.match(h.elements.get('cli-launch-toast').textContent, /已启动 Antigravity CLI/);
-
-  cliMockResult = { ok: false, error: '未找到 agy.exe' };
-  h.elements.get('badge-cli').click();
-  await h.flush();
-  assert.equal(api.getLastCliLaunchResult().ok, false);
-  assert.match(h.elements.get('cli-launch-toast').textContent, /启动 CLI 失败.*未找到 agy\.exe/);
-
-  api.dispose();
-});
-
-// ============================================================================
-// 下拉组件 UI 一致性与错误状态展示行为测试
-// ============================================================================
-test('custom dropdowns for country, region, and currency support code/symbol search, keyboard navigation, and inline alignment', async () => {
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-
-  // 1. 打开 Token 详情卡片
-  h.elements.get('badge-tokens').click();
-  h.elements.get('btn-plan-detail-toggle').click();
-
-  // 2. 验证「国家」统一定制下拉：展开、搜索代码 TW 过滤出台湾、键盘 Enter 确认选择
-  const countryTrigger = h.elements.get('direct-country-trigger');
-  const countryWrap = h.elements.get('direct-country-wrap');
-  const countryMenu = h.elements.get('direct-country-menu');
-  assert.ok(countryTrigger, 'Country trigger exists');
-  assert.ok(countryWrap, 'Country wrap exists');
-
-  // 点击展开
-  countryTrigger.click();
-  assert.ok(countryWrap.className.includes('is-open'));
-
-  // 搜索 "TW" 过滤
-  const countrySearch = countryMenu.children.find(c => c.className === 'ag-dropdown-search-wrap')?.children?.[0];
-  assert.ok(countrySearch, 'Country search input exists');
-  countrySearch.value = 'TW';
-  countrySearch.trigger('input', { target: { value: 'TW' } });
-
-  const countryItems = countryMenu.children.find(c => c.className === 'ag-dropdown-list-container')?.children || [];
-  const twItem = countryItems.find(it => it.children?.some?.(c => c.textContent && c.textContent.includes('中国台湾')));
-  assert.ok(twItem, 'Taiwan item filtered by code TW');
-  assert.ok(!countryItems.some(it => it.children?.some?.(c => c.textContent && c.textContent.includes('美国'))), 'US filtered out');
-
-  // 点击选中台湾
-  twItem.click();
-  await h.flush();
-  assert.equal(api.getPlanSettings().country, 'TW 中国台湾');
-  assert.equal(h.elements.get('direct-country-label').textContent, '🇹🇼 TW 中国台湾');
-
-  // 3. 验证「币种」统一定制下拉：展开、搜索符号 "AU$" 过滤出澳元、选择后保存
-  const curTrigger = h.elements.get('direct-currency-trigger');
-  const curWrap = h.elements.get('direct-currency-wrap');
-  const curMenu = h.elements.get('direct-currency-menu');
-  assert.ok(curTrigger, 'Currency trigger exists');
-
-  curTrigger.click();
-  assert.ok(curWrap.className.includes('is-open'));
-  assert.ok(!countryWrap.className.includes('is-open'), 'Previous country dropdown auto closed');
-
-  const curSearch = curMenu.children.find(c => c.className === 'ag-dropdown-search-wrap')?.children?.[0];
-  assert.ok(curSearch, 'Currency search input exists');
-  curSearch.value = 'AU$';
-  curSearch.trigger('input', { target: { value: 'AU$' } });
-
-  const curItems = curMenu.children.find(c => c.className === 'ag-dropdown-list-container')?.children || [];
-  const audItem = curItems.find(it => it.children?.some?.(c => c.textContent && c.textContent.includes('AUD')));
-  assert.ok(audItem, 'AUD filtered by symbol AU$');
-  audItem.click();
-  await h.flush();
-  assert.equal(api.getPlanSettings().currency, 'AUD');
-  assert.equal(h.elements.get('direct-currency-label').textContent, 'AUD · AU$ 澳元');
-
-  // 4. 验证 Esc 关闭
-  curTrigger.click();
-  assert.ok(curWrap.className.includes('is-open'));
-  curTrigger.trigger('keydown', { key: 'Escape' });
-  assert.ok(!curWrap.className.includes('is-open'), 'Closed via Escape');
+  assert.equal(h.elements.get('badge-cli'), undefined, '顶栏一键启动 CLI 按钮必须已移除');
 
   api.dispose();
 });
@@ -1358,13 +938,6 @@ test('cancellation status is muted, describes the recorded request, and clears a
     assert.notEqual(h.elements.get('key-used').textContent, '—');
     assert.equal(h.elements.get('key-limit').textContent, '512K');
     assert.equal(api.snapshot().latest.actual, previous.actual);
-    for (const [language, title] of [['en', /Last recorded request/], ['zh-TW', /最近一次/]]) {
-      api.setPanelLanguage(language, { persist: false });
-      h.elements.get('badge').trigger('mouseenter');
-      assert.match(h.elements.get('ctx-tip-title').textContent, title);
-      assert.equal(h.elements.get('key-badge').className, 'key-pill pill-muted');
-    }
-    api.setPanelLanguage('zh-CN', { persist: false });
     api.setContextLatestForTest(previous);
     assert.doesNotMatch(h.elements.get('badge-pct-val').textContent, /中断|待确认/);
     assert.doesNotMatch(h.elements.get('key-takeaway').textContent, /中断|原因未知/);
@@ -1638,439 +1211,9 @@ test('online update and GitHub entry points: openExternal whitelist enforcement 
   api.dispose();
 });
 
-test('按稳定模型 ID 持久化上下文偏好、损坏隔离与模型切换独立加载', () => {
-  const tmpDir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'ctx-pref-test-'));
-  try {
-    const collector = require('./meter-collector');
-    const stableA = core.resolveStableModelId({ model: 'MODEL_PLACEHOLDER_M37', modelDisplayName: 'Gemini 3.8 Flash' });
-    const stableB = core.resolveStableModelId({ model: 'claude-opus-5-5-thinking', modelDisplayName: 'Claude Opus 5.5' });
-    assert.equal(stableA, 'model_placeholder_m37');
-    assert.equal(stableB, 'claude-opus-5-5-thinking');
-
-    // 无效参数必须直接拦截拒写
-    const badFixed = collector.savePluginSettings({
-      contextPreference: { modelId: stableA, mode: 'fixed', limitTokens: 5000 }
-    }, { agDir: tmpDir });
-    assert.equal(badFixed.ok, false);
-
-    // 分别保存模型 A (512,000) 与 模型 B (动态透传)
-    const saveA = collector.savePluginSettings({
-      contextPreference: { modelId: stableA, label: 'Gemini 3.8 Flash', mode: 'fixed', limitTokens: 512000 }
-    }, { agDir: tmpDir });
-    assert.equal(saveA.ok, true);
-
-    const saveB = collector.savePluginSettings({
-      contextPreference: { modelId: stableB, label: 'Claude Opus 5.5', mode: 'dynamic' }
-    }, { agDir: tmpDir });
-    assert.equal(saveB.ok, true);
-
-    // 重新读取验证双方互相独立不覆盖
-    const loaded1 = collector.getPluginSettings({ agDir: tmpDir });
-    assert.equal(loaded1.contextPreferences[stableA].limitTokens, 512000);
-    assert.equal(loaded1.contextPreferences[stableB].mode, 'dynamic');
-
-    // 单模型恢复默认只移除 A，保留 B
-    const resetA = collector.savePluginSettings({
-      clearContextPreference: true,
-      modelId: stableA
-    }, { agDir: tmpDir });
-    assert.equal(resetA.ok, true);
-    const loaded2 = collector.getPluginSettings({ agDir: tmpDir });
-    assert.equal(loaded2.contextPreferences[stableA], undefined);
-    assert.equal(loaded2.contextPreferences[stableB].mode, 'dynamic');
-
-    // 配置文件损坏保护：破坏文件后触发备份隔离不崩溃
-    const cfgPath = collector.getCustomPlanPath(tmpDir);
-    fs.writeFileSync(cfgPath, '{ BROKEN_JSON !!!', 'utf8');
-    const recovered = collector.getPluginSettings({ agDir: tmpDir });
-    assert.equal(recovered.ok, true);
-    assert.equal(recovered.recoveredFromCorruption, true);
-    assert.ok(fs.existsSync(cfgPath.replace(/\.json$/i, '.corrupt.bak.json')));
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test('3 分页布局、设置视图迁移、7.1 禁用词与查看模型选择器契约', async () => {
-  const savedPayloads = [];
-  const h = harness();
-  h.sandbox.window.contextMeterAPI = {
-    ...h.sandbox.window.contextMeterAPI,
-    getSettings: async () => ({ ok: true, contextPreferences: {} }),
-    saveSettings: async (payload) => {
-      savedPayloads.push(payload);
-      return { ok: true, contextPreferences: {} };
-    },
-    getContextUnlockStatus: async () => ({
-      ok: true,
-      data: { status: 'not_patched', arch: 'x86-64', configuredMode: 'default', configuredLimitTokens: 256000 }
-    }),
-    getModulesStatus: async () => ({
-      ok: true,
-      data: { modules: { chinese: { enabled: true }, proxy: { enabled: false, proxyUrl: 'http://127.0.0.1:7890' } } },
-      disk: { chineseReady: true, proxyReady: true }
-    }),
-    toggleModule: async () => ({ ok: true })
-  };
-
-  // 打开面板，验证 3 分页与当前会话核心字段保留
-  h.elements.get('badge').click();
-  await h.flush();
-  const api = h.sandbox.__AGContextMeter;
-  api.setContextLatestForTest({
-    model: 'Gemini 4 Argon (Low)',
-    modelId: 'gemini-4-argon-low',
-    status: 'reported',
-    used: 42000,
-    budget: 256000,
-    remaining: 214000,
-    speed: { tps: 88.5, durationSec: 2.0, ttftSec: 0.4, outputTokens: 177 }
-  }, [
-    { modelId: 'gemini-4-argon-low', label: 'Gemini 4 Argon (Low)' },
-    { modelId: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' }
-  ]);
-  await h.flush();
-
-  assert.equal(h.elements.get('ctx-model-selector-role').textContent, '查看模型');
-  assert.equal(h.elements.get('pane-ctx-session').hidden, false);
-  assert.equal(h.elements.get('pane-ctx-models').hidden, true);
-  assert.equal(h.elements.get('pane-ctx-speed').hidden, true);
-  assert.equal(h.elements.get('speed-val').textContent, '88.5 tok/s');
-
-  // 切换到“模型设置”分页并验证选择器切换不写配置、且出现“回到当前模型”
-  h.elements.get('tab-ctx-models').click();
-  await h.flush();
-  assert.equal(h.elements.get('pane-ctx-models').hidden, false);
-  assert.equal(h.elements.get('pane-ctx-session').hidden, true);
-  const saveCountBeforeSwitch = savedPayloads.length;
-  const selectEl = h.elements.get('ctx-model-select');
-  selectEl.value = 'product:anthropic:claude-sonnet-4.6';
-  selectEl.trigger('change', { target: { value: 'product:anthropic:claude-sonnet-4.6' } });
-  await h.flush();
-  assert.equal(h.elements.get('btn-ctx-back-current').hidden, false);
-  assert.equal(savedPayloads.length, saveCountBeforeSwitch, '查看其他模型不得自动改写配置');
-  h.elements.get('btn-ctx-back-current').click();
-  assert.equal(api.getContextPreferencesState().selectedProductKey, 'product:google:gemini-4-argon');
-  assert.equal(h.elements.get('btn-ctx-back-current').hidden, true);
-
-  // 打开 ⚙ 设置视图，验证汉化、代理、外观 DOM ID 与事件仍在且 ‹ 返回有效
-  h.elements.get('btn-ctx-settings').click();
-  await h.flush();
-  assert.equal(h.elements.get('pane-ctx-settings').hidden, false);
-  assert.equal(h.elements.get('ctx-tabs-bar').hidden, false);
-  assert.ok(h.elements.get('btn-toggle-chinese'));
-  assert.ok(h.elements.get('btn-toggle-chinese-module'));
-  assert.ok(h.elements.get('btn-toggle-proxy'));
-  assert.ok(h.elements.get('input-proxy-url'));
-  assert.ok(h.elements.get('input-proxy-bypass'));
-  assert.ok(h.elements.get('btn-toggle-proxy-module'));
-  assert.ok(h.elements.get('btn-toggle-colors'));
-  assert.ok(h.elements.get('color-panelBg'));
-  assert.ok(h.elements.get('btn-panel-palette'));
-
-  // 验证汉化切换按钮事件仍然有效
-  let toggleCalled = false;
-  h.sandbox.window.contextMeterAPI.toggleModule = async (mod) => {
-    if (mod === 'chinese') toggleCalled = true;
-    return { ok: true, data: { modules: { chinese: { enabled: false }, proxy: { enabled: false } } } };
-  };
-  h.elements.get('btn-toggle-chinese-module').click();
-  await h.flush();
-  assert.equal(toggleCalled, true);
-
-  h.elements.get('btn-ctx-settings-back').click();
-  assert.equal(h.elements.get('pane-ctx-settings').hidden, true);
-  assert.equal(h.elements.get('pane-ctx-models').hidden, false);
-
-  // 7.1 禁用词检查：模板中 #panel 区域及普通视图动态 DOM 文本均不可出现技术黑话
-  const tplHtml = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
-  const panelSection = tplHtml.slice(tplHtml.indexOf('id="panel"'), tplHtml.indexOf('id="token-panel"'));
-  const forbiddenTerms = ['共享后端', '动态透传', 'Gate', 'sidecar', 'PE 指纹', '补丁', '二进制', 'language_server', 'manifest'];
-  const collectedRuntimeText = [
-    h.elements.get('ctx-compact-saved')?.textContent || '',
-    h.elements.get('ctx-compact-client')?.textContent || '',
-    h.elements.get('ctx-client-status-text')?.textContent || '',
-    h.elements.get('unlock-badge')?.textContent || '',
-    h.elements.get('ctx-card-saved')?.textContent || '',
-    h.elements.get('ctx-card-client')?.textContent || '',
-    h.elements.get('ctx-card-client-tag')?.textContent || '',
-    h.elements.get('ctx-card-observed-budget')?.textContent || '',
-    h.elements.get('ctx-card-observed-speed')?.textContent || '',
-    h.elements.get('unlock-status-desc')?.textContent || ''
-  ].join('\n');
-  for (const term of forbiddenTerms) {
-    assert.equal(panelSection.includes(term), false, `template.html 面板区不可包含禁用词: ${term}`);
-    assert.equal(collectedRuntimeText.includes(term), false, `运行时普通视图不可包含禁用词: ${term}`);
-  }
-  api.dispose();
-});
-
-test('产品级偏好、旧档位同值直显与异值冲突迁移、预设 512K/524288/983040 边界与 K 统一', async () => {
-  const savedStore = {
-    // 1. Hydrogen 同值旧键 -> 应直接合并显示 512K，且用户点击保存后清旧键写产品键
-    'gemini-4-hydrogen-low': { modelId: 'gemini-4-hydrogen-low', mode: 'fixed', limitTokens: 512000 },
-    'gemini-4-hydrogen-high': { modelId: 'gemini-4-hydrogen-high', mode: 'fixed', limitTokens: 512000 },
-    // 2. Argon 异值旧键 -> 应显示冲突横幅，用户未确认前绝不写回
-    'gemini-4-argon-low': { modelId: 'gemini-4-argon-low', mode: 'fixed', limitTokens: 524288 },
-    'gemini-4-argon-high': { modelId: 'gemini-4-argon-high', mode: 'fixed', limitTokens: 983040 }
-  };
-  let saveCalls = 0;
-  const h = harness();
-  h.sandbox.window.contextMeterAPI = {
-    ...h.sandbox.window.contextMeterAPI,
-    getSettings: async () => ({ ok: true, contextPreferences: { ...savedStore } }),
-    saveSettings: async (payload) => {
-      saveCalls++;
-      if (payload?.contextPreference) {
-        if (Array.isArray(payload.contextPreference.clearLegacyKeys)) {
-          for (const k of payload.contextPreference.clearLegacyKeys) delete savedStore[k];
-        }
-        const k = payload.contextPreference.productKey || payload.contextPreference.modelId;
-        savedStore[k] = { ...payload.contextPreference };
-      }
-      return { ok: true, contextPreferences: { ...savedStore } };
-    },
-    getContextUnlockStatus: async () => ({
-      ok: true,
-      data: { status: 'not_patched', arch: 'x86-64', configuredMode: 'default', configuredLimitTokens: 256000 }
-    })
-  };
-  const api = h.sandbox.__AGContextMeter;
-  h.elements.get('ctx-conflict-rows').replaceChildren = function (...nodes) { this.children = nodes; };
-  h.elements.get('ctx-card-observed-speed').replaceChildren = function (...nodes) { this.children = nodes; };
-  const cascadeConfigs = [
-    { modelId: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' },
-    { modelId: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
-    { modelId: 'gemini-4-argon-low', label: 'Gemini 4 Argon (Low)' },
-    { modelId: 'gemini-4-argon-high', label: 'Gemini 4 Argon (High)' },
-    { modelId: 'orchestrator-carbon', label: 'Orchestrator (Carbon)' },
-    { modelId: 'orchestrator-argon', label: 'Orchestrator (Argon)' }
-  ];
-
-  // 先从宿主 mock 恢复测试配置，再切换至 Argon (触发异值冲突) -> 确认未写入、冲突横幅可见
-  await api.restoreSettingsFromHost();
-  api.setContextLatestForTest({
-    model: 'Gemini 4 Argon (Low)',
-    modelId: 'gemini-4-argon-low',
-    status: 'reported',
-    used: 12000,
-    budget: 256000,
-    serviceLimit: 1000000
-  }, cascadeConfigs);
-  api.switchContextTabForTest('models');
-  await h.flush();
-  assert.equal(h.elements.get('ctx-conflict-banner').hidden, false);
-  assert.equal(saveCalls, 0, '展示冲突时绝不能自动写入');
-  // 验证 budget 与 serviceLimit 分开显示（默认短 K 格式 + 悬浮完整数字）
-  assert.match(h.elements.get('ctx-card-observed-budget').textContent, /256K/);
-  assert.match(h.elements.get('ctx-card-observed-budget').title || '', /256,000/);
-  assert.match(h.elements.get('ctx-card-service-limit').textContent, /服务端报错上限：1M/);
-  assert.match(h.elements.get('ctx-card-service-limit').title || '', /1,000,000/);
-  assert.equal(h.elements.get('ctx-card-service-limit').hidden, false);
-
-  // 点击第一个冲突行的“用这个”(524288) -> 验证清掉旧档位键，写入产品键，并显示“自定义 524.3K（524,288）”
-  const conflictRows = h.elements.get('ctx-conflict-rows').children;
-  assert.ok(conflictRows.length >= 2);
-  const useBtn = conflictRows[0].children.find(c => c.textContent === '用这个');
-  useBtn.click();
-  await h.flush();
-  assert.equal(h.elements.get('ctx-conflict-banner').hidden, true);
-  assert.equal(savedStore['gemini-4-argon-low'], undefined);
-  assert.equal(savedStore['gemini-4-argon-high'], undefined);
-  assert.equal(savedStore['product:google:gemini-4-argon'].limitTokens, 524288);
-  assert.match(h.elements.get('ctx-card-saved').textContent, /自定义 524\.3K（524,288）/);
-
-  // B. 校验固定 983040 与动态跟随 (mode: 'dynamic') 是不同的存储结构
-  const customInput = h.elements.get('ctx-custom-limit-input');
-  customInput.value = '983040';
-  customInput.trigger('input');
-  h.elements.get('btn-save-model-ctx').click();
-  await h.flush();
-  assert.equal(savedStore['product:google:gemini-4-argon'].mode, 'fixed');
-  assert.equal(savedStore['product:google:gemini-4-argon'].limitTokens, 983040);
-  assert.match(h.elements.get('ctx-card-saved').textContent, /自定义 983K（983,040）/);
-
-  const dynBtn = { getAttribute: (k) => (k === 'data-ctx-mode' ? 'dynamic' : ''), dataset: { ctxMode: 'dynamic', ctxLimit: '' } };
-  h.elements.get('ctx-preset-grid').trigger('click', { target: { closest: () => dynBtn } });
-  h.elements.get('btn-save-model-ctx').click();
-  await h.flush();
-  assert.equal(savedStore['product:google:gemini-4-argon'].mode, 'dynamic');
-  assert.equal(savedStore['product:google:gemini-4-argon'].limitTokens, null);
-
-  // C. 切换 Hydrogen (同值 512,000 旧档位自动直显，不报冲突)，切换其 High 档位也共享同产品偏好，且预算/速度不跨档位借用
-  api.setContextLatestForTest({
-    model: 'Gemini 4 Hydrogen (Low)',
-    modelId: 'gemini-4-hydrogen-low',
-    status: 'reported',
-    used: 5000,
-    budget: 512000
-  }, cascadeConfigs);
-  await h.flush();
-  assert.equal(h.elements.get('ctx-conflict-banner').hidden, true);
-  assert.match(h.elements.get('ctx-card-saved').textContent, /^512K$/);
-  assert.match(h.elements.get('ctx-card-saved').title || '', /512,000/);
-
-  // 点击 512K 预设确认写入值是 512000 而非 524288
-  const p512Btn = { getAttribute: (k) => (k === 'data-ctx-mode' ? 'fixed' : (k === 'data-ctx-limit' ? '512000' : '')), dataset: { ctxMode: 'fixed', ctxLimit: '512000' } };
-  h.elements.get('ctx-preset-grid').trigger('click', { target: { closest: () => p512Btn } });
-  h.elements.get('btn-save-model-ctx').click();
-  await h.flush();
-  assert.equal(savedStore['product:google:gemini-4-hydrogen'].limitTokens, 512000);
-  assert.equal(savedStore['gemini-4-hydrogen-low'], undefined);
-
-  // 切换到未观测过的 Orchestrator (Carbon)，确保缺失预算与速度不跨档位借用且显示规定文案
-  api.setContextLatestForTest({
-    model: 'Orchestrator (Carbon)',
-    modelId: 'orchestrator-carbon',
-    status: 'reported',
-    used: 1000
-  }, cascadeConfigs);
-  await h.flush();
-  assert.equal(h.elements.get('ctx-card-observed-budget').textContent, '尚未观测');
-  assert.equal(h.elements.get('ctx-card-observed-speed').children[0]?.textContent, '暂无实测数据');
-
-  api.dispose();
-});
-
-test('安全应用、重启确认、手动重启说明与三条件已加载核验', async () => {
-  let restartCalls = 0;
-  let nextRestartSupported = true;
-  let mockStatusData = {
-    status: 'not_patched',
-    arch: 'x86-64',
-    configuredMode: 'default',
-    configuredLimitTokens: 256000,
-    runtimeEvidence: { restartDetected: false }
-  };
-  let nextApplyResponse = { ok: false, error: 'EBUSY: 占用中' };
-  const h = harness();
-  h.sandbox.window.contextMeterAPI = {
-    ...h.sandbox.window.contextMeterAPI,
-    getSettings: async () => ({ ok: true, contextPreferences: {} }),
-    saveSettings: async () => ({ ok: true }),
-    getContextUnlockStatus: async () => ({ ok: true, data: { ...mockStatusData } }),
-    applyContextUnlock: async () => nextApplyResponse,
-    restartHost: async () => {
-      restartCalls++;
-      return { ok: true, supported: nextRestartSupported };
-    }
-  };
-  const api = h.sandbox.__AGContextMeter;
-  api.setContextLatestForTest({ model: 'Gemini 4 Flash', modelId: 'gemini-4-flash', status: 'reported', used: 1000, budget: 256000 });
-  api.switchContextTabForTest('models');
-  await h.flush();
-
-  // 1. 保存 / 应用失败 -> 不出现重启按钮，不调用重启 IPC
-  const p512Btn = { getAttribute: (k) => (k === 'data-ctx-mode' ? 'fixed' : (k === 'data-ctx-limit' ? '512000' : '')), dataset: { ctxMode: 'fixed', ctxLimit: '512000' } };
-  h.elements.get('ctx-preset-grid').trigger('click', { target: { closest: () => p512Btn } });
-  h.elements.get('btn-apply-unlock').click();
-  await h.flush();
-  assert.equal(h.elements.get('btn-restart-host').hidden, true, '应用失败绝不出现重启按钮');
-  assert.equal(restartCalls, 0);
-
-  // 2. 应用成功且 needsRestart: true -> 自动出现重启按钮，但绝不自动重启
-  nextApplyResponse = { ok: true, needsRestart: true };
-  mockStatusData = {
-    status: 'patched_pending_restart',
-    arch: 'x86-64',
-    configuredMode: 'fixed',
-    configuredLimitTokens: 512000,
-    runtimeEvidence: { restartDetected: false }
-  };
-  h.elements.get('btn-apply-unlock').click();
-  await h.flush();
-  assert.equal(restartCalls, 0, '保存并应用后不能自动重启');
-  assert.equal(h.elements.get('btn-restart-host').hidden, false);
-
-  // 3. 当宿主不支持重启 (supported: false) -> 点击确认后显示手动重启说明
-  nextRestartSupported = false;
-  h.elements.get('btn-restart-host').click();
-  assert.equal(h.elements.get('ctx-restart-confirm').hidden, false);
-  h.elements.get('btn-restart-confirm-go').click();
-  await h.flush();
-  assert.equal(restartCalls, 1);
-  assert.equal(h.elements.get('ctx-manual-restart-note').hidden, false);
-
-  // 4. 三条件核验：仅 patched_loaded + 未重启 => 状态未确认；
-  // 重启过但配置不一致 (实际 256000 vs 目标 512000) => 状态未确认；
-  // 三条件全满足 => 已加载
-  api.setRestartVerificationForTest({ mode: 'fixed', limitTokens: 512000, requestedAt: new Date().toISOString() });
-  mockStatusData = { status: 'patched_loaded', arch: 'x86-64', configuredMode: 'fixed', configuredLimitTokens: 512000, runtimeEvidence: { restartDetected: false } };
-  await api.refreshUnlockStatusForTest();
-  assert.equal(h.elements.get('unlock-badge').textContent, '状态未确认');
-
-  mockStatusData = { status: 'patched_loaded', arch: 'x86-64', configuredMode: 'fixed', configuredLimitTokens: 256000, runtimeEvidence: { restartDetected: true } };
-  await api.refreshUnlockStatusForTest();
-  assert.equal(h.elements.get('unlock-badge').textContent, '状态未确认');
-  assert.equal(h.elements.get('ctx-restart-mismatch-note').hidden, false);
-
-  // 重新应用匹配目标并满足全部三条件
-  api.setRestartVerificationForTest({ mode: 'fixed', limitTokens: 512000, requestedAt: new Date().toISOString() });
-  mockStatusData = { status: 'patched_loaded', arch: 'x86-64', configuredMode: 'fixed', configuredLimitTokens: 512000, runtimeEvidence: { restartDetected: true } };
-  await api.refreshUnlockStatusForTest();
-  assert.equal(h.elements.get('unlock-badge').textContent, '已加载');
-
-  api.dispose();
-});
-
-test('速度对比分页：零网络请求与零 IPC 发送，正确绘制柱状图/折线图并标注样本少', async () => {
-  const h = harness();
-  h.finishScan();
-  await h.flush();
-  const api = h.sandbox.__AGContextMeter;
-
-  h.elements.get('badge').click();
-  h.elements.get('tab-ctx-speed').click();
-  await h.flush();
-  // harness 默认 replaceChildren 不保留子节点，此处启用以检查 SVG 绘制元素
-  h.elements.get('speed-bar-svg').replaceChildren = function (...nodes) { this.children = nodes; };
-  h.elements.get('speed-line-svg').replaceChildren = function (...nodes) { this.children = nodes; };
-
-  const fetchBefore = h.pending.length;
-  const scansBefore = h.scans.length;
-
-  const now = Date.now();
-  api.setSpeedRecordsForTest([
-    { callId: 'c1', modelExactId: 'gemini-4-argon-low', modelLabel: 'Gemini 4 Argon (Low)', status: 'final', outputTokens: 120, durationSec: 2, tps: 60, ttftSec: 0.5, timestamp: now - 5000 },
-    { callId: 'c2', modelExactId: 'gemini-4-argon-low', modelLabel: 'Gemini 4 Argon (Low)', status: 'final', outputTokens: 200, durationSec: 2, tps: 100, ttftSec: 0.7, timestamp: now - 3000 },
-    { callId: 'c3', modelExactId: 'claude-sonnet-4-6', modelLabel: 'Claude Sonnet 4.6', status: 'final', outputTokens: 160, durationSec: 2, tps: 80, ttftSec: 0.9, timestamp: now - 4000 },
-    { callId: 'c4', modelExactId: 'claude-sonnet-4-6', modelLabel: 'Claude Sonnet 4.6', status: 'final', outputTokens: 180, durationSec: 2, tps: 90, ttftSec: 1.0, timestamp: now - 2000 },
-    { callId: 'c5', modelExactId: 'claude-sonnet-4-6', modelLabel: 'Claude Sonnet 4.6', status: 'final', outputTokens: 200, durationSec: 2, tps: 100, ttftSec: 1.1, timestamp: now - 1000 }
-  ]);
-  // 再切换到其他分页切回“速度对比”，确认打开页面不触发网络请求与 IPC
-  h.elements.get('tab-ctx-session').click();
-  h.elements.get('tab-ctx-speed').click();
-  await h.flush();
-
-  assert.equal(h.pending.length, fetchBefore, '打开速度对比页不得发起任何 fetch 请求');
-  assert.equal(h.scans.length, scansBefore, '打开速度对比页不得发起任何 scan/IPC');
-  assert.equal(h.elements.get('speed-bar-empty').hidden, true);
-  assert.equal(h.elements.get('speed-line-empty').hidden, true);
-
-  const collectNodeTexts = (node) => {
-    if (!node) return [];
-    const arr = [];
-    if (node.textContent) arr.push(node.textContent);
-    if (Array.isArray(node.children)) {
-      for (const ch of node.children) arr.push(...collectNodeTexts(ch));
-    }
-    return arr;
-  };
-  const barTexts = collectNodeTexts(h.elements.get('speed-bar-svg')).join(' | ');
-  assert.match(barTexts, /样本少/);
-  assert.ok(h.elements.get('speed-line-svg').children.length > 0, '折线图 SVG 应生成绘制节点');
-
-  // 切换指标到首字延迟
-  h.elements.get('speed-metric-ttft').click();
-  assert.equal(h.elements.get('speed-bar-title').textContent, '首字延迟对比');
-
-  api.dispose();
-});
-
-test('插件面板三语言切换、持久化、动态文案、模型名保留与客户端语言分离', async () => {
-  let savedSettingsPayload = null;
+test('插件面板仅保留简体中文、模型名保留且历史多语言配置自动收敛', async () => {
   let storedSettings = {
-    contextPreferences: { 'gemini-3-1-pro': { mode: 'fixed', limitTokens: 512000 } }
+    uiPreferences: { themeMode: 'dark' }
   };
   let restartCalls = 0;
 
@@ -2079,10 +1222,9 @@ test('插件面板三语言切换、持久化、动态文案、模型名保留�
     ...h.sandbox.window.contextMeterAPI,
     getSettings: async () => ({ ok: true, ...storedSettings }),
     saveSettings: async (payload) => {
-      savedSettingsPayload = payload;
       storedSettings = {
         ...storedSettings,
-        panelLanguage: payload.panelLanguage,
+        panelLanguage: 'zh-CN',
         uiPreferences: { ...(storedSettings.uiPreferences || {}), ...(payload.uiPreferences || {}) }
       };
       return { ok: true, ...storedSettings };
@@ -2090,38 +1232,30 @@ test('插件面板三语言切换、持久化、动态文案、模型名保留�
     restartHost: async () => {
       restartCalls += 1;
       return { ok: true, supported: true };
-    },
-    getModulesStatus: async () => ({
-      ok: true,
-      chinese: { enabled: true, applied: true, active: true, asarPatched: true, targetLanguage: 'zh-CN' },
-      proxy: { enabled: false, active: false }
-    })
+    }
   };
   h.finishScan();
   await h.flush();
   const api = h.sandbox.__AGContextMeter;
   await api.restoreSettingsForTest();
 
-  // 1. 老用户未设置 panelLanguage 时默认保持简体中文 (zh-CN)
+  // 1. 插件面板固定使用简体中文 (zh-CN)
   assert.equal(api.getPanelLanguage(), 'zh-CN');
-  assert.equal(api.translateForTest('tab.session'), '当前会话');
-  assert.equal(api.translateForTest('tab.models'), '模型设置');
-  assert.equal(api.translateForTest('tab.speed'), '速度对比');
-  assert.equal(h.elements.get('status').textContent, '请求用量与会话累计分别统计；会话 token 数始终为本地估算。');
+  assert.equal(api.translateForTest('tokens.title'), '本机已记录用量');
+  assert.equal(api.translateForTest('overflow.speed'), '输出速度');
 
-  // 打开上下文面板与设置页，验证客户端语言选项仅提供简体中文和 English（无虚假繁體中文客户端按钮）
+  // 打开上下文面板与设置页：已移除面板语言、客户端汉化、品牌与免 TUN 代理 UI
   h.elements.get('badge').click();
   h.elements.get('btn-ctx-settings').click();
   await h.flush();
-  assert.ok(h.elements.get('btn-panel-lang-zh-CN'), '面板应提供简体中文按钮');
-  assert.ok(h.elements.get('btn-panel-lang-zh-TW'), '面板应提供繁體中文按钮');
-  assert.ok(h.elements.get('btn-panel-lang-en'), '面板应提供 English 按钮');
-  assert.ok(h.elements.get('btn-client-lang-zh-CN'), '客户端语言应提供简体中文按钮');
-  assert.ok(h.elements.get('btn-client-lang-en'), '客户端语言应提供 English 按钮');
-  assert.equal(h.elements.get('btn-client-lang-zh-TW'), undefined, '客户端暂不交付繁體中文词典，不得出现无效选择项');
-  assert.match(api.translateForTest('settings.clientLang.licenseNote'), /qqxpee\/antigravity2-cn/, '应展示客户端词典授权说明');
+  assert.equal(h.elements.get('btn-panel-lang-zh-CN'), undefined, '设置页不再提供面板语言切换按钮');
+  assert.equal(h.elements.get('btn-panel-lang-zh-TW'), undefined, '设置页不再提供繁體中文按钮');
+  assert.equal(h.elements.get('btn-panel-lang-en'), undefined, '设置页不再提供英文面板按钮');
+  assert.equal(h.elements.get('btn-client-lang-zh-CN'), undefined, '设置页不再提供客户端汉化按钮');
+  assert.equal(h.elements.get('btn-client-lang-en'), undefined, '设置页不再提供客户端语言按钮');
 
-  // 准备模型数据与最新请求数据（含官方模型名与准确 ID）
+  // 切回会话视图，准备模型数据与最新请求数据（含官方模型名与准确 ID）
+  api.switchContextTabForTest('session');
   api.setContextLatestForTest({
     model: 'Gemini 3.1 Pro (High)',
     modelId: 'MODEL_PLACEHOLDER_M26',
@@ -2131,453 +1265,34 @@ test('插件面板三语言切换、持久化、动态文案、模型名保留�
     speed: { tps: 45, duration: 2.0, ttft: 0.4, streamingSec: 1.6, outputTokens: 90 }
   });
   await h.flush();
-
-  // 2. 切换为繁體中文 -> 立即更新静态+动态文案，不改写上下文长度，不触发重启
-  h.elements.get('btn-panel-lang-zh-TW').click();
-  await h.flush();
-  assert.equal(api.getPanelLanguage(), 'zh-TW');
-  assert.equal(api.translateForTest('tab.session'), '目前工作階段');
-  assert.equal(api.translateForTest('tab.models'), '模型設定');
-  assert.equal(api.translateForTest('tab.speed'), '速度對比');
-  assert.equal(h.elements.get('panel-lang-save-badge').textContent, '已切換並儲存');
-  assert.equal(savedSettingsPayload.panelLanguage, 'zh-TW');
-  assert.equal(savedSettingsPayload.contextPreferences, undefined, '切换面板语言不得改写上下文偏好');
-  assert.equal(restartCalls, 0, '切换面板语言不得触发重启');
-  assert.equal(h.elements.get('model').textContent, 'Gemini 3.1 Pro (High)', '模型正式名称应保持原样不被翻译');
+  assert.equal(h.elements.get('ctx-ov-model').textContent, 'Gemini 3.1 Pro (High)', '模型正式名称应保持原样不被翻译');
   assert.equal(h.elements.get('speed-badge').textContent, '⚡ 82.7 分 · A');
   assert.match(h.elements.get('speed-sub-label').textContent, /流式 56\.3 tok\/s/);
+  assert.equal(restartCalls, 0);
 
   // 验证静态属性遍历器在标准 DOM 下会同步更新 data-i18n 节点
   const mockStaticNode = {
-    getAttribute: (k) => (k === 'data-i18n' ? 'tab.session' : null),
+    getAttribute: (k) => (k === 'data-i18n' ? 'tokens.title' : null),
     textContent: ''
   };
   api.applyStaticTranslationsForTest({
     querySelectorAll: (sel) => (sel === '[data-i18n]' ? [mockStaticNode] : [])
   });
-  assert.equal(mockStaticNode.textContent, '目前工作階段');
+  assert.equal(mockStaticNode.textContent, '本机已记录用量');
 
-  // 3. 切换为 English -> 验证静态标签、动态状态、模型名称原样保留
-  h.elements.get('btn-panel-lang-en').click();
-  await h.flush();
-  assert.equal(api.getPanelLanguage(), 'en');
-  assert.equal(api.translateForTest('tab.session'), 'Session');
-  assert.equal(api.translateForTest('tab.models'), 'Models');
-  assert.equal(api.translateForTest('tab.speed'), 'Speed');
-  assert.equal(api.translateForTest('models.btn.saveApply'), 'Save & Apply');
-  assert.equal(h.elements.get('speed-bar-title').textContent, 'Output Speed Comparison');
-  assert.equal(h.elements.get('panel-lang-save-badge').textContent, api.translateForTest('settings.panelLang.saved'));
-  assert.equal(h.elements.get('model').textContent, 'Gemini 3.1 Pro (High)', '切换为 English 后模型正式名称应保持原样');
-  assert.equal(h.elements.get('speed-badge').textContent, '⚡ 82.7 pts · A');
-  assert.match(h.elements.get('speed-sub-label').textContent, /Stream 56\.3 tok\/s/);
-  assert.doesNotMatch(h.elements.get('speed-takeaway').textContent, /[\u4e00-\u9fa5]/, '英文模式速度评语不得夹带中文');
-  assert.equal(storedSettings.contextPreferences['gemini-3-1-pro'].limitTokens, 512000, '已有模型上下文偏好必须保持原值');
-
-  // 4. 模拟重启恢复：重新挂载并从 getSettings 恢复为 en
+  // 即使历史配置含 panelLanguage: 'en'，重启恢复后仍保持简体中文且保留其他 UI 偏好
   api.dispose();
   const h2 = harness();
   h2.sandbox.window.contextMeterAPI = {
     ...h2.sandbox.window.contextMeterAPI,
-    getSettings: async () => ({ ok: true, ...storedSettings })
+    getSettings: async () => ({ ok: true, ...storedSettings, panelLanguage: 'en', uiPreferences: { ...storedSettings.uiPreferences, panelLanguage: 'en' } })
   };
   await h2.sandbox.__AGContextMeter.restoreSettingsForTest();
   await h2.flush();
-  assert.equal(h2.sandbox.__AGContextMeter.getPanelLanguage(), 'en');
-  assert.equal(h2.elements.get('status').textContent, 'Request usage and cumulative session totals are tracked separately; session totals are local estimates.');
+  assert.equal(h2.sandbox.__AGContextMeter.getPanelLanguage(), 'zh-CN');
+  assert.equal(h2.elements.get('status').textContent, '请求用量与会话累计分别统计；会话 token 数始终为本地估算。');
+  assert.equal(storedSettings.uiPreferences.themeMode, 'dark');
   h2.sandbox.__AGContextMeter.dispose();
-});
-
-test('0.8.3 UI & restart & i18n regression: model selector moved into tab, details collapsed, restart button persists on patched_runtime_unconfirmed', async () => {
-  const pathMod = require('path');
-  const html = fs.readFileSync(pathMod.join(__dirname, 'src/renderer/template.html'), 'utf8');
-  const headerStart = html.indexOf('<div class="panel-header-bar">');
-  const tabsStart = html.indexOf('<div id="ctx-tabs-bar"');
-  assert.ok(headerStart >= 0 && tabsStart > headerStart);
-  const headerSlice = html.slice(headerStart, tabsStart);
-  assert.equal(headerSlice.includes('ctx-model-dropdown-wrap'), false, '标题栏第一行不应再包含模型下拉选择器');
-  const modelsPaneStart = html.indexOf('<div id="pane-ctx-models"');
-  const speedPaneStart = html.indexOf('<div id="pane-ctx-speed"');
-  const modelsPaneSlice = html.slice(modelsPaneStart, speedPaneStart);
-  assert.equal(modelsPaneSlice.includes('ctx-model-dropdown-wrap'), true, '模型选择器应位于模型设置页内');
-  assert.equal(modelsPaneSlice.includes('ctx-card-details-drawer'), true, '实测预算与速度详情应位于下层折叠抽屉');
-
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-  assert.notEqual(h.elements.get('ctx-card-drawer-body').style.display, 'block');
-  h.elements.get('btn-toggle-card-details').click();
-  assert.equal(h.elements.get('ctx-card-drawer-body').style.display, 'block');
-  h.elements.get('btn-toggle-card-details').click();
-  assert.equal(h.elements.get('ctx-card-drawer-body').style.display, 'none');
-
-  // 模拟应用 1000000 后刷新状态返回 patched_runtime_unconfirmed，重启按钮必须保持可见
-  h.sandbox.window.contextMeterAPI = {
-    ...h.sandbox.window.contextMeterAPI,
-    getContextUnlockStatus: async () => ({
-      ok: true,
-      data: {
-        status: 'patched_runtime_unconfirmed',
-        arch: 'x86-64',
-        clientMode: 'fixed',
-        clientLimitTokens: 1000000,
-        hasBackup: true
-      }
-    }),
-    applyContextUnlock: async () => ({
-      ok: true,
-      status: 'patched_pending_restart',
-      arch: 'x86-64',
-      configuredMode: 'fixed',
-      configuredLimitTokens: 1000000,
-      needsRestart: true,
-      hasBackup: true
-    }),
-    saveSettings: async (p) => ({ ok: true, contextPreferences: {} })
-  };
-
-  api.setContextLatestForTest({
-    model: 'Gemini 3.8 Flash (Medium)',
-    modelId: 'gemini-3-8-flash-medium',
-    cascadeModelConfigs: [
-      { label: 'Gemini 3.8 Flash (Medium)', modelOrAlias: { model: 'gemini-3-8-flash-medium' } }
-    ]
-  });
-  await h.flush();
-
-  const limitInput = h.elements.get('ctx-custom-limit-input');
-  limitInput.value = '1000000';
-  limitInput.trigger('input');
-  h.elements.get('btn-apply-unlock').click();
-  await h.flush();
-  assert.equal(h.elements.get('btn-restart-host').hidden, false, '应用成功后即使状态为 patched_runtime_unconfirmed，重启按钮也必须可见');
-
-  // 切换至英文后确认新增 i18n 键非空且不等于中文
-  h.elements.get('btn-panel-lang-en').click();
-  await h.flush();
-  assert.equal(api.translateForTest('models.card.detailsToggle'), 'Observed budget, speed & details');
-  assert.equal(api.translateForTest('cost.subSpendLabel'), 'Your Actual Spend');
-  assert.equal(api.translateForTest('diag.ctx.badge'), 'Limit');
-  api.dispose();
-});
-
-test('0.8.3 增强设置中心全流程：品牌三态、0~4档矩阵、推荐配置勾选确认与恢复官方默认', async () => {
-  const calls = { enhanceApply: [], enhanceRestore: 0, toggleMod: [], unlockApply: [], unlockRestore: 0, restartLs: 0 };
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-  h.sandbox.window.contextMeterAPI = {
-    ...h.sandbox.window.contextMeterAPI,
-    getEnhanceStatus: async () => ({
-      ok: true,
-      data: {
-        supported: true,
-        summary: {
-          promptTier: 0,
-          chineseTitleEnabled: false,
-          chineseTitleMode: 'en',
-          slotCount: 10,
-          activeSlotBytes: 3100,
-          totalCapacityBytes: 8192,
-          allBackedUp: false
-        }
-      }
-    }),
-    applyEnhancePatch: async (p) => {
-      calls.enhanceApply.push(p);
-      return { ok: true, needsRestart: true };
-    },
-    restoreAllEnhance: async () => {
-      calls.enhanceRestore++;
-      return { ok: true, needsRestart: true };
-    },
-    restartLanguageServers: async () => {
-      calls.restartLs++;
-      return { ok: true, killed: ['language_server.exe'] };
-    },
-    getModulesStatus: async () => ({
-      ok: true,
-      data: { modules: { chinese: { enabled: false, brandTitle: 'english' }, proxy: { enabled: false } } },
-      disk: { chinese: false, proxy: false }
-    }),
-    toggleModule: async (name, enable, opts) => {
-      calls.toggleMod.push({ name, enable, opts });
-      return { ok: true };
-    },
-    applyContextUnlock: async (p) => {
-      calls.unlockApply.push(p);
-      return { ok: true, needsRestart: true };
-    },
-    restoreContextUnlock: async () => {
-      calls.unlockRestore++;
-      return { ok: true };
-    }
-  };
-
-  h.elements.get('btn-ctx-settings').click();
-  await h.flush();
-  assert.equal(h.elements.get('enhance-stat-backup').textContent, '无（未改写）');
-
-  // 1. 切换品牌展示为「隐藏」
-  h.elements.get('btn-brand-hidden').click();
-  await h.flush();
-  assert.equal(calls.toggleMod.length, 1);
-  assert.equal(calls.toggleMod[0].opts.brandTitle, 'hidden');
-
-  // 2. 选择 4 档，核对保留/清空/替换矩阵文案更新
-  h.elements.get('enhance-tier-4').click();
-  assert.match(h.elements.get('enhance-tier-replaces').textContent, /证据准则|真实工具/);
-
-  // 3. 勾选推荐配置四项 -> 弹窗预览确认 -> 一键写入
-  h.elements.get('chk-rec-prompt').checked = true;
-  h.elements.get('chk-rec-title').checked = true;
-  h.elements.get('chk-rec-lang').checked = true;
-  h.elements.get('chk-rec-ctx').checked = true;
-  h.elements.get('btn-enhance-preset-apply').click();
-  assert.equal(h.elements.get('enhance-preset-confirm').hidden, false);
-
-  h.elements.get('btn-enhance-confirm-go').click();
-  await h.flush();
-  assert.equal(calls.enhanceApply[0].promptTier, 4);
-  assert.equal(calls.enhanceApply[0].chineseTitle, true);
-  assert.equal(calls.toggleMod.some(c => c.name === 'chinese' && c.enable === true), true);
-  assert.equal(calls.unlockApply[0].mode, 'dynamic');
-  assert.equal(h.elements.get('btn-enhance-restart-ls').hidden, false);
-  assert.equal(h.elements.get('btn-enhance-restart-host').hidden, false);
-
-  // 4. 恢复全部官方默认
-  h.elements.get('btn-enhance-restore-all').click();
-  h.elements.get('btn-enhance-confirm-go').click();
-  await h.flush();
-  assert.equal(calls.enhanceRestore, 1);
-  assert.equal(calls.unlockRestore, 1);
-  assert.equal(calls.toggleMod.at(-1).enable, false);
-  api.dispose();
-});
-
-test('0.8.3 结果框重启/手动引导、partial_match 重试与全量三语言无遗漏', async () => {
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-
-  // 1. 模拟不支持自动重启的预览态 + 状态 partial_match -> 重试按钮必须可见，不误显示重启按钮
-  h.sandbox.window.contextMeterAPI = {
-    ...h.sandbox.window.contextMeterAPI,
-    getContextUnlockStatus: async () => ({
-      ok: true,
-      data: {
-        status: 'partial_match',
-        arch: 'x86-64',
-        hostSupportsRestart: false,
-        partialMatchReason: '未找到可用的上下文写入模式或目标特征不完整'
-      }
-    }),
-    saveSettings: async () => ({ ok: true, contextPreferences: {} })
-  };
-
-  await api.refreshUnlockStatusForTest();
-  await h.flush();
-  const uiState1 = api.getUnlockUiStateForTest();
-  assert.equal(uiState1.resultBoxDisplay, 'block');
-  assert.equal(uiState1.resultRetryHidden, false, 'partial_match 时应显示重新检测按钮');
-  assert.equal(uiState1.resultRestartHidden, true, '不支持自动重启时不应显示假重启按钮');
-
-  // 2. 切换为 zh-TW 和 en 验证所有核心增强与错误键都有准确非空翻译
-  for (const lang of ['zh-TW', 'en']) {
-    await api.setPanelLanguage(lang, { persist: false });
-    const titleVal = api.translateForTest('enhance.preset.title');
-    const partialVal = api.translateForTest('status.badge.partialMatch');
-    const halluVal = api.translateForTest('enhance.hallucinationNote');
-    assert.ok(titleVal && titleVal !== 'enhance.preset.title');
-    assert.ok(partialVal && partialVal !== 'status.badge.partialMatch');
-    assert.ok(halluVal && halluVal !== 'enhance.hallucinationNote');
-    if (lang === 'en') {
-      assert.equal(/[\u4e00-\u9fa5]/.test(titleVal), false, `en 文案不应含汉字: ${titleVal}`);
-      assert.equal(/[\u4e00-\u9fa5]/.test(partialVal), false, `en 文案不应含汉字: ${partialVal}`);
-    }
-  }
-  api.dispose();
-});
-
-test('0.8.3 推荐配置按勾选隔离且部分失败准确分列成功/失败，全部恢复不吞异常', async () => {
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-  const calls = { enhanceApply: 0, toggleMod: 0, unlockApply: 0, unlockRestore: 0 };
-
-  h.sandbox.window.contextMeterAPI = {
-    ...h.sandbox.window.contextMeterAPI,
-    getEnhanceStatus: async () => ({ ok: true, data: { supported: true, summary: { promptTier: 0, chineseTitleMode: 'en' } } }),
-    applyEnhancePatch: async () => { calls.enhanceApply++; return { ok: true, needsRestart: true }; },
-    restoreAllEnhance: async () => ({ ok: true, needsRestart: true }),
-    getModulesStatus: async () => ({ ok: true, data: { modules: { chinese: { enabled: false, brandTitle: 'english' } } }, disk: {} }),
-    toggleModule: async () => { calls.toggleMod++; return { ok: false, error: 'app.asar 被占用' }; },
-    applyContextUnlock: async () => { calls.unlockApply++; return { ok: true, needsRestart: true }; },
-    restoreContextUnlock: async () => { calls.unlockRestore++; return { ok: false, error: 'language_server.exe 被锁定' }; }
-  };
-
-  h.elements.get('btn-ctx-settings').click();
-  await h.flush();
-
-  // 1. 只勾选上下文一项：其余三项调用数必须为 0
-  h.elements.get('chk-rec-prompt').checked = false;
-  h.elements.get('chk-rec-title').checked = false;
-  h.elements.get('chk-rec-lang').checked = false;
-  h.elements.get('chk-rec-ctx').checked = true;
-  h.elements.get('btn-enhance-preset-apply').click();
-  h.elements.get('btn-enhance-confirm-go').click();
-  await h.flush();
-  assert.equal(calls.enhanceApply, 0);
-  assert.equal(calls.toggleMod, 0);
-  assert.equal(calls.unlockApply, 1);
-
-  // 2. 恢复全部默认：提示词成功，但语言开关和上下文还原均返回失败 -> 绝不能整组报成功
-  h.elements.get('btn-enhance-restore-all').click();
-  assert.match(h.elements.get('enhance-preset-confirm-text').textContent, /不会清除网络代理/);
-  h.elements.get('btn-enhance-confirm-go').click();
-  await h.flush();
-  const resText = h.elements.get('enhance-global-result-text').textContent;
-  assert.match(resText, /部分完成/);
-  assert.match(resText, /app\.asar 被占用/);
-  assert.match(resText, /language_server\.exe 被锁定/);
-  assert.match(h.elements.get('enhance-global-result').className, /result-error/);
-  api.dispose();
-});
-
-test('0.8.3 UI 模式切换：所有模型统一设置与按模型分别设置切换、极简看板与详细信息折叠抽屉', async () => {
-  const h = harness();
-  let savedSettings = null;
-  h.sandbox.window.contextMeterAPI = {
-    ...h.sandbox.window.contextMeterAPI,
-    getSettings: async () => ({
-      ok: true,
-      contextScopeMode: 'unified',
-      contextUnifiedPreference: { mode: 'fixed', limitTokens: 500000 },
-      contextPreferences: {
-        'product:google:gemini-3.8-flash': { mode: 'fixed', limitTokens: 512000 }
-      }
-    }),
-    saveSettings: async (payload) => {
-      savedSettings = payload;
-      return { ok: true, contextPreferences: {} };
-    },
-    getContextUnlockStatus: async () => ({
-      ok: true,
-      data: { status: 'not_patched', arch: 'x86-64', hostSupportsRestart: false }
-    })
-  };
-
-  h.elements.get('badge').click();
-  await h.flush();
-  const api = h.sandbox.__AGContextMeter;
-  api.setContextLatestForTest({
-    model: 'Gemini 3.8 Flash',
-    modelId: 'gemini-3.8-flash',
-    status: 'reported',
-    used: 12000,
-    budget: 256000,
-    remaining: 244000
-  }, [
-    { modelId: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' }
-  ]);
-  h.elements.get('tab-ctx-models').click();
-  await h.flush();
-
-  // 1. 验证极简主看板元素存在且内容直观
-  const summaryModeEl = h.elements.get('ctx-summary-mode');
-  const summaryModelEl = h.elements.get('ctx-summary-model');
-  const summaryLengthEl = h.elements.get('ctx-summary-length');
-  const summaryPillEl = h.elements.get('ctx-summary-status-pill');
-  assert.ok(summaryModeEl, '当前模式元素存在');
-  assert.ok(summaryModelEl, '当前模型元素存在');
-  assert.ok(summaryLengthEl, '当前使用长度元素存在');
-  assert.ok(summaryPillEl, '当前状态角标存在');
-
-  // 2. 初始统一模式下：模型选择器工具条与模型列表处于隐藏状态
-  const btnUnified = h.elements.get('btn-ctx-mode-unified');
-  const btnPerModel = h.elements.get('btn-ctx-mode-per-model');
-  const toolbar = h.elements.get('ctx-models-toolbar');
-  const modelList = h.elements.get('ctx-model-list');
-  assert.equal(toolbar.hidden, true);
-  assert.equal(modelList.hidden, true);
-
-  // 3. 点击切换为按模型分别设置
-  btnPerModel.click();
-  await h.flush();
-  assert.equal(api.getContextScopeModeForTest(), 'per_model');
-  assert.equal(toolbar.hidden, false);
-  assert.equal(modelList.hidden, false);
-  assert.match(summaryModeEl.textContent, /按模型分别设置/);
-
-  // 4. 折叠抽屉：详细信息默认折叠，点击展开与收起
-  const cardDrawerBody = h.elements.get('ctx-card-drawer-body');
-  const toggleBtn = h.elements.get('btn-toggle-card-details');
-  assert.ok(toggleBtn);
-  assert.ok(cardDrawerBody);
-  toggleBtn.click();
-  assert.equal(cardDrawerBody.style.display, 'block');
-  toggleBtn.click();
-  assert.equal(cardDrawerBody.style.display, 'none');
-
-  // 5. 切回统一设置：原统一设置完好保留，不冲刷也不丢失
-  btnUnified.click();
-  await h.flush();
-  assert.equal(api.getContextScopeModeForTest(), 'unified');
-  assert.equal(toolbar.hidden, true);
-  assert.equal(modelList.hidden, true);
-
-  api.dispose();
-});
-
-test('0.8.3 设置页品牌选项与动态反馈单语言三态一致性', async () => {
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-  const nodePath = require('node:path');
-  const templateHtml = fs.readFileSync(nodePath.join(__dirname, 'src/renderer/template.html'), 'utf8');
-  const brandNodeSpecs = [
-    ['btn-brand-english', 'enhance.brand.english'],
-    ['btn-brand-hidden', 'enhance.brand.hidden'],
-    ['btn-brand-translated', 'enhance.brand.translated']
-  ];
-  // 校验 template.html 中的 data-i18n 与实际键绑定一致
-  for (const [id, key] of brandNodeSpecs) {
-    assert.match(templateHtml, new RegExp(`id="${id}"[\\s\\S]{0,160}data-i18n="${key}"`));
-  }
-  const brandNodes = brandNodeSpecs.map(([id, key]) => {
-    const node = h.elements.get(id);
-    node.getAttribute = (k) => (k === 'data-i18n' ? key : null);
-    return node;
-  });
-  const mockRoot = {
-    querySelectorAll: (sel) => (sel === '[data-i18n]' ? brandNodes : [])
-  };
-
-  try {
-    h.elements.get('btn-ctx-settings').click();
-    await h.flush();
-
-    h.elements.get('btn-top-lang-en').click();
-    await h.flush();
-    api.applyStaticTranslationsForTest(mockRoot);
-    assert.equal(h.elements.get('btn-brand-english').textContent, 'Antigravity');
-    assert.equal(h.elements.get('btn-brand-hidden').textContent, 'Hide');
-    assert.equal(h.elements.get('btn-brand-translated').textContent, 'Translated Name');
-    assert.equal(api.translateForTest('enhance.brand.appliedName', { mode: 'Antigravity' }), 'Header name updated to "Antigravity" (applied).');
-    assert.equal(api.translateForTest('enhance.brand.appliedHidden'), 'Header name hidden (applied).');
-
-    h.elements.get('btn-top-lang-zh-TW').click();
-    await h.flush();
-    api.applyStaticTranslationsForTest(mockRoot);
-    assert.equal(h.elements.get('btn-brand-english').textContent, 'Antigravity');
-    assert.equal(h.elements.get('btn-brand-hidden').textContent, '隱藏');
-    assert.equal(h.elements.get('btn-brand-translated').textContent, '反重力');
-    assert.equal(api.translateForTest('enhance.brand.appliedHidden'), '已儲存並套用：左上角品牌已隱藏。');
-
-    h.elements.get('btn-top-lang-zh-CN').click();
-    await h.flush();
-    api.applyStaticTranslationsForTest(mockRoot);
-    assert.equal(h.elements.get('btn-brand-english').textContent, 'Antigravity');
-    assert.equal(h.elements.get('btn-brand-hidden').textContent, '隐藏');
-    assert.equal(h.elements.get('btn-brand-translated').textContent, '反重力');
-    assert.equal(api.translateForTest('enhance.brand.appliedHidden'), '已保存并应用：左上角品牌已隐藏。');
-  } finally {
-    api.dispose();
-  }
 });
 
 // --- PR #9 实时同步与队列测试 ---
@@ -4734,14 +3449,11 @@ test('PR #13 & PR #21: 弹窗动态锚点定位、首帧显示前预设坐标、
     h.elements.get('badge').click();
     assert.equal(panel.style.left, '12px');
 
-    // 3. 验证 PR #21 繁中译文与参数占位符完好
-    h.elements.get('btn-top-lang-zh-TW').click();
-    await h.flush();
-    assert.equal(api.translateForTest('badge.tokens.aria'), 'Token 用量總覽');
-    assert.equal(api.translateForTest('colors.btn.restore'), '還原');
-    assert.equal(api.translateForTest('diag.auth.tipTitle'), '帳號權限（身分異常）：');
-    assert.equal(api.translateForTest('badge.corpus.scanning'), '對話掃描中…');
-    assert.equal(api.translateForTest('cost.scopeAll'), '完整歷史紀錄');
+    // 3. 验证 PR #21 简体中文文案完好
+    assert.equal(api.translateForTest('badge.tokens.aria'), 'Token 用量一览');
+    assert.equal(api.translateForTest('diag.auth.tipTitle'), '账号权限（身份异常）：');
+    assert.equal(api.translateForTest('badge.corpus.scanning'), '会话扫描中…');
+    assert.equal(api.translateForTest('cost.scopeAll'), '全量历史');
   } finally {
     api.dispose();
   }
@@ -4804,8 +3516,6 @@ test('ELV-84: 静止浮层避免常驻合成层与冗余模糊，混合 DPI 坐�
   assert.doesNotMatch(source, /\.ag-panel\s*\{[^}]*contain:\s*layout paint;/, '.ag-panel 不应常驻 contain:layout paint');
   assert.match(source, /#context-tooltip\[data-visible="true"\]\s*\{[^}]*transform:\s*none;/, '悬停气泡可见态应使用 transform:none');
   assert.doesNotMatch(source, /#overflow-menu\s*\{[^}]*will-change:\s*opacity,\s*transform;/, '溢出菜单不应常驻 will-change');
-  assert.match(source, /\.ag-dropdown-wrapper\.is-open \.ag-dropdown-menu\s*\{[^}]*transform:\s*none;/, '打开的下拉列表应使用 transform:none');
-  assert.doesNotMatch(source, /\.ag-dropdown-menu\s*\{[^}]*backdrop-filter:\s*blur\(24px\)/, '不透明背景的下拉列表不得叠加 backdrop-filter:blur(24px)');
   assert.match(source, /@keyframes agSmoothExpand\s*\{\s*0%\s*\{[^}]*\}\s*100%\s*\{[^}]*transform:\s*none;/, '展开关键帧结束态应使用 transform:none');
   assert.doesNotMatch(source, /animation:\s*agSmoothExpand[^;]*forwards/, '折叠展开动画不得使用 forwards 永久锁定合成层');
   assert.match(source, /\.view-pane-fade\s*\{[^}]*transform:\s*none/, '视图切换容器静止态应使用 transform:none');
@@ -5520,15 +4230,17 @@ test('当前权威版本展示与预发布更新比较隔离', async () => {
   }
 });
 
-test('i18n completeness: all static t()/data-i18n keys and known dynamic keys exist in zh-CN/zh-TW/en', () => {
+test('i18n completeness: all static t()/data-i18n keys and known dynamic keys exist in Simplified Chinese PANEL_I18N', () => {
   const vm = require('node:vm');
   const i18nSrc = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'i18n.js'), 'utf8');
   const ctx = {};
   vm.runInNewContext(`${i18nSrc}\nthis.__I18N = PANEL_I18N;`, ctx);
   const dict = ctx.__I18N;
-  const langs = ['zh-CN', 'zh-TW', 'en'];
 
-  const files = ['main.js', 'heatmap.js', 'colors.js', 'dropdown.js', 'context-budget-engine.js', 'template.html'];
+  const files = [
+    'main.js', 'heatmap.js', 'colors.js', 'dashboard-grid.js', 'trend-pulse.js',
+    'cross-session-insights.js', 'context-settings-ui.js', 'host-settings.js', 'template.html'
+  ];
   const staticKeys = new Set();
   const reT = /\bt\(\s*'([^']+)'/g;
   const reAttr = /data-i18n(?:-title|-aria|-placeholder|-html)?="([^"]+)"/g;
@@ -5540,28 +4252,19 @@ test('i18n completeness: all static t()/data-i18n keys and known dynamic keys ex
   }
 
   // 补充扫描到的动态模板键值
-  for (let i = 0; i <= 4; i++) {
-    ['desc', 'keeps', 'clears', 'replaces', 'meaning'].forEach(p => staticKeys.add(`enhance.tier.${i}.${p}`));
-    if (i >= 1) staticKeys.add(`enhance.tier.${i}.short`);
-  }
   ['exhausted', 'no_permission', 'error', 'stale', 'unknown'].forEach(s => staticKeys.add(`quota.short.${s}`));
-  ['disabled', 'watching', 'pending_debounce', 'waiting_idle', 'cooldown', 'switching', 'all_candidates_exhausted', 'blocked_untrusted_quota', 'error'].forEach(s => staticKeys.add(`accounts.status.${s}`));
   ['account_switched', 'quota_reset', 'rolling_recovery', 'sampling_gap'].forEach(s => staticKeys.add(`quota.split.${s}`));
-  for (let i = 0; i <= 4; i++) staticKeys.add(`colors.lvl${i}`);
 
   const missing = [];
   for (const key of staticKeys) {
     const entry = dict[key];
-    for (const lang of langs) {
-      if (!entry || typeof entry[lang] !== 'string' || !entry[lang].trim()) {
-        missing.push(`${key}:${lang}`);
-      }
+    if (typeof entry !== 'string' || !entry.trim()) {
+      missing.push(key);
     }
   }
   assert.deepEqual(missing, [], `发现缺失的 i18n 词条: ${missing.join(', ')}`);
-  assert.equal(dict['tokens.cum.zeroDayBadge']['zh-CN'], '0 用量');
-  assert.equal(dict['tokens.cum.zeroDayBadge']['en'], '0 Tokens');
-  assert.equal(dict['models.btnRestartHost']['en'], 'Restart Client');
+  assert.equal(dict['tokens.cum.zeroDayBadge'], '0 用量');
+  assert.equal(dict['update.restartBtn'], '重启客户端');
 });
 
 test('cumulative ResizeObserver auto-toggles is-narrow across 460px threshold without redundant rerenders and disconnects on dispose', () => {
@@ -5911,145 +4614,17 @@ function htmlAwareRendererHarness(extraSandbox = null) {
   return { sandbox, host, get shadow() { return shadowRootNode; }, elements, savedSettings };
 }
 
-test('v0.8.8 英文界面完整去汉字回归、地区预设自动转换与零 native input[type="date"] 门禁', async () => {
-  const h = htmlAwareRendererHarness();
-  const api = h.sandbox.__AGContextMeter;
-  try {
-    const today = new Date();
-    const ym = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-    const d0 = `${ym}-10`;
-    const d1 = `${ym}-09`;
-    const oldDates = [];
-    for (let i = 100; i >= 1; i--) {
-      const dt = new Date(today.getTime() - i * 86400000);
-      oldDates.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`);
-    }
-    const dm = {
-      [d1]: { total: 40e6, input: 10e6, cache: 25e6, output: 5e6, costUSD: 20.5 },
-      [d0]: { total: 80e6, input: 20e6, cache: 50e6, output: 10e6, costUSD: 40.0 }
-    };
-    dm[oldDates[0]] = { total: 5e6, input: 1e6, cache: 3e6, output: 1e6, costUSD: 2.0 };
-
-    // 1. 先在简体中文环境下注入完整真实场景数据并打开各主要子面板/自定义表单/日期选择器
-    await api.setPanelLanguage('zh-CN', { persist: false });
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      currentPeriod: { key: ym, periodType: 'calendar_month', label: ym, isCurrentMonth: true },
-      firstUseDate: oldDates[0],
-      dailyMap: dm,
-      dailyMapBySource: { all: dm },
-      summary: {
-        firstUseDate: oldDates[0],
-        grandTotalTokens: 125e6,
-        totalInputTokens: 31e6,
-        totalCacheTokens: 78e6,
-        totalOutputTokens: 16e6,
-        monthTokens: 120e6,
-        currentMonthInput: 30e6,
-        currentMonthCache: 75e6,
-        currentMonthOutput: 15e6,
-        todayTokens: 80e6
-      },
-      planStatus: {
-        tierKey: 'pro',
-        tierName: 'Google AI Pro',
-        email: 'elvis@example.com',
-        country: '美国 (US)',
-        countrySource: 'custom',
-        region: '美国 (USD)',
-        subscriptionRegion: '美国 (USD)',
-        regionSource: 'custom',
-        currency: 'USD',
-        currencySymbol: '$',
-        actualPricePaid: 19.99,
-        billingCycle: '月付',
-        validEndDate: `${ym}-28`,
-        acquisitionSource: 'normal_paid',
-        acquisitionSourceName: '正常付费订阅',
-        priceMode: 'preset',
-        priceSource: 'preset_region'
-      },
-      byModel: {
-        'gemini-3.8-flash': { modelLabel: 'Gemini 3.8 Flash', totalTokens: 80e6, inputTokens: 20e6, cacheTokens: 50e6, outputTokens: 10e6, requestCount: 12 },
-        'claude-opus-4-7': { modelLabel: 'Claude Opus 4.7', totalTokens: 45e6, inputTokens: 11e6, cacheTokens: 28e6, outputTokens: 6e6, requestCount: 8 }
-      }
-    });
-
-    h.elements.get('badge-tokens').click();
-    h.elements.get('tok-view-models').click();
-    h.elements.get('tok-view-tokens').click();
-    h.elements.get('tok-view-cost').click();
-    h.elements.get('btn-plan-detail-toggle').click();
-    h.elements.get('btn-edit-plan-custom').click();
-    h.elements.get('valid-end-trigger').click();
-    api.switchHeatView('cum');
-
-    // 2. 切换为英文（en），验证所有可见节点与控件值、提示属性零汉字残留
-    await api.setPanelLanguage('en', { persist: false });
-
-    assert.equal(h.shadow.querySelectorAll('input[type="date"]').length, 0, '不允许存在原生 input[type="date"]');
-    assert.equal(h.elements.get('input-custom-country').value, 'US United States');
-    assert.equal(h.elements.get('input-custom-region').value, 'USD United States');
-    assert.equal(h.elements.get('cost-period-tag').textContent, `${ym} (Calendar Month)`);
-    assert.doesNotMatch(h.elements.get('cost-scope-desc').textContent, /[\u4e00-\u9fff]/);
-    assert.doesNotMatch(h.elements.get('plan-summary-price-val').textContent, /[\u4e00-\u9fff]/);
-    assert.equal(h.elements.get('plan-summary-price-cny').textContent, '', 'en 下默认 USD 订阅不显示人民币换算');
-    assert.doesNotMatch(h.elements.get('p-det-price').textContent, /CNY|¥/);
-
-    const leaks = [];
-    const ALLOWED_SWITCHER_IDS = new Set(['btn-top-lang-zh-CN', 'btn-top-lang-zh-TW', 'btn-lang-zh-CN', 'btn-lang-zh-TW', 'btn-ctx-lang-zh-CN', 'btn-ctx-lang-zh-TW']);
-    const isInsideHiddenOrOption = (node) => {
-      if (node.tagName === 'OPTION') return true;
-      let cur = node;
-      while (cur) {
-        if (cur.style?.display === 'none' || cur.hidden) return true;
-        if (ALLOWED_SWITCHER_IDS.has(cur.id)) return true;
-        cur = cur.parentElement;
-      }
-      return false;
-    };
-    const walkShadow = (node) => {
-      if (!node) return;
-      if (isInsideHiddenOrOption(node)) return;
-      const fields = [
-        ['textContent', node.textContent],
-        ['value', node.value],
-        ['title', node.getAttribute?.('title')],
-        ['placeholder', node.getAttribute?.('placeholder')],
-        ['aria-label', node.getAttribute?.('aria-label')]
-      ];
-      for (const [fName, val] of fields) {
-        if (typeof val === 'string' && /[\u4e00-\u9fff]/.test(val)) {
-          leaks.push({ id: node.id || node.className || node.tagName, field: fName, val });
-        }
-      }
-      for (const child of (node.children || [])) walkShadow(child);
-    };
-    // 将主看板全部设为可见以便全量遍历
-    h.elements.get('panel-tokens').style.display = 'flex';
-    h.elements.get('plan-detail-card').style.display = 'block';
-    h.elements.get('plan-custom-form').style.display = 'block';
-    h.elements.get('valid-end-popover').style.display = 'block';
-    h.elements.get('cost-details-pane').style.display = 'block';
-    walkShadow(h.shadow);
-    assert.deepEqual(leaks, [], `en 模式下发现汉字泄露: ${JSON.stringify(leaks, null, 2)}`);
-  } finally {
-    try { api.dispose(); } catch { }
-  }
-});
-
-test('v0.8.8 三语货币参考规则（en 纯 USD / zh-CN USD+CNY / zh-TW 四币种且零简体）与自定义日期选择器全流程', async () => {
+test('v0.8.8 简体中文 API 参考金额双币展示（USD+CNY）与零订阅对比控件门禁', async () => {
   const h = htmlAwareRendererHarness();
   const api = h.sandbox.__AGContextMeter;
   try {
     const today = new Date();
     const pad2 = n => String(n).padStart(2, '0');
-    const todayYmd = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
     const ym = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}`;
     const d0 = `${ym}-${pad2(Math.max(1, today.getDate()))}`;
     const dm = { [d0]: { total: 50e6, input: 10e6, cache: 35e6, output: 5e6, costUSD: 100.0 } };
 
-    const basePayload = {
+    api.applyTokenHistoryPayload({
       schemaVersion: '0.8.5',
       currentPeriod: { key: ym, periodType: 'calendar_month', label: ym, isCurrentMonth: true },
       firstUseDate: d0,
@@ -6066,103 +4641,16 @@ test('v0.8.8 三语货币参考规则（en 纯 USD / zh-CN USD+CNY / zh-TW 四�
         currentMonthCache: 35e6,
         currentMonthOutput: 5e6,
         todayTokens: 50e6
-      },
-      planStatus: {
-        tierKey: 'pro',
-        tierName: 'Google AI Pro',
-        country: '美国 (US)',
-        region: '美国 (USD)',
-        currency: 'USD',
-        currencySymbol: '$',
-        actualPricePaid: 19.99,
-        billingCycle: '月付',
-        priceMode: 'custom',
-        priceSource: 'custom'
       }
-    };
-
-    // A. en: 纯 USD，绝无 ¥ / CNY；非 USD 订阅展示 approx. $... USD
-    await api.setPanelLanguage('en', { persist: false });
-    api.applyTokenHistoryPayload(basePayload);
-    h.elements.get('tok-view-cost').click();
-    assert.doesNotMatch(h.elements.get('t-total-cost').textContent, /¥|CNY/);
-    assert.doesNotMatch(h.elements.get('t-today-cost').textContent, /¥|CNY/);
-    assert.doesNotMatch(h.elements.get('t-month-cost').textContent, /¥|CNY/);
-    assert.doesNotMatch(h.elements.get('t-year-cost').textContent, /¥|CNY/);
-    assert.doesNotMatch(h.elements.get('cost-grand-val').textContent, /¥|CNY/);
-    assert.equal(h.elements.get('plan-summary-price-cny').textContent, '');
-
-    api.applyTokenHistoryPayload({
-      ...basePayload,
-      planStatus: { ...basePayload.planStatus, region: '日本 (JPY)', currency: 'JPY', currencySymbol: '¥', actualPricePaid: 2900 }
     });
-    assert.match(h.elements.get('plan-summary-price-cny').textContent, /approx\. \$\d+\.\d{2} USD/);
 
-    // B. zh-CN: USD + CNY (¥)
-    await api.setPanelLanguage('zh-CN', { persist: false });
-    api.applyTokenHistoryPayload(basePayload);
+    h.elements.get('badge-tokens').click();
+    h.elements.get('tok-view-cost').click();
+    assert.equal(h.shadow.querySelectorAll('input[type="date"]').length, 0, '不允许存在原生 input[type="date"]');
+    assert.match(h.elements.get('cost-period-tag').textContent, new RegExp(ym));
     assert.match(h.elements.get('t-total-cost').textContent, /≈ \$.*\(¥/);
-    assert.match(h.elements.get('p-det-price').textContent, /¥[\d.]+ CNY/);
-
-    // C. zh-TW: 紧凑卡片 USD + HK$/NT$；详情四币种 USD/HKD/TWD/CNY；地区转繁体且零简体字
-    await api.setPanelLanguage('zh-TW', { persist: false });
-    api.applyTokenHistoryPayload(basePayload);
-    assert.match(h.elements.get('t-total-cost').textContent, /HK\$[\d.]+.*NT\$[\d.]+/);
-    assert.match(h.elements.get('cost-grand-val').textContent, /HK\$.*NT\$.*¥[\d.]+ CNY/);
-    assert.match(h.elements.get('cost-sub-line').textContent, /HK\$.*NT\$.*¥[\d.]+ CNY/);
-
-    h.elements.get('btn-plan-detail-toggle').click();
-    h.elements.get('btn-edit-plan-custom').click();
-    assert.equal(h.elements.get('input-custom-country').value, 'US 美國');
-    assert.equal(h.elements.get('input-custom-region').value, 'USD 美國');
-
-    // 扫描 PANEL_I18N zh-TW 全字典不含明确简体专属字
-    const simpOnlyRe = /[国韩亚欧乌罗马联东陆区宾兰达尔义书买云亿仅从仓优会体佣储兑划创删剂剑劝办务动励劳势协单卖卫却压厌双变叠叶号叹启员响哑唤严丰临举么乐习乡乱亏亚产亲们价众伙伞伟传伤伦伪侣侦侧侨俩仓个倾偿催傲傻]/;
-    const i18nSrc = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'i18n.js'), 'utf8');
-    const iCtx = {};
-    vm.runInNewContext(`${i18nSrc}\nthis.__I18N = PANEL_I18N;`, iCtx);
-    const twSimpHits = [];
-    for (const [k, v] of Object.entries(iCtx.__I18N)) {
-      if (typeof v['zh-TW'] === 'string' && simpOnlyRe.test(v['zh-TW'])) {
-        twSimpHits.push(`${k}: ${v['zh-TW']}`);
-      }
-    }
-    assert.deepEqual(twSimpHits, [], `zh-TW 字典存在简体字: ${twSimpHits.join('; ')}`);
-
-    // D. 自定义日期选择器全流程：英文表头、选日、清空、今天、保存持久化
-    await api.setPanelLanguage('en', { persist: false });
-    const dpTrigger = h.elements.get('valid-end-trigger');
-    const dpPopover = h.elements.get('valid-end-popover');
-    const dpHidden = h.elements.get('input-valid-end');
-    const dpLabel = h.elements.get('valid-end-label');
-
-    dpTrigger.click();
-    assert.equal(dpPopover.style.display, 'block');
-    const wkTexts = dpPopover.querySelectorAll('.ag-dp-weekday').map(n => n.textContent);
-    assert.deepEqual(wkTexts, ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']);
-
-    const targetCell = dpPopover.querySelectorAll('.ag-dp-day').find(b => b.getAttribute('data-date') === d0);
-    assert.ok(targetCell, `应存在日期格 ${d0}`);
-    targetCell.click();
-    assert.equal(dpHidden.value, d0);
-    assert.equal(dpLabel.textContent, d0);
-    assert.equal(dpPopover.style.display, 'none');
-
-    // 重新打开点 Clear
-    dpTrigger.click();
-    dpPopover.querySelector('[data-dp-action="clear"]').click();
-    assert.equal(dpHidden.value, '');
-    assert.equal(dpLabel.textContent, 'YYYY-MM-DD');
-
-    // 重新打开点 Today 并保存
-    dpTrigger.click();
-    dpPopover.querySelector('[data-dp-action="today"]').click();
-    assert.equal(dpHidden.value, todayYmd);
-    assert.equal(dpLabel.textContent, todayYmd);
-
-    h.elements.get('btn-custom-plan-save').click();
-    const lastSave = h.savedSettings[h.savedSettings.length - 1];
-    assert.equal(lastSave?.customPlan?.validEndDate, todayYmd);
+    assert.equal(h.elements.get('plan-custom-form'), undefined, '订阅自定义表单必须已移除');
+    assert.equal(h.elements.get('cost-sub-spend-val'), undefined, '订阅支出对比区必须已移除');
   } finally {
     try { api.dispose(); } catch { }
   }
@@ -6178,7 +4666,7 @@ test('v0.8.9 UI 精简 4 项实装: 标题栏/卡片瘦身、ELV-94 五态停靠
   assert.equal(tpl.includes('id="btn-plan-detail-collapse-top"'), false, '应移除重复的 #btn-plan-detail-collapse-top');
   assert.ok(tpl.includes('id="btn-check-update"'), '主面板标题栏应回迁检查更新按钮');
   assert.ok(tpl.includes('id="btn-github-repo"'), '主面板标题栏应回迁 GitHub 按钮');
-  assert.ok(tpl.includes('id="panel-lang-top-segmented"'), '主面板标题栏应回迁三语言切换按钮');
+  assert.equal(tpl.includes('id="panel-lang-top-segmented"'), false, '主面板标题栏应移除多语言切换按钮');
   assert.ok(tpl.includes('id="settings-about-update-card"'), '配置 Tab 应包含统一的更新与项目链接卡');
   assert.ok(tpl.includes('id="ui-slim-prefs-card"'), '配置 Tab 应包含外观、停靠与顶栏偏好卡');
   assert.ok(tpl.includes('id="badge-speed-wait-svg"'), '顶栏速度单元应包含等待态纯 SVG 沙漏容器');
@@ -6339,185 +4827,9 @@ test('v0.8.9 UI 精简 4 项实装: 标题栏/卡片瘦身、ELV-94 五态停靠
   }
 });
 
-test('多账号卡片配额展示回归: Pro/Free 账号不出现假 Carbon、Ultra 账号正常显示 Carbon 5h/7d、双窗口与单窗口格式对齐、过滤历史残留杂项池', async () => {
+test('Issue #49: 已移除订阅套餐手动覆写下拉，保留额度面板只读套餐档位胶囊', async () => {
   const h = harness();
   const api = h.sandbox.__AGContextMeter;
-  try {
-    const mockOverview = {
-      accounts: [
-        // 1. Pro 账号：Hydrogen 双窗口 (5h 0%, 7d 70%), Claude/3P 双窗口 (5h 100%, 7d 87%), Argon 单窗口 (7d 70%), Carbon 无权限 (noPermission: true),
-        // 且包含历史残留 shared_chat_23310 与 shared_gemini-25-pro 杂项池
-        {
-          email: 'pro-user@example.com',
-          isActive: true,
-          hasRefreshToken: true,
-          tierId: 'g1-pro-tier',
-          lastQuotaUpdatedAtMs: 1760000000000,
-          quotaSnapshot: {
-            pools: [
-              {
-                poolKey: 'shared_gemini_main',
-                title: 'Gemini 4 Hydrogen',
-                percentText: '0%',
-                buckets: [
-                  { bucketId: 'b5h', windowKey: '5h', windowShort: '5h', remainingFraction: 0, percentText: '0%' },
-                  { bucketId: 'b7d', windowKey: 'weekly', windowShort: '7d', remainingFraction: 0.70, percentText: '70%' }
-                ]
-              },
-              {
-                poolKey: 'shared_3p_pool',
-                title: 'Claude/3P',
-                percentText: '87%',
-                buckets: [
-                  { bucketId: 'b5h_3p', windowKey: '5h', windowShort: '5h', remainingFraction: 1.0, percentText: '100%' },
-                  { bucketId: 'b7d_3p', windowKey: 'weekly', windowShort: '7d', remainingFraction: 0.87, percentText: '87%' }
-                ]
-              },
-              {
-                poolKey: 'shared_gemini_argon',
-                title: 'Gemini 4 Argon',
-                percentText: '70%',
-                buckets: [
-                  { bucketId: 'barg', windowKey: 'weekly', windowShort: '7d', remainingFraction: 0.70, percentText: '70%' }
-                ]
-              },
-              {
-                poolKey: 'shared_gemini_carbon',
-                title: 'Gemini 4 Carbon',
-                noPermission: true,
-                remainingFraction: null,
-                percentText: '无权限',
-                buckets: []
-              },
-              {
-                poolKey: 'shared_chat_23310',
-                title: 'Internal Chat 23310',
-                remainingFraction: 1.0,
-                percentText: '100%',
-                buckets: []
-              },
-              {
-                poolKey: 'shared_gemini-25-pro',
-                title: 'Gemini 2.5 Pro',
-                remainingFraction: 1.0,
-                percentText: '100%',
-                buckets: []
-              }
-            ]
-          }
-        },
-        // 2. Free 账号：仅有 Hydrogen 单窗口 7d 100%，Carbon 无权限
-        {
-          email: 'free-user@example.com',
-          isActive: false,
-          hasRefreshToken: true,
-          tierId: 'free-tier',
-          lastQuotaUpdatedAtMs: 1760000000000,
-          quotaSnapshot: {
-            pools: [
-              {
-                poolKey: 'shared_gemini_main',
-                title: 'Gemini 4 Hydrogen',
-                percentText: '100%',
-                buckets: [
-                  { bucketId: 'bfree_7d', windowKey: 'weekly', windowShort: '7d', remainingFraction: 1.0, percentText: '100%' }
-                ]
-              },
-              {
-                poolKey: 'shared_gemini_carbon',
-                title: 'Gemini 4 Carbon',
-                noPermission: true,
-                remainingFraction: null,
-                percentText: '无权限',
-                buckets: []
-              }
-            ]
-          }
-        },
-        // 3. Ultra 账号：Carbon 具有真实可用权限且存在双窗口配额 (5h 100%, 7d 100%)
-        {
-          email: 'ultra-user@example.com',
-          isActive: false,
-          hasRefreshToken: true,
-          tierId: 'g1-ultra-tier',
-          lastQuotaUpdatedAtMs: 1760000000000,
-          quotaSnapshot: {
-            pools: [
-              {
-                poolKey: 'shared_gemini_main',
-                title: 'Gemini 4 Hydrogen',
-                percentText: '90%',
-                buckets: [
-                  { bucketId: 'u_5h', windowKey: '5h', windowShort: '5h', remainingFraction: 0.90, percentText: '90%' },
-                  { bucketId: 'u_7d', windowKey: 'weekly', windowShort: '7d', remainingFraction: 0.95, percentText: '95%' }
-                ]
-              },
-              {
-                poolKey: 'shared_gemini_carbon',
-                title: 'Gemini 4 Carbon',
-                noPermission: false,
-                remainingFraction: 1.0,
-                percentText: '100%',
-                buckets: [
-                  { bucketId: 'c_5h', windowKey: '5h', windowShort: '5h', remainingFraction: 1.0, percentText: '100%' },
-                  { bucketId: 'c_7d', windowKey: 'weekly', windowShort: '7d', remainingFraction: 1.0, percentText: '100%' }
-                ]
-              }
-            ]
-          }
-        }
-      ]
-    };
-
-    api.setAccountsOverviewForTest(mockOverview);
-    const listEl = h.elements.get('quota-accounts-list');
-    assert.equal(listEl.children.length, 3);
-
-    // 1) 验证 Pro 账号卡片
-    const proCard = listEl.children[0];
-    const proMeta = proCard.children.find(c => c.className === 'quota-acct-meta');
-    assert.ok(proMeta, 'Pro 卡片应有 meta 摘要行');
-    const proText = proMeta.textContent;
-    // 验证双窗口与单窗口格式
-    assert.match(proText, /Gemini \(Neon\/Hydrogen\): 5h 0% \/ 7d 70%/);
-    assert.match(proText, /Claude\/3P: 5h 100% \/ 7d 87%/);
-    assert.match(proText, /Argon: 7d 70%/);
-    // 严禁出现假 Carbon（shared_chat_23310 或 gemini-2.5-pro 绝不能变成 Carbon）
-    assert.doesNotMatch(proText, /Carbon: 100%/);
-    // Pro 用户无 Carbon 权限，Carbon 应直接隐藏，不显示 "Carbon: 无模型权限"
-    assert.doesNotMatch(proText, /Carbon/);
-    assert.doesNotMatch(proText, /chat_23310/);
-    assert.doesNotMatch(proText, /gemini-25-pro/);
-
-    // 2) 验证 Free 账号卡片
-    const freeCard = listEl.children[1];
-    const freeMeta = freeCard.children.find(c => c.className === 'quota-acct-meta');
-    assert.ok(freeMeta);
-    const freeText = freeMeta.textContent;
-    assert.match(freeText, /Gemini \(Neon\/Hydrogen\): 7d 100%/);
-    assert.doesNotMatch(freeText, /Carbon/);
-
-    // 3) 验证 Ultra 账号卡片
-    const ultraCard = listEl.children[2];
-    const ultraMeta = ultraCard.children.find(c => c.className === 'quota-acct-meta');
-    assert.ok(ultraMeta);
-    const ultraText = ultraMeta.textContent;
-    assert.match(ultraText, /Gemini \(Neon\/Hydrogen\): 5h 90% \/ 7d 95%/);
-    assert.match(ultraText, /Carbon: 5h 100% \/ 7d 100%/);
-  } finally {
-    try { api.dispose(); } catch { }
-  }
-});
-
-test('Issue #49: 套餐规格与 5x/20x 子档覆盖下拉选择、立即保存及三端 UI 同步展示', async () => {
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-  let savedSettingsPayload = null;
-  h.sandbox.window.contextMeterAPI.saveSettings = async (payload) => {
-    savedSettingsPayload = payload;
-    return { ok: true, customPlan: payload.customPlan };
-  };
-
   try {
     const mockPlan = {
       status: 'identified',
@@ -6527,58 +4839,13 @@ test('Issue #49: 套餐规格与 5x/20x 子档覆盖下拉选择、立即保存�
     };
     api.applyTokenHistoryPayload({
       planStatus: mockPlan,
-      rawPlanStatus: mockPlan,
       dailyMap: {}
     });
 
-    // 1. 验证存在紫光风格下拉选择器包裹容器与 trigger
-    const wrap = h.elements.get('direct-tier-wrap');
-    assert.ok(wrap, '必须渲染 direct-tier-wrap 下拉包裹器');
-    const labelEl = h.elements.get('direct-tier-label');
-    assert.ok(labelEl, '必须渲染 direct-tier-label');
-
-    // 2. 选择 Google AI Ultra (5x) 并触发 change
-    const sel = h.elements.get('direct-tier-select');
-    assert.ok(sel, '必须存在原生 direct-tier-select');
-    sel.value = 'ultra_5x';
-    sel.trigger('change', { target: { value: 'ultra_5x' } });
-
-    // 3. 验证触发了 saveSettings 保存，且 customPlan 包含 planTierOverride
-    assert.ok(savedSettingsPayload, '必须调用 saveSettings');
-    assert.equal(savedSettingsPayload.customPlan.planTierOverride, 'ultra_5x');
-
-    // 4. 验证 Token 面板订阅摘要条展示带子档套餐名
-    const sumTxt = h.elements.get('plan-summary-text');
-    assert.match(sumTxt.textContent, /Google AI Ultra 5x/);
-
-    // 5. 验证额度面板顶部套餐胶囊展示带子档套餐名
+    assert.equal(h.elements.get('direct-tier-wrap'), undefined, '手动套餐覆写下拉必须已移除');
     const quotaPill = h.elements.get('quota-plan-tier-pill');
     assert.equal(quotaPill.hidden, false);
-    assert.equal(quotaPill.textContent, 'Google AI Ultra 5x');
-
-    // 6. 验证多账号列表展示带子档套餐名
-    const mockOverview = {
-      accounts: [
-        {
-          email: 'ultra-user@example.com',
-          isActive: true,
-          hasRefreshToken: true,
-          tierId: 'g1-ultra-tier',
-          quotaSnapshot: { pools: [] }
-        }
-      ]
-    };
-    api.setAccountsOverviewForTest(mockOverview);
-    const listEl = h.elements.get('quota-accounts-list');
-    assert.ok(listEl.children.length > 0);
-    const acctEmail = listEl.children[0].children.find(c => c.className === 'quota-subcard-row')?.children?.find(c => c.className === 'quota-acct-email');
-    assert.ok(acctEmail);
-    assert.match(acctEmail.textContent, /ultra-user@example\.com · Google AI Ultra 5x/);
-
-    // 7. 验证切换英文 en 模式下，全 DOM 零汉字门禁通过
-    await api.setPanelLanguage('en', { persist: false });
-    assert.doesNotMatch(labelEl.textContent, /[\u4e00-\u9fff]/);
-    assert.doesNotMatch(sumTxt.textContent, /[\u4e00-\u9fff]/);
+    assert.match(quotaPill.textContent, /Google AI Ultra/);
   } finally {
     try { api.dispose(); } catch { }
   }
@@ -6758,7 +5025,7 @@ test('桌面端四种停靠形态与隐藏顶栏开关: 常态、缩略、右侧
   }
 });
 
-test('弹窗顶栏布局回迁: 简繁EN语言切换、GitHub入口与检查更新按钮紧凑并排且点击可用, 配置页无重复区块', async () => {
+test('弹窗顶栏布局精简: 移除多语言分段切换，保留 GitHub 入口、检查更新与主题/关闭按钮紧凑并排且点击可用', async () => {
   let openedUrl = null;
   let checkedUpdateOpts = null;
   const h = harness();
@@ -6779,28 +5046,28 @@ test('弹窗顶栏布局回迁: 简繁EN语言切换、GitHub入口与检查更�
   const api = h.sandbox.__AGContextMeter;
 
   try {
-    // 1. 结构与位置断言：读取 template.html 验证 #panel 标题栏容器包含回迁的组件
+    // 1. 结构与位置断言：读取 template.html 验证 #panel 标题栏容器已移除多语言切换并保留其他快捷按钮
     const templatePath = path.resolve(__dirname, 'src/renderer/template.html');
     const templateHtml = fs.readFileSync(templatePath, 'utf8');
     const panelHeaderMatch = templateHtml.match(/<section id="panel"[\s\S]*?<div id="view-context">/);
     assert.ok(panelHeaderMatch, '必须存在 #panel 顶部区域');
     const headerHtml = panelHeaderMatch[0];
 
-    assert.ok(headerHtml.includes('id="panel-lang-top-segmented"'), '顶栏必须包含三语言分段按钮');
-    assert.ok(headerHtml.includes('id="btn-top-lang-zh-CN"'), '顶栏必须包含简中按钮');
-    assert.ok(headerHtml.includes('id="btn-top-lang-zh-TW"'), '顶栏必须包含繁中按钮');
-    assert.ok(headerHtml.includes('id="btn-top-lang-en"'), '顶栏必须包含EN按钮');
+    assert.equal(headerHtml.includes('id="panel-lang-top-segmented"'), false, '顶栏不应再包含多语言分段按钮');
+    assert.equal(headerHtml.includes('id="btn-top-lang-zh-CN"'), false, '顶栏不应再包含简中按钮');
+    assert.equal(headerHtml.includes('id="btn-top-lang-zh-TW"'), false, '顶栏不应再包含繁中按钮');
+    assert.equal(headerHtml.includes('id="btn-top-lang-en"'), false, '顶栏不应再包含EN按钮');
     assert.ok(headerHtml.includes('id="btn-github-repo"'), '顶栏必须包含 GitHub 按钮');
     assert.ok(headerHtml.includes('id="btn-check-update"'), '顶栏必须包含检查更新按钮');
     assert.ok(headerHtml.includes('id="theme-toggle"'), '顶栏必须包含主题切换按钮');
     assert.ok(headerHtml.includes('id="close"'), '顶栏必须包含关闭按钮');
 
-    // 2. 配置页清理断言：配置页内不得存在重复的语言分段按钮和重复的 GitHub/更新按钮
+    // 2. 配置页清理断言：配置页内不得存在重复按钮
     const settingsPaneMatch = templateHtml.match(/<div id="pane-ctx-settings"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
     assert.ok(settingsPaneMatch, '必须存在配置页容器');
     const settingsHtml = settingsPaneMatch[0];
-    assert.equal(settingsHtml.includes('id="panel-lang-top-segmented"'), false, '配置页内不得残留重复的语言分段按钮');
-    assert.equal(settingsHtml.includes('id="btn-top-lang-zh-CN"'), false, '配置页内不得残留重复简中按钮');
+    assert.equal(settingsHtml.includes('id="panel-lang-top-segmented"'), false, '配置页内不得残留语言分段按钮');
+    assert.equal(settingsHtml.includes('id="btn-top-lang-zh-CN"'), false, '配置页内不得残留简中按钮');
     assert.equal(settingsHtml.includes('id="btn-check-update"'), false, '配置页卡片内不得残留重复检查更新按钮');
     assert.equal(settingsHtml.includes('id="btn-github-repo"'), false, '配置页卡片内不得残留重复 GitHub 按钮');
 
@@ -6818,22 +5085,7 @@ test('弹窗顶栏布局回迁: 简繁EN语言切换、GitHub入口与检查更�
     assert.ok(checkedUpdateOpts, '点击检查更新必须触发更新检查逻辑');
     assert.equal(checkedUpdateOpts.force, true);
 
-    // 5. 点击可用性验证：语言切换简 繁 EN
-    const btnEn = h.elements.get('btn-top-lang-en');
-    const btnTw = h.elements.get('btn-top-lang-zh-TW');
-    const btnCn = h.elements.get('btn-top-lang-zh-CN');
-    assert.ok(btnEn && btnTw && btnCn, 'DOM 中必须解析出三语言切换按钮');
-
-    btnEn.click();
-    await h.flush();
-    assert.equal(api.getPanelLanguage(), 'en');
-
-    btnTw.click();
-    await h.flush();
-    assert.equal(api.getPanelLanguage(), 'zh-TW');
-
-    btnCn.click();
-    await h.flush();
+    // 5. 面板语言固定为 zh-CN
     assert.equal(api.getPanelLanguage(), 'zh-CN');
   } finally {
     try { api.dispose(); } catch { }
@@ -7026,20 +5278,6 @@ test('Side Chat / Side Question read-only view switcher, auto-resume follow, 3-l
     assert.ok(h.pending.length > pendingBeforeSide);
     assert.equal(JSON.parse(h.pending[h.pending.length - 1].options.body).cascadeId, S);
 
-    await api.setPanelLanguage('en', { persist: false });
-    sc = api.getConversationScopeStateForTest();
-    assert.equal(sc.badgeScopeTag, 'Side');
-    assert.equal(sc.followLabel, 'Follow Focus');
-    assert.deepEqual(Array.from(sc.pills, p => p.label), ['Main', 'Side Chat']);
-    assert.doesNotMatch(`${sc.badgeScopeTag}${sc.followLabel}${sc.pills.map(p => p.label).join('')}`, /[\u4e00-\u9fff]/);
-
-    await api.setPanelLanguage('zh-TW', { persist: false });
-    sc = api.getConversationScopeStateForTest();
-    assert.equal(sc.badgeScopeTag, '支線');
-    assert.equal(sc.followLabel, '恢復跟隨');
-    assert.equal(sc.pills[0].label, '主對話');
-
-    await api.setPanelLanguage('zh-CN', { persist: false });
     h.elements.get('btn-ctx-scope-follow').click();
     sc = api.getConversationScopeStateForTest();
     assert.equal(sc.activeRoute, A);
@@ -7269,25 +5507,12 @@ test('/compact 端到端闭环：压缩中稳态提示、完成后强制重扫�
     assert.equal(h.elements.get('amount').textContent, '~18K (7%)');
     assert.equal(h.host.getAttribute('data-occupancy'), 'normal');
 
-    // 5. 三语实时切换验证（zh-TW 繁体无简体残留 / en 纯英文无汉字泄漏）
-    h.elements.get('btn-top-lang-zh-TW').click();
-    await h.flush();
-    assert.equal(h.elements.get('key-badge').textContent, '已壓縮 · 預估');
-    assert.equal(h.elements.get('ctx-tip-title').textContent, '上下文視窗（已壓縮 · 預估）：');
-    assert.equal(h.elements.get('request-status').textContent, '已壓縮（待下一輪實測校準）');
-    assert.equal(h.elements.get('actual').textContent, '待壓縮後首則訊息回傳');
-
-    h.elements.get('btn-top-lang-en').click();
-    await h.flush();
-    assert.equal(h.elements.get('key-badge').textContent, 'Compacted · Est.');
-    assert.equal(h.elements.get('ctx-tip-title').textContent, 'Context window (compacted · est.):');
-    assert.equal(h.elements.get('request-status').textContent, 'Compacted (awaiting next turn calibration)');
-    assert.equal(h.elements.get('actual').textContent, 'Pending first post-compact message');
-    assert.match(h.elements.get('summaries').textContent, /1 compaction\(s\) \(latest #3\)/);
-    assert.doesNotMatch(h.elements.get('key-takeaway').textContent, /[\u4e00-\u9fff]/);
-
-    h.elements.get('btn-top-lang-zh-CN').click();
-    await h.flush();
+    // 5. 压缩后简体中文状态文案验证
+    assert.equal(h.elements.get('key-badge').textContent, '已压缩 · 预估');
+    assert.equal(h.elements.get('ctx-tip-title').textContent, '上下文窗口（已压缩 · 预估）：');
+    assert.equal(h.elements.get('request-status').textContent, '已压缩（待下一轮实测校准）');
+    assert.equal(h.elements.get('actual').textContent, '待压缩后首条消息返回');
+    assert.match(h.elements.get('summaries').textContent, /1 次压缩/);
 
     // 6. 发送压缩后首条新消息（stepIndices=[5] > 3）：自动褪去 ~ 预估前缀，无缝切回服务端精确上报
     nowMs += 3500;
@@ -7909,19 +6134,14 @@ test('Step 6: 2.34.0 Rich Text 对话可点与顶栏强制 no-drag，进 Customi
     badge.click();
     assert.equal(panel.hidden, false, '返回聊天页后点击顶栏应恢复打开');
 
-    // 5. 配置页快捷导航：点卡片不误展开内部抽屉，点 .tech-drawer 自动展开
+    // 5. 配置页快捷导航：点卡片不误展开内部附属抽屉
     const quickNav = elements.get('settings-quick-nav-group');
     quickNav.children = [];
     quickNav.trigger('click', {
       currentTarget: quickNav,
       target: { closest: () => ({ getAttribute: k => k === 'data-nav-target' ? 'rehydrate-hook-card' : null, classList: { toggle() { } } }) }
     });
-    assert.equal(rehydrateTriggerClicks, 0, '点击卡片快捷导航不得误展开内部附属技术抽屉');
-    quickNav.trigger('click', {
-      currentTarget: quickNav,
-      target: { closest: () => ({ getAttribute: k => k === 'data-nav-target' ? 'proxy-notun-drawer' : null, classList: { toggle() { } } }) }
-    });
-    assert.equal(proxyTriggerClicks, 1, '点击 .tech-drawer 快捷导航应自动展开对应抽屉');
+    assert.equal(rehydrateTriggerClicks, 0, '点击卡片快捷导航不得误展开内部附属抽屉');
   } finally {
     sandbox.__AGContextMeter.dispose();
   }
@@ -7982,17 +6202,17 @@ test('Step 6: aux/page 停靠 data-panel-docked、返回聊天仅 page 显示、
     assert.equal(panel.getAttribute('data-panel-docked'), null);
     assert.equal(backBtn.hidden, true, 'flow 模式隐藏返回聊天按钮');
 
-    // 3. 配置页切换其它三页时 pane-ctx-settings 无残留高度；快捷导航仅自动展开 .tech-drawer
+    // 3. 配置页切回会话页时 pane-ctx-settings 无残留高度
     h.sandbox.__AGContextMeter.openContextSettingsForTest({ forceFallbackPane: true });
     const paneSettings = h.elements.get('pane-ctx-settings');
     assert.equal(paneSettings.hidden, false);
     assert.equal(paneSettings.style.display, '');
 
-    h.elements.get('tab-ctx-models').click();
+    h.sandbox.__AGContextMeter.switchContextTabForTest('session');
     assert.equal(paneSettings.hidden, true);
     assert.equal(paneSettings.style.display, 'none');
 
-    // 4. 输入框状态条：缺失上限与 Token 时全显示 — 且绝无硬编码 600K；速度直达 context/speed；离开 5 行卡同步零残留
+    // 4. 输入框状态条：缺失上限与 Token 时全显示 — 且绝无硬编码 600K；速度直达当前会话；离开 5 行卡同步零残留
     h.sandbox.__AGContextMeter.setComposerStateForTest({ sessionStats: { usedTokens: 50000 } });
     assert.equal(h.elements.get('csb-context-text').textContent, '--%');
     assert.equal(String(h.elements.get('csb-group-context').title || ''), '', '原生 title 必须清空以消除系统黑框双气泡');
@@ -8008,8 +6228,8 @@ test('Step 6: aux/page 停靠 data-panel-docked、返回聊天仅 page 显示、
       assert.equal(csbEmpty.cardUncached, '—');
 
       hEmpty.elements.get('csb-group-speed').click();
-      assert.equal(hEmpty.elements.get('panel').hidden, false, '点击底栏速度项直达速度对比视图');
-      assert.equal(hEmpty.elements.get('tab-ctx-speed').classList.contains('active'), true);
+      assert.equal(hEmpty.elements.get('panel').hidden, false, '点击底栏速度项打开当前会话视图');
+      assert.equal(hEmpty.elements.get('pane-ctx-session').hidden, false);
       // 二次点击同视图关闭
       hEmpty.elements.get('csb-group-speed').click();
       assert.equal(hEmpty.elements.get('panel').hidden, true, '再次点击底栏速度项关闭面板');
@@ -8220,18 +6440,18 @@ test('2.34.0 Hub DOM 停靠、分屏/Side Chat 右侧打开精确传参、点击
     assert.equal(api.getDockPosition().dockPosition, 'flow');
     assert.equal(h.elements.get('btn-dock-page-back').hidden, true);
 
-    // 2. 右侧打开与外部浏览器打开分别传 openExternal: false / true 且精准跟随会话 A -> B -> Side Chat
-    await api.openDashboardInRightPanelForTest();
-    assert.equal(openCalls[0].sessionId, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
-    assert.equal(openCalls[0].source, 'desktop');
-    assert.equal(openCalls[0].openExternal, false);
+    // 2. 右侧打开精准跟随会话 A -> B -> Side Chat -> /home(null)
+    const rA = await api.openDashboardInRightPanelForTest();
+    assert.equal(rA.ok, true);
+    assert.equal(rA.focusTarget.sessionId, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    assert.equal(rA.focusTarget.source, 'desktop');
 
     // 切到会话 B 并触发宿主路由轮询提交聚焦态
     h.sandbox.location.pathname = '/c/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     h.tick();
-    await api.openStandaloneBrowserPageForTest();
-    assert.equal(openCalls[1].sessionId, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
-    assert.equal(openCalls[1].openExternal, true);
+    const rB = await api.openDashboardInRightPanelForTest();
+    assert.equal(rB.ok, true);
+    assert.equal(rB.focusTarget.sessionId, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
 
     // 激活 Side Chat tab 并选中 Side Question 视角
     currentTabNodes = [{
@@ -8241,16 +6461,17 @@ test('2.34.0 Hub DOM 停靠、分屏/Side Chat 右侧打开精确传参、点击
     }];
     h.tick();
     assert.equal(api.selectConversationScopeForTest('cccccccc-cccc-4ccc-8ccc-cccccccccccc'), true);
-    await api.openDashboardInRightPanelForTest();
-    assert.equal(openCalls[2].sessionId, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
-    assert.equal(openCalls[2].openExternal, false);
+    const rSide = await api.openDashboardInRightPanelForTest();
+    assert.equal(rSide.ok, true);
+    assert.equal(rSide.focusTarget.sessionId, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
 
     // 无法解析会话 ID 时传 null，绝不瞎猜
     h.sandbox.location.pathname = '/home';
     currentTabNodes = [];
     h.tick();
-    await api.openDashboardInRightPanelForTest();
-    assert.equal(openCalls[3].sessionId, null);
+    const rNone = await api.openDashboardInRightPanelForTest();
+    assert.equal(rNone.ok, true);
+    assert.equal(rNone.focusTarget.sessionId, null);
 
     // 恢复正常会话路线供后续检查
     h.sandbox.location.pathname = '/c/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -8998,14 +7219,11 @@ test('PR #79: 右侧分屏防抢焦点、可编辑控件保留聚焦、点空白
       assert.equal(rEd.stopped, true);
     }
 
-    // 3. 插件内部点击非触发空白区域应关闭取色器与 overflow-menu
-    const pop = shadowObj.getElementById('color-picker-popover');
+    // 3. 插件内部点击非触发空白区域应关闭 overflow-menu
     const om = shadowObj.getElementById('overflow-menu');
-    pop.hidden = false;
     om.hidden = false;
     const emptyDiv = makeNode('div');
     dispatchShadowMouse('click', emptyDiv);
-    assert.equal(pop.hidden, true, '点击插件内部空白应关闭取色器');
     assert.equal(om.hidden, true, '点击插件内部空白应关闭溢出菜单');
 
     // 4. 在宿主右窗格按 Esc（焦点不在插件内）应关闭浮层且绝不调用任何 *.focus() 抢走焦点
@@ -9143,13 +7361,6 @@ test('v0.9.0-beta.1: 当前会话 4 行 Bento 3 档宽度断点、双轨 <25% �
     assert.equal(dash.subtrackMode, 'cache');
     assert.equal(dash.subtrackCompHidden, true);
     assert.equal(dash.keySegTrackHidden, false);
-
-    // 切换树 Delta 模式与对比基准
-    h.elements.get('ctx-tree-mode-delta').click();
-    h.elements.get('btn-ctx-cmp-turn').click();
-    dash = api.getSessionDashboardStateForTest();
-    assert.equal(dash.treeMode, 'delta');
-    assert.equal(dash.compareBase, 'prev_turn');
 
     // 2. 固定历史点后，触发新轮询不得冲掉已固定的 callId，且显示返回最新按钮
     api.jumpToStepOrTurnForTest({ stepIndex: 1, callId: 'call-1' });
@@ -9388,7 +7599,7 @@ test('v0.9.0-beta.1: 正常状态隐藏空蓝框(#ctx-ov-pinned-banner / #dock-f
     assert.equal(dockFallbackNote.hidden, true);
     assert.equal(dockFallbackNote.textContent, '');
 
-    await api.openStandaloneBrowserPageForTest();
+    await api.openDashboardInRightPanelForTest();
     assert.equal(dockOpenFeedback.hidden, false);
     assert.ok(dockOpenFeedback.textContent.trim().length > 0);
   } finally {
@@ -9431,13 +7642,13 @@ test('v0.9.0-beta.1: 径向菜单 3 形态 / 锁定物理动效参数 / 靠边�
     assert.equal(rSt0.quickMenuStyle, 'floating');
     assert.equal(h.elements.get('ctx-radial-orb').hidden, false);
 
-    // 2. 四周留白 >= 84px 展开完整 360° 六瓣花环；四角与四边靠边收束安全扇区且 100% 不越界
+    // 2. 四周留白 >= 84px 展开完整 360° 四瓣花环；四角与四边靠边收束安全扇区且 100% 不越界
     const gCenter = api.computeRadialGeometryForTest('floating', { left: 500, top: 380, width: 40, height: 40 }, 1280, 800);
     assert.equal(gCenter.isFull360, true);
     assert.equal(gCenter.restRadius, 56);
-    assert.equal(gCenter.items.length, 6);
+    assert.equal(gCenter.items.length, 4);
     assert.equal(gCenter.items[0].angleDeg, 0);
-    assert.equal(gCenter.items[3].angleDeg, 180);
+    assert.equal(gCenter.items[2].angleDeg, 180);
 
     const checkSafeBounds = (geom, msg) => {
       for (const it of geom.items) {
@@ -9476,15 +7687,10 @@ test('v0.9.0-beta.1: 径向菜单 3 形态 / 锁定物理动效参数 / 靠边�
       assert.ok(it.absY + 18 <= 750 - 6 && it.absX >= 22 && it.absY >= 22, '底栏贴边向上扇形及防左裁切不得压底栏或越界');
     }
 
-    // 3. 悬浮圆环点击展开 -> 右键第 6 颗 CLI 直达配置；切顶栏/底栏/经典模式验证切换与隐藏悬浮球
+    // 3. 悬浮圆环点击展开 -> 切顶栏/底栏/经典模式验证切换与隐藏悬浮球
     h.elements.get('ctx-radial-orb').click();
     assert.equal(api.getRadialMenuStateForTest().open, true);
     assert.equal(h.elements.get('ctx-radial-layer').hidden, false);
-
-    h.elements.get('radial-item-cli').trigger('contextmenu', { preventDefault() { }, stopPropagation() { } });
-    assert.equal(api.getRadialMenuStateForTest().open, false);
-    assert.equal(h.elements.get('panel').hidden, false);
-    assert.equal(api.getContextPreferencesState().activeContextTab, 'settings');
 
     api.setQuickMenuStyleForTest('topbar', { persist: false });
     assert.equal(h.elements.get('ctx-radial-orb').hidden, true);
@@ -9517,7 +7723,6 @@ test('v0.9.0-beta.1: 当前会话双栏驾驶舱(>=860/窄屏) + 零删除既有
   assert.match(stylesSrc, /#pane-ctx-session\s+\.ctx-cockpit-grid\s*\{[^}]*repeat\(12,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(stylesSrc, /#pane-ctx-session\s+\.ctx-ov-kpi-row\.ctx-ov-kpi-row-bottom\s*\{[^}]*repeat\(3,/);
   assert.match(tplSrc, /id="ctx-timing-donut-wrap"|class="ctx-timing-donut-wrap"\s+hidden/);
-  assert.ok(tplSrc.includes('id="ctx-bento-row3"'), '必须保留 #ctx-bento-row3 确保 0 个既有 ID 被移除');
 
   const overlayCalls = [];
   const h = harness(session(), {
@@ -9547,55 +7752,21 @@ test('v0.9.0-beta.1: 当前会话双栏驾驶舱(>=860/窄屏) + 零删除既有
     // 2. title-menu-bar 的 color-mix(in srgb, #ffffff 4%, #181818) 必须精准算出 #212121 并同步给宿主
     assert.ok(overlayCalls.some(o => o && o.color === '#212121'), `预期 #212121，实际: ${JSON.stringify(overlayCalls)}`);
 
-    // 3. 宽屏 >=860 与窄屏 <860 容器档位 + 统一 6 Tab 与右子栏真实预览联动
-    const sess = session();
-    sess.userMessages = 2;
-    sess.steps = 12;
-    sess.stepCompositionItems = {
-      system: [{ stepIndex: 1, label: 'System Rules', tokens: 1200, preview: 'Strictly follow evidence from tools.' }],
-      tools: [{ stepIndex: 12, label: 'read_file', tokens: 800, preview: 'D:/path/to/secret/file' }]
-    };
+    // 3. 宽屏 >=860 与窄屏 <860 容器档位
     h.elements.get('csb-group-context').click();
     api.setContextLatestForTest({ model: 'Gemini 4 Neon', actual: 18000, budget: 512000, percent: 3.5 });
     const wWide = api.setPanelWidthForTest(960);
     assert.equal(wWide.tier, 'wide');
     const wNarrow = api.setPanelWidthForTest(520);
     assert.equal(wNarrow.tier, 'narrow');
-
-    api.switchCockpitAuditTabForTest('files');
-    assert.equal(h.elements.get('ctx-composition-tree-card').hidden, true);
-    assert.equal(h.elements.get('ctx-audit-workbench').hidden, false);
-    api.switchCockpitAuditTabForTest('tree');
-    assert.equal(h.elements.get('ctx-composition-tree-card').hidden, false);
-    assert.equal(h.elements.get('ctx-audit-workbench').hidden, true);
-
-    const dash = api.getSessionDashboardStateForTest();
-    assert.equal(dash.cockpitTab, 'tree');
     assert.ok(h.elements.get('ctx-ov-pct-summary').textContent.includes('%'));
 
-    // 4. blocked_missing_pool 按 reason 精准展示且非 noPermission 不得误报无权限
-    api.setAccountsOverviewForTest({
-      activeAccountEmail: 'elvis@example.com',
-      accounts: [{ email: 'elvis@example.com', isActive: true, hasRefreshToken: true }],
-      autoSwitch: { enabled: true, poolKey: 'shared_3p_pool', metricMode: 'remaining_pct', windowKey: '5h', thresholdPct: 10, candidates: [] },
-      autoSwitchStatus: {
-        state: 'blocked_missing_pool',
-        blockedReason: 'target_pool_missing_in_snapshot',
-        blockedMeta: { poolKey: 'shared_3p_pool', windowKey: '5h' }
-      }
-    });
-    assert.equal(h.elements.get('auto-switch-status-pill').textContent, '已开启 · 受阻 · 所选池不可用');
-    assert.match(h.elements.get('auto-switch-last-note').textContent, /尚未返回监控池/);
-    assert.doesNotMatch(h.elements.get('auto-switch-last-note').textContent, /无模型权限|无权限/);
-
-    // 5. 打开看板/复制链接 4 分支文案核验（无硬编码括号）
+    // 4. 右侧打开文案核验（无硬编码括号）
     await api.setPanelLanguage('zh-CN', { persist: false });
-    const sCopy = api.translateForTest('settings.dock.openRightCopiedSession');
-    const lCopy = api.translateForTest('settings.dock.openRightCopiedList');
-    const nSess = api.translateForTest('settings.dock.openRightNoSession', { copyNote: lCopy });
-    assert.match(nSess, /未识别到当前会话，已打开看板列表/);
-    assert.doesNotMatch(nSess, /[()（）]/);
-    assert.doesNotMatch(sCopy + lCopy, /[()（）]/);
+    const nSess = api.translateForTest('settings.dock.openRightNoSession');
+    const okSess = api.translateForTest('settings.dock.openRightOk', { role: '主会话', id: 'abcd1234' });
+    assert.match(nSess, /未识别到当前会话，已在右侧辅助栏打开面板/);
+    assert.doesNotMatch(nSess + okSess, /[()（）]/);
   } finally {
     api.dispose();
   }
@@ -9752,10 +7923,6 @@ test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏去
     assert.equal(api.getFloatingOrbStateForTest().text, '6.4M');
 
     h.elements.get('ctx-radial-orb').click();
-    h.elements.get('radial-item-speed').click();
-    assert.equal(api.getFloatingOrbStateForTest().text, '114/s');
-
-    h.elements.get('ctx-radial-orb').click();
     h.elements.get('radial-item-requests').click();
     assert.equal(api.getFloatingOrbStateForTest().text, '1');
 
@@ -9767,18 +7934,6 @@ test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏去
     orbSt = api.getFloatingOrbStateForTest();
     assert.equal(orbSt.mode, 'idle');
     assert.equal(orbSt.linkedPanel, null);
-    assert.equal(orbSt.text, '6%');
-
-    h.elements.get('ctx-radial-orb').click();
-    h.elements.get('radial-item-cli').click();
-    orbSt = api.getFloatingOrbStateForTest();
-    assert.equal(orbSt.mode, 'cli');
-    assert.equal(orbSt.text, '>_');
-    const cliTimer = capturedTimeouts.find(t => t.ms === 1200);
-    assert.ok(cliTimer, '点击 CLI 卫星必须注册 1200ms 自动回落定时器');
-    cliTimer.fn();
-    orbSt = api.getFloatingOrbStateForTest();
-    assert.equal(orbSt.mode, 'idle');
     assert.equal(orbSt.text, '6%');
   } finally {
     api.dispose();
@@ -10090,10 +8245,8 @@ test('v0.9.0 三项 UI 精修: 独立顶层挂载至 body 末尾 + 快捷隐藏�
     assert.equal(stopped, true);
     assert.equal(orbNode.hidden, true, '右键悬浮球必须立即隐藏悬浮球');
     assert.equal(store.get('ag_radial_orb_hidden'), 'true', '快捷隐藏状态必须持久化到 localStorage');
-    const toast = mainShadow.getElementById('cli-launch-toast');
     const chkHideOrb = mainShadow.getElementById('chk-hide-radial-orb');
     const showOrbBtn = mainShadow.getElementById('overflow-show-orb-btn');
-    assert.equal(toast.hidden, false, '右键隐藏悬浮球后应弹出轻提示');
     assert.equal(chkHideOrb.checked, true, '配置页隐藏悬浮球开关必须同步勾选');
     assert.equal(showOrbBtn.hidden, false, '隐藏悬浮球后顶栏恢复入口必须显现');
 
@@ -10148,9 +8301,7 @@ test('径向Tooltip朝外防遮挡 + 去套娃叠环去12点圆点 + 溢出菜�
   assert.match(stylesSrc, /\.ctx-orb-ring-fill\[data-empty="true"\]\s*\{[^}]*opacity:\s*0;[^}]*stroke:\s*none;/);
   assert.match(stylesSrc, /\.ctx-radial-slot\s*\{[\s\S]*--r-rest:\s*56px;/);
   assert.match(stylesSrc, /\.ctx-radial-item\s*\{[^}]*border:\s*1px solid rgba\(255,\s*255,\s*255,\s*0\.10\);/);
-  assert.match(stylesSrc, /#overflow-cli-btn\s+\.cli-icon\s*\{\s*color:\s*#FF2E88;/);
-  assert.match(stylesSrc, /:host\(\[data-theme="light"\]\)\s+#overflow-cli-btn\s+\.cli-icon[\s\S]*color:\s*#E11D74;/);
-  assert.match(i18nSrc, /'overflow\.cacheHit':\s*\{\s*'zh-CN':\s*'缓存命中率',\s*'zh-TW':\s*'快取命中率',\s*en:\s*'Cache hit rate'\s*\}/);
+  assert.match(i18nSrc, /['"]overflow\.cacheHit['"]:\s*['"]缓存命中率['"]/);
   assert.match(tplSrc, /id="overflow-cache-btn"[\s\S]*id="overflow-cache-val"/);
 
   // B. 四方向径向 Tooltip + 贴边翻转 + 12 点残余圆点彻底清除
@@ -10160,8 +8311,8 @@ test('径向Tooltip朝外防遮挡 + 去套娃叠环去12点圆点 + 溢出菜�
     const gCenter = api.computeRadialGeometryForTest('floating', { left: 500, top: 380, width: 40, height: 40 }, 1280, 800);
     assert.deepStrictEqual(
       Array.from(gCenter.items.map(it => it.labelPos)),
-      ['top', 'right', 'right', 'bottom', 'left', 'left'],
-      '360° 六瓣卫星必须按方位沿径向朝外弹出 Tooltip（top/right/right/bottom/left/left）'
+      ['top', 'right', 'bottom', 'left'],
+      '360° 四瓣卫星必须按方位沿径向朝外弹出 Tooltip（top/right/bottom/left）'
     );
     const gRightEdge = api.computeRadialGeometryForTest('floating', { left: 1230, top: 380, width: 40, height: 40 }, 1280, 800);
     assert.ok(gRightEdge.items.every(it => ['top', 'bottom', 'left'].includes(it.labelPos)), '贴右边缘不得向外右侧裁切');
@@ -10286,8 +8437,6 @@ test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮�
     const pCtx = h.elements.get('panel');
     const paneSess = h.elements.get('pane-ctx-session');
     const paneSet = h.elements.get('pane-ctx-settings');
-    const tabSess = h.elements.get('tab-ctx-session');
-    const tabSet = h.elements.get('tab-ctx-accounts');
     const revealSnaps = [];
     let pHidden = pCtx.hidden;
     Object.defineProperty(pCtx, 'hidden', {
@@ -10299,9 +8448,7 @@ test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮�
         if (prev && !pHidden) {
           revealSnaps.push({
             sessHidden: paneSess.hidden,
-            setHidden: paneSet.hidden,
-            sessActive: tabSess.classList.contains('active'),
-            setActive: Boolean(tabSet?.classList?.contains('active'))
+            setHidden: paneSet.hidden
           });
         }
       }
@@ -10329,9 +8476,7 @@ test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮�
     assert.equal(pCtx.hidden, false);
     assert.deepStrictEqual(revealSnaps[revealSnaps.length - 1], {
       sessHidden: false,
-      setHidden: true,
-      sessActive: true,
-      setActive: false
+      setHidden: true
     }, '关闭后点底栏上下文入口，首帧即须是当前会话');
 
     api.openContextSettingsForTest();
@@ -10340,9 +8485,7 @@ test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮�
     assert.equal(pCtx.hidden, false);
     assert.deepStrictEqual(revealSnaps[revealSnaps.length - 1], {
       sessHidden: false,
-      setHidden: true,
-      sessActive: true,
-      setActive: false
+      setHidden: true
     }, '关闭后点径向菜单上下文入口，首帧即须是当前会话');
 
     api.openContextSettingsForTest();
@@ -10351,9 +8494,7 @@ test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮�
     assert.equal(pCtx.hidden, false);
     assert.deepStrictEqual(revealSnaps[revealSnaps.length - 1], {
       sessHidden: false,
-      setHidden: true,
-      sessActive: true,
-      setActive: false
+      setHidden: true
     }, '关闭后点溢出菜单上下文入口，首帧即须是当前会话');
 
     // 非径向模式下直接点顶栏 #badge 也遵循同规则（先停在配置时切回当前会话，再点才关闭）
@@ -10365,172 +8506,10 @@ test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮�
     h.elements.get('badge').click();
     assert.equal(pCtx.hidden, true);
 
-    // (c) 专用配置入口与右键 CLI 仍直达配置
+    // (c) 专用配置入口仍直达配置
     h.elements.get('btn-quick-settings').click();
     assert.equal(pCtx.hidden, false);
     assert.equal(api.getContextPreferencesState().activeContextTab, 'settings');
-    api.toggle(false);
-    h.elements.get('radial-item-cli').trigger('contextmenu', { preventDefault() { }, stopPropagation() { } });
-    assert.equal(pCtx.hidden, false);
-    assert.equal(api.getContextPreferencesState().activeContextTab, 'settings');
-  } finally {
-    api.dispose();
-  }
-});
-
-
-
-test('v0.9.1 第19轮 / A: 三算法切换数值与冠军同步重算', () => {
-  const src = fs.readFileSync(path.join(__dirname, 'meter-renderer.js'), 'utf8');
-  assert.match(src, /const speedResolvedMetrics = \(group\) =>/, '必须有统一的算法解析函数');
-  assert.match(src, /speedAlgorithm === 'composite'/, '必须实现综合效率分支');
-  assert.match(src, /500 \/ \(medianTtft \+ 500 \/ medianTps\)/, '综合效率公式必须是 500 / (TTFT + 500 / tok_s)');
-  assert.match(src, /: medianTps;/, '缺 TTFT 时必须回退 tok_s');
-  assert.match(src, /if \(speedAlgorithm === 'mean'\)/, '必须实现均值分支');
-  // 冠军判定不得再依赖下标 0
-  assert.doesNotMatch(src, /if \(index === 0\) \{\s*const badge/, '冠军判定不得写死第一张卡');
-  assert.match(src, /const championId = \(\(\) => \{/, '必须有动态冠军判定');
-  assert.match(src, /speedMetric === 'tps' \? b\.v - a\.v : a\.v - b\.v/, '冠军排序必须区分越大越快与越小越快');
-});
-
-test('v0.9.1 第19轮 / B: 折线图按日聚合 + P95 压平 + Y 轴锁 0', () => {
-  const src = fs.readFileSync(path.join(__dirname, 'meter-renderer.js'), 'utf8');
-  assert.match(src, /Math\.floor\(ts \/ 86400000\)/, '必须按自然日分桶');
-  assert.match(src, /const val = speedAlgorithm === 'mean'/, '每日聚合必须随算法联动');
-  assert.match(src, /Math\.floor\(sortedVals\.length \* 0\.95\)/, '必须有 P95 上限保护');
-  assert.match(src, /if \(pt\.val > cap\) pt\.val = cap;/, '超过 P95 的点必须被压平');
-  assert.match(src, /const yMin = Math\.max\(0, rawMin - span \* 0\.15\);/, 'Y 轴下限必须锁 0');
-  assert.match(src, /const yMax = Math\.max\(yMin \+ 1,/, '必须保证 yMax > yMin');
-});
-
-test('v0.9.1 第19轮 / C: 折线图图例使用 speedDisplayName 区分档位且零括号', () => {
-  const src = fs.readFileSync(path.join(__dirname, 'meter-renderer.js'), 'utf8');
-  assert.match(src, /text\.textContent = speedDisplayName\(group\);/, '图例必须走 speedDisplayName');
-  assert.doesNotMatch(src, /text\.textContent = String\(group\.productLabel \|\| group\.modelExactId \|\| ''\)\.split/, '不得再截断到无档位的短名');
-  // 档位分隔符与零括号契约
-  assert.match(src, /\.join\(' · '\)/, '档位必须用中点连接');
-  assert.match(src, /composed\.replace\(/, 'speedDisplayName must strip brackets');
-});
-
-function openSpeedTrend() {
-  const h = harness();
-  const doc = h.sandbox.document;
-  doc.createElementNS = (_ns, tag) => Object.assign(doc.createElement(tag), { tagName: tag });
-  const api = h.sandbox.__AGContextMeter;
-  api.switchContextTabForTest('speed');
-  return { h, api, svg: h.elements.get('speed-line-svg') };
-}
-
-test('speed trend selects local days, hours and raw timestamps from plottable samples', () => {
-  const { h, api, svg } = openSpeedTrend();
-  const now = Date.now() - 10_000;
-  try {
-    for (const [interval, label] of [[86400000, '按日聚合'], [3600000, '按小时聚合'], [1100, '按采样序列']]) {
-      api.setSpeedRecordsForTest([0, 1, 2, 3].map(i => ({
-        callId: 'trend-' + i, modelExactId: 'gemini-4-hydrogen', status: 'final', timestamp: now - i * interval,
-        outputTokens: 400, durationSec: 10, tps: 40 + i * 3
-      })));
-      assert.equal(h.elements.get('speed-trend-foot').children[0].textContent, label);
-      const marks = svg.children.filter(node => node.className === 'ctx-speed-x-tick' || node.getAttribute('class') === 'ctx-speed-x-tick');
-      assert.ok(marks.length >= 3 && marks.length <= 7);
-      assert.equal(new Set(marks.map(node => node.textContent)).size, marks.length);
-      assert.equal(svg.children.find(node => node.tagName === 'polyline').getAttribute('points').split(' ').length, 4);
-    }
-    api.setSpeedRecordsForTest([]);
-    assert.equal(svg.children.length, 0);
-    assert.equal(h.elements.get('speed-trend-foot').children.length, 0);
-  } finally {
-    api.dispose();
-  }
-});
-
-test('speed trend colors and names match each plotted model, including duplicate display names', () => {
-  const { h, api, svg } = openSpeedTrend();
-  const ids = ['gemini-4-hydrogen-ultra', 'gemini-4-hydrogen-ultra-preview', 'gemini-4-hydrogen-low',
-    'gemini-4-carbon-mid', 'gemini-3.8-flash-high', 'claude-opus-4-6', 'gpt-5.4', 'gemini-3.1-pro-high'];
-  try {
-    api.setSpeedRecordsForTest(ids.map((modelExactId, i) => ({
-      callId: 'color-' + i, modelExactId, status: 'final', timestamp: Date.now() - 2000 + i,
-      modelLabel: i < 2 ? 'Gemini 4 Hydrogen (Ultra)' : modelExactId, effort: i < 2 ? 'ultra' : undefined,
-      outputTokens: 400, durationSec: 10, tps: 40 + i
-    })));
-    for (const id of ids) {
-      const row = h.elements.get('speed-rank-rows').children.find(node => node.getAttribute('data-rank-id') === id);
-      const checkbox = row.children[0].children[0];
-      checkbox.checked = true;
-      checkbox.trigger('change');
-    }
-    const legend = h.elements.get('speed-trend-legend').children;
-    const names = legend.map(item => item.children[1].textContent);
-    const colors = legend.map(item => item.children[0].style.background);
-    assert.equal(new Set(names).size, 8);
-    assert.equal(new Set(colors).size, 8);
-    assert.ok(names.every(name => !/[（）()]/.test(name)));
-    assert.deepEqual(svg.children.filter(node => node.tagName === 'polyline').map(node => node.getAttribute('stroke')), colors);
-  } finally {
-    api.dispose();
-  }
-});
-
-
-test('Phase 1.3: 账号与自动切号迁入设置页专卡、移除弹窗顶层化、双入口共享状态与草稿', async () => {
-  const tpl = fs.readFileSync(path.join(__dirname, 'src/renderer/template.html'), 'utf8');
-  const i18nSrc = fs.readFileSync(path.join(__dirname, 'src/renderer/i18n.js'), 'utf8');
-  const settingsPaneIdx = tpl.indexOf('id="pane-ctx-settings"');
-  const settingsAcctsIdx = tpl.indexOf('id="settings-accounts-card"');
-  const restartModalIdx = tpl.indexOf('id="global-restart-modal"');
-  const removeModalIdx = tpl.indexOf('id="account-remove-modal"');
-  const quotaPanelIdx = tpl.indexOf('id="panel-quota"');
-  const quotaEntryIdx = tpl.indexOf('id="quota-accounts-entry-card"');
-  const keepaliveIdx = tpl.indexOf('id="quota-keepalive-section"');
-  assert.ok(settingsPaneIdx > 0 && settingsAcctsIdx > settingsPaneIdx, '设置页必须包含 #settings-accounts-card');
-  assert.ok(settingsAcctsIdx < restartModalIdx, '#settings-accounts-card 必须在 #pane-ctx-settings 内部');
-  assert.ok(removeModalIdx > restartModalIdx && removeModalIdx < quotaPanelIdx, '#account-remove-modal 必须提升至顶层且位于 #panel-quota 外部');
-  assert.ok(quotaEntryIdx > quotaPanelIdx && keepaliveIdx > quotaEntryIdx, '额度面板必须保留摘要入口卡与缓存保活诊断');
-  assert.match(tpl, /data-nav-target="settings-accounts-card"/, '设置页快捷导航必须包含账号与切号入口');
-
-  for (const key of [
-    'settings.nav.accounts', 'accounts.manageBtn', 'accounts.refreshEntry',
-    'accounts.entryActiveLabel', 'accounts.entryNoActive', 'accounts.entryRuleUnsaved', 'accounts.entryRuleSummary'
-  ]) {
-    const m = i18nSrc.match(new RegExp(`'${key.replace(/\./g, '\\.')}'\\s*:\\s*\\{[^\\n]+\\}`));
-    assert.ok(m, `必须包含词条 ${key}`);
-    assert.doesNotMatch(m[0], /[（）()]/, `新增三语词条 ${key} 不得包含括号`);
-  }
-
-  const h = harness();
-  const api = h.sandbox.__AGContextMeter;
-  try {
-    api.setAccountsOverviewForTest({
-      accounts: [
-        { email: 'a@example.com', maskedEmail: 'a***@example.com', isActive: true, hasRefreshToken: true, quotaSnapshot: { pools: [] } },
-        { email: 'b@example.com', maskedEmail: 'b***@example.com', isActive: false, hasRefreshToken: true, quotaSnapshot: { pools: [] } }
-      ],
-      autoSwitch: { enabled: true, poolKey: 'shared_gemini_main', metricMode: 'remaining_pct', windowKey: '5h', thresholdPct: 20, candidates: ['b@example.com'] },
-      autoSwitchStatus: { state: 'watching' }
-    });
-    assert.match(h.elements.get('quota-entry-active-account').textContent, /a@example\.com/);
-    assert.equal(h.elements.get('quota-entry-autoswitch-pill').textContent, '已开启 · 监控中');
-    assert.match(h.elements.get('quota-entry-rule-summary').textContent, /20%/);
-
-    const th = h.elements.get('inp-auto-switch-threshold');
-    th.value = '35';
-    th.trigger('input');
-    assert.match(h.elements.get('quota-entry-rule-summary').textContent, /未保存/);
-    assert.match(h.elements.get('auto-switch-save-status').textContent, /未保存/);
-    api.setAccountsOverviewForTest({
-      accounts: [
-        { email: 'a@example.com', maskedEmail: 'a***@example.com', isActive: true, hasRefreshToken: true, quotaSnapshot: { pools: [] } },
-        { email: 'b@example.com', maskedEmail: 'b***@example.com', isActive: false, hasRefreshToken: true, quotaSnapshot: { pools: [] } }
-      ],
-      autoSwitch: { enabled: true, poolKey: 'shared_gemini_main', metricMode: 'remaining_pct', windowKey: '5h', thresholdPct: 20, candidates: ['b@example.com'] },
-      autoSwitchStatus: { state: 'watching' }
-    });
-    assert.equal(th.value, '35', '后台刷新不得冲掉正在编辑的草稿');
-
-    h.elements.get('btn-quota-open-accounts-settings').click();
-    assert.equal(h.elements.get('panel').hidden, false);
-    assert.equal(h.elements.get('pane-ctx-accounts').hidden, false);
   } finally {
     api.dispose();
   }
@@ -10664,14 +8643,10 @@ test('Phase 4A (图 3): 右侧辅助分栏插件/浏览器共存切换(浏览器
   }
 });
 
-test('01 批回归：对调标签顺序、唯一 speed-line-empty ID 与真实模板下 v0.9.2 vs 候选版全维度对照', async () => {
+test('01 批回归：template.html DOM ID 零重复且跨模型速度对比旧节点已彻底移除', () => {
   const pathMod = require('node:path');
-  const { execFileSync } = require('node:child_process');
   const tplHtml = fs.readFileSync(pathMod.join(__dirname, 'src/renderer/template.html'), 'utf8');
-  const stylesCss = fs.readFileSync(pathMod.join(__dirname, 'src/renderer/styles.css'), 'utf8');
-  const candidateSource = fs.readFileSync(pathMod.join(__dirname, 'meter-renderer.js'), 'utf8');
 
-  // 1. 静态模板检查：ID 零重复、speed-line-empty 唯一落于趋势面板、标签顺序为 会话 -> 速度对比 -> 模型设置 -> 配置
   const allIds = [...tplHtml.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   const seenIds = new Set();
   const dupIds = [];
@@ -10680,567 +8655,7 @@ test('01 批回归：对调标签顺序、唯一 speed-line-empty ID 与真实�
     seenIds.add(id);
   }
   assert.deepEqual(dupIds, [], `template.html 不应存在重复 DOM ID: ${dupIds.join(', ')}`);
-  assert.equal(allIds.filter(id => id === 'speed-line-empty').length, 1, 'speed-line-empty 只能保留唯一节点');
-
-  const tabsBarStart = tplHtml.indexOf('id="ctx-tabs-bar"');
-  const tabsBarEnd = tplHtml.indexOf('</div>', tabsBarStart);
-  const tabsBarSlice = tplHtml.slice(tabsBarStart, tabsBarEnd);
-  const tabOrder = [...tabsBarSlice.matchAll(/data-ctx-tab="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(tabOrder, ['session', 'speed', 'models', 'accounts'], '标签顺序必须为 当前会话 -> 速度对比 -> 模型设置 -> 账号与共享池');
-
-  const speedPaneStart = tplHtml.indexOf('id="pane-ctx-speed"');
-  const settingsPaneStart = tplHtml.indexOf('id="pane-ctx-settings"', speedPaneStart);
-  const speedPaneSlice = tplHtml.slice(speedPaneStart, settingsPaneStart);
-  assert.ok(speedPaneSlice.indexOf('id="speed-hero"') > 0 && speedPaneSlice.indexOf('id="speed-line-empty"') > speedPaneSlice.indexOf('id="speed-hero"'));
-  assert.ok(speedPaneSlice.indexOf('id="speed-line-empty"') < speedPaneSlice.indexOf('class="ctx-speed-legacy"'), '唯一 speed-line-empty 必须位于趋势面板内而非 legacy 隐藏区');
-
-  // 校验窄栏 CSS 容器查询与防溢出规则，以及排行方形复选框不被全局胶囊开关劫持
-  assert.match(stylesCss, /#pane-ctx-speed\s*\{[\s\S]*container-type:\s*inline-size/);
-  assert.match(stylesCss, /@container\s*\(max-width:\s*760px\)\s*\{\s*\.ctx-speed-hero-body\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-  assert.match(stylesCss, /@container\s*\(max-width:\s*560px\)\s*\{\s*\.ctx-speed-pk-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-  assert.match(stylesCss, /:not\(\.ctx-toggle-input,\s*\.ctx-speed-rank-check\)/);
-
-  // 2. 真实模板 HTML 解析沙箱：禁止暗自伪造不存在的 DOM，getElementById 严格只返回真实模板挂载节点
-  function parseHtmlIntoRoot(html, makeNode) {
-    const body = String(html || '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
-    const root = makeNode('shadow-root');
-    const byId = new Map();
-    const stack = [root];
-    const voidTags = new Set(['input', 'br', 'hr', 'img', 'meta', 'link', 'circle', 'line', 'rect', 'path', 'polygon', 'polyline']);
-    const tagRe = /<\/?([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/g;
-    let m;
-    while ((m = tagRe.exec(body)) !== null) {
-      if (m[3]) {
-        const text = m[3].replace(/\s+/g, ' ');
-        if (text.trim() && stack.length > 1) {
-          const cur = stack[stack.length - 1];
-          cur.textContent = (cur.textContent ? cur.textContent + ' ' : '') + text.trim();
-        }
-        continue;
-      }
-      const raw = m[0];
-      const tag = m[1].toLowerCase();
-      const attrStr = m[2] || '';
-      if (raw.startsWith('</')) {
-        for (let i = stack.length - 1; i >= 1; i--) {
-          if (stack[i].tagName === tag) {
-            stack.length = i;
-            break;
-          }
-        }
-        continue;
-      }
-      const node = makeNode(tag);
-      const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*"([^"]*)"|\s*=\s*'([^']*)'|\s*=\s*([^\s>]+))?/g;
-      let am;
-      while ((am = attrRe.exec(attrStr)) !== null) {
-        const k = am[1];
-        const v = am[2] ?? am[3] ?? am[4] ?? '';
-        if (k === 'hidden') node.hidden = true;
-        else if (k === 'value') node.value = v;
-        else node.setAttribute(k, v);
-        if (k === 'id' && v && !byId.has(v)) byId.set(v, node);
-      }
-      stack[stack.length - 1].appendChild(node);
-      if (!raw.endsWith('/>') && !voidTags.has(tag)) {
-        stack.push(node);
-      }
-    }
-    return { root, byId };
-  }
-
-  function createRealTemplateHarness(bundleSource, initialSavedPrefs = null) {
-    const docListeners = new Map();
-    const listeners = new Map();
-    const blobs = [];
-    const anchors = [];
-    const savedCalls = [];
-    const lStore = new Map();
-    let shadowById = new Map();
-    let shadowRootTree = null;
-
-    function makeNode(tag = 'div') {
-      const attrs = new Map();
-      const props = new Map();
-      const node = {
-        tagName: String(tag).toLowerCase(),
-        style: {
-          display: '', opacity: '', width: '', left: '', top: '', right: '', background: '',
-          setProperty(k, v) { props.set(k, v); },
-          removeProperty(k) { props.delete(k); },
-          getPropertyValue(k) { return props.get(k) || ''; }
-        },
-        children: [],
-        parentElement: null,
-        hidden: false,
-        disabled: false,
-        checked: false,
-        focused: false,
-        scrolledIntoView: false,
-        value: '',
-        textContent: '',
-        offsetWidth: 140,
-        clientWidth: 520,
-        get id() { return attrs.get('id') || ''; },
-        set id(v) { attrs.set('id', String(v)); },
-        get className() { return attrs.get('class') || ''; },
-        set className(v) { attrs.set('class', String(v || '')); },
-        classList: {
-          add(c) {
-            const cur = (attrs.get('class') || '').split(/\s+/).filter(Boolean);
-            if (!cur.includes(c)) cur.push(c);
-            attrs.set('class', cur.join(' '));
-          },
-          remove(c) {
-            const cur = (attrs.get('class') || '').split(/\s+/).filter(x => x && x !== c);
-            attrs.set('class', cur.join(' '));
-          },
-          toggle(c, force) {
-            const on = force === undefined ? !this.contains(c) : Boolean(force);
-            if (on) this.add(c); else this.remove(c);
-            return on;
-          },
-          contains(c) { return (attrs.get('class') || '').split(/\s+/).includes(c); }
-        },
-        addEventListener(type, fn) {
-          if (!listeners.has(node)) listeners.set(node, new Map());
-          listeners.get(node).set(type, fn);
-        },
-        removeEventListener(type) { listeners.get(node)?.delete(type); },
-        setAttribute(k, v) {
-          attrs.set(k, String(v));
-          if (k === 'hidden') node.hidden = true;
-        },
-        getAttribute(k) { return attrs.get(k) ?? null; },
-        removeAttribute(k) {
-          attrs.delete(k);
-          if (k === 'hidden') node.hidden = false;
-        },
-        append(...items) { for (const it of items) node.appendChild(it); },
-        appendChild(x) {
-          if (x) {
-            x.parentElement = node;
-            node.children.push(x);
-          }
-          return x;
-        },
-        replaceChildren(...items) {
-          node.children = [];
-          for (const it of items) node.appendChild(it);
-        },
-        remove() {
-          if (node.tagName === 'a') anchors.push({ href: node.href, download: node.download, clicked: Boolean(node._clicked) });
-        },
-        focus() { node.focused = true; },
-        scrollIntoView() { node.scrolledIntoView = true; },
-        click() {
-          node._clicked = true;
-          const fn = listeners.get(node)?.get('click');
-          if (fn) fn({ target: node, currentTarget: node, preventDefault() {}, stopPropagation() {} });
-        },
-        trigger(type, ev = {}) {
-          const payload = { target: node, currentTarget: node, preventDefault() {}, stopPropagation() {}, ...ev };
-          const fn = listeners.get(node)?.get(type);
-          if (fn) fn(payload);
-          const propHandler = node[`on${type}`];
-          if (typeof propHandler === 'function') propHandler(payload);
-        },
-        matches(sel) {
-          if (!sel) return false;
-          if (sel.startsWith('#')) return node.id === sel.slice(1);
-          if (sel.startsWith('.')) return node.classList.contains(sel.slice(1));
-          const attrM = sel.match(/^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/);
-          if (attrM) {
-            const actual = node.getAttribute(attrM[1]);
-            return attrM[2] !== undefined ? actual === attrM[2] : actual !== null;
-          }
-          return node.tagName === sel.toLowerCase();
-        },
-        closest(sel) {
-          let cur = node;
-          while (cur) {
-            if (cur.matches?.(sel)) return cur;
-            cur = cur.parentElement;
-          }
-          return null;
-        },
-        querySelectorAll(sel) {
-          const found = [];
-          const walk = (n) => {
-            for (const c of n.children || []) {
-              if (c.matches?.(sel)) found.push(c);
-              walk(c);
-            }
-          };
-          walk(node);
-          return found;
-        },
-        querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
-        getBoundingClientRect() { return { left: 0, top: 0, width: node.clientWidth || 520, height: 200, right: node.clientWidth || 520, bottom: 200 }; }
-      };
-      return node;
-    }
-
-    const host = makeNode('div');
-    const shadow = {
-      _html: '',
-      set innerHTML(val) {
-        this._html = String(val || '');
-        const parsed = parseHtmlIntoRoot(this._html, makeNode);
-        shadowRootTree = parsed.root;
-        shadowById = parsed.byId;
-      },
-      get innerHTML() { return this._html; },
-      getElementById(id) { return shadowById.get(id) || null; },
-      querySelectorAll(sel) { return shadowRootTree ? shadowRootTree.querySelectorAll(sel) : []; },
-      querySelector(sel) { return shadowRootTree ? shadowRootTree.querySelector(sel) : null; }
-    };
-    host.attachShadow = () => shadow;
-
-    let firstCreate = true;
-    const sandbox = {
-      location: { protocol: 'https:', hostname: '127.0.0.1', pathname: '/c/speed-real-tpl-1' },
-      document: {
-        hidden: false,
-        body: makeNode('body'),
-        documentElement: makeNode('html'),
-        createElement: (tag) => {
-          if (firstCreate) { firstCreate = false; return host; }
-          return makeNode(tag);
-        },
-        createElementNS: (_ns, tag) => makeNode(tag),
-        getElementById: () => null,
-        querySelectorAll: () => [],
-        querySelector: () => null,
-        addEventListener: (t, fn) => {
-          if (!docListeners.has(t)) docListeners.set(t, new Set());
-          docListeners.get(t).add(fn);
-        },
-        removeEventListener: (t, fn) => docListeners.get(t)?.delete(fn)
-      },
-      window: {
-        innerWidth: 1280,
-        innerHeight: 800,
-        __APP_CONFIG__: { csrfToken: 'test-csrf' },
-        contextMeterAPI: {
-          scan: async () => ({ ok: true, data: { session: session(), scannedAt: Date.now(), latest: null } }),
-          getSettings: async () => ({
-            ok: true,
-            ...(initialSavedPrefs ? { defaultViewPrefs: initialSavedPrefs, uiPreferences: { defaultViewPrefs: initialSavedPrefs } } : {})
-          }),
-          saveSettings: async (payload) => { savedCalls.push(payload); return { ok: true }; }
-        }
-      },
-      localStorage: {
-        getItem: k => lStore.get(k) ?? null,
-        setItem: (k, v) => lStore.set(k, String(v)),
-        removeItem: k => lStore.delete(k)
-      },
-      Blob: class MockBlob {
-        constructor(parts, opts) { this.text = parts.join(''); this.type = opts?.type || ''; blobs.push(this); }
-      },
-      URL: {
-        createObjectURL: () => 'blob:mock-speed-csv',
-        revokeObjectURL: () => {}
-      },
-      __AGContextMeterCore: core,
-      AbortController,
-      Date,
-      setTimeout: () => 1,
-      clearTimeout() {},
-      setInterval: () => 1,
-      clearInterval() {},
-      fetch: async () => ({ ok: true, json: async () => ({ generatorMetadata: [] }) })
-    };
-    vm.createContext(sandbox);
-    vm.runInContext(bundleSource, sandbox);
-    return {
-      sandbox,
-      api: sandbox.__AGContextMeter,
-      el: id => shadow.getElementById(id),
-      shadow,
-      blobs,
-      anchors,
-      savedCalls
-    };
-  }
-
-  // 3. 构造同一组历史样本（严格锚定今日零点，跨 1d/3d/5d/7d/30d/all、含 chat 与 speed-test 来源、含 <3 低样本）
-  const dayMs = 86400000;
-  const hourMs = 3600000;
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const today0 = todayStart.getTime();
-  const fmtYmd = (ms) => {
-    const d = new Date(ms);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
-  const fixedRecords = [
-    // Gemini 4 Carbon (4 条 chat: 今日 1 条, 1 天前 1 条, 2 天前 1 条, 4 天前 1 条)
-    { callId: 'sp-c1', modelExactId: 'gemini-4-carbon', modelLabel: 'Gemini 4 Carbon', status: 'final', origin: 'chat', outputTokens: 300, durationSec: 3.0, ttftSec: 0.6, tps: 100, timestamp: today0 + 2 * hourMs },
-    { callId: 'sp-c2', modelExactId: 'gemini-4-carbon', modelLabel: 'Gemini 4 Carbon', status: 'final', origin: 'chat', outputTokens: 400, durationSec: 3.5, ttftSec: 0.8, tps: 120, timestamp: today0 - 1 * dayMs + 12 * hourMs },
-    { callId: 'sp-c3', modelExactId: 'gemini-4-carbon', modelLabel: 'Gemini 4 Carbon', status: 'final', origin: 'chat', outputTokens: 500, durationSec: 4.0, ttftSec: 1.0, tps: 140, timestamp: today0 - 2 * dayMs + 12 * hourMs },
-    { callId: 'sp-c4', modelExactId: 'gemini-4-carbon', modelLabel: 'Gemini 4 Carbon', status: 'final', origin: 'chat', outputTokens: 600, durationSec: 4.5, ttftSec: 1.2, tps: 160, timestamp: today0 - 4 * dayMs + 12 * hourMs },
-    // Gemini 4 Hydrogen High (3 条 chat + 1 条 speed-test 探针 -> 检验 origin='all' vs 'chat')
-    { callId: 'sp-h1', modelExactId: 'gemini-4-hydrogen-high', modelLabel: 'Gemini 4 Hydrogen (High)', effort: 'high', status: 'final', origin: 'chat', outputTokens: 240, durationSec: 3.0, ttftSec: 0.9, tps: 80, timestamp: today0 + 1 * hourMs },
-    { callId: 'sp-h2', modelExactId: 'gemini-4-hydrogen-high', modelLabel: 'Gemini 4 Hydrogen (High)', effort: 'high', status: 'final', origin: 'chat', outputTokens: 270, durationSec: 3.2, ttftSec: 1.1, tps: 90, timestamp: today0 - 1 * dayMs + 10 * hourMs },
-    { callId: 'sp-h3', modelExactId: 'gemini-4-hydrogen-high', modelLabel: 'Gemini 4 Hydrogen (High)', effort: 'high', status: 'final', origin: 'chat', outputTokens: 300, durationSec: 3.5, ttftSec: 1.3, tps: 100, timestamp: today0 - 2 * dayMs + 10 * hourMs },
-    { callId: 'sp-h4', modelExactId: 'gemini-4-hydrogen-high', modelLabel: 'Gemini 4 Hydrogen (High)', effort: 'high', status: 'final', origin: 'speed-test', outputTokens: 500, durationSec: 2.5, ttftSec: 0.4, tps: 200, timestamp: today0 + 2.5 * hourMs },
-    // Claude Sonnet 4.6 (2 条 <3 低样本, 位于 12-13 天前 -> 7d 不含, 30d 含)
-    { callId: 'sp-a1', modelExactId: 'claude-sonnet-4-6', modelLabel: 'Claude Sonnet 4.6', status: 'final', origin: 'chat', outputTokens: 200, durationSec: 4.0, ttftSec: 1.5, tps: 50, timestamp: today0 - 12 * dayMs + 12 * hourMs },
-    { callId: 'sp-a2', modelExactId: 'claude-sonnet-4-6', modelLabel: 'Claude Sonnet 4.6', status: 'final', origin: 'chat', outputTokens: 280, durationSec: 4.0, ttftSec: 1.7, tps: 70, timestamp: today0 - 13 * dayMs + 12 * hourMs },
-    // Gemini 3.8 Flash (2 条位于 45-46 天前 -> 30d 不含, all 含)
-    { callId: 'sp-f1', modelExactId: 'gemini-3-8-flash', modelLabel: 'Gemini 3.8 Flash', status: 'final', origin: 'chat', outputTokens: 450, durationSec: 2.5, ttftSec: 0.3, tps: 180, timestamp: today0 - 45 * dayMs + 12 * hourMs },
-    { callId: 'sp-f2', modelExactId: 'gemini-3-8-flash', modelLabel: 'Gemini 3.8 Flash', status: 'final', origin: 'chat', outputTokens: 550, durationSec: 2.5, ttftSec: 0.5, tps: 220, timestamp: today0 - 46 * dayMs + 12 * hourMs }
-  ];
-  const flashCustomStart = fmtYmd(today0 - 47 * dayMs);
-  const flashCustomEnd = fmtYmd(today0 - 44 * dayMs);
-
-  function runFullSpeedSuite(bundleSource, label) {
-    const h = createRealTemplateHarness(bundleSource);
-    const api = h.api;
-    try {
-      // 验证真实模板下所有正式版速度对照 DOM ID 均真实存在（绝非假节点）
-      for (const reqId of [
-        'speed-filter-bar', 'speed-range-1d', 'speed-range-3d', 'speed-range-5d', 'speed-range-7d',
-        'speed-range-30d', 'speed-range-all', 'speed-range-custom', 'speed-custom-dates',
-        'speed-date-start', 'speed-date-end', 'speed-date-error',
-        'speed-origin-all', 'speed-origin-chat', 'speed-metric-tps', 'speed-metric-ttft', 'speed-metric-duration',
-        'speed-algo-median', 'speed-algo-mean', 'speed-algo-composite', 'btn-save-default-view-speed',
-        'speed-hero', 'speed-pk-count', 'speed-pk-chips', 'speed-pk-add', 'speed-pk-clear', 'speed-pk-cards',
-        'speed-trend-title', 'speed-trend-legend', 'speed-line-chart-wrap', 'speed-line-svg', 'speed-line-empty', 'speed-trend-foot',
-        'speed-rank', 'speed-rank-count', 'speed-rank-search', 'speed-rank-sort', 'speed-rank-rows', 'speed-rank-export', 'speed-rank-reset'
-      ]) {
-        assert.ok(h.el(reqId), `${label}: 真实模板必须存在 #${reqId}`);
-      }
-
-      // 确认唯一 speed-line-empty 位于 #speed-hero 内（仅候选版去重后唯一）
-      assert.ok(h.el('speed-line-empty').closest('#speed-hero'), `${label}: #speed-line-empty 必须在 #speed-hero 内`);
-      const speedLineEmptyNodes = h.shadow.querySelectorAll('[id="speed-line-empty"]');
-      if (label === 'candidate') {
-        assert.equal(speedLineEmptyNodes.length, 1, '候选版只能有 1 个 #speed-line-empty');
-      } else {
-        assert.equal(speedLineEmptyNodes.length, 2, 'v0.9.2 原模板存在重复 #speed-line-empty');
-      }
-
-      h.el('badge').click();
-      h.el('tab-ctx-speed').click();
-      api.setContextLatestForTest({
-        model: 'Gemini 4 Carbon',
-        modelId: 'gemini-4-carbon',
-        status: 'reported',
-        used: 12000,
-        budget: 256000
-      });
-      api.setSpeedRecordsForTest(fixedRecords);
-
-      // A. 默认 7d 视图：Carbon + Hydrogen High（2 款模型）
-      const defaultRankIds = h.el('speed-rank-rows').children.map(r => r.getAttribute('data-rank-id'));
-      assert.deepEqual(defaultRankIds, ['gemini-4-carbon', 'gemini-4-hydrogen-high'], `${label}: 默认 7d 仅包含近 7 天模型`);
-      assert.equal(h.el('speed-pk-count').textContent, '2');
-
-      // B. 时间范围切换：1d / 3d / 5d / 30d / all / custom
-      h.el('speed-range-30d').click();
-      assert.deepEqual(
-        h.el('speed-rank-rows').children.map(r => r.getAttribute('data-rank-id')),
-        ['gemini-4-carbon', 'gemini-4-hydrogen-high', 'claude-sonnet-4-6']
-      );
-      h.el('speed-range-all').click();
-      const allRankIds = h.el('speed-rank-rows').children.map(r => r.getAttribute('data-rank-id'));
-      assert.deepEqual(allRankIds, ['gemini-3-8-flash', 'gemini-4-carbon', 'gemini-4-hydrogen-high', 'claude-sonnet-4-6']);
-
-      // 1d / 3d / 5d 检查
-      h.el('speed-range-1d').click();
-      assert.equal(h.el('speed-rank-rows').children.length, 2);
-      h.el('speed-range-3d').click();
-      assert.equal(h.el('speed-rank-rows').children.length, 2);
-      h.el('speed-range-5d').click();
-      assert.equal(h.el('speed-rank-rows').children.length, 2);
-
-      // custom 自定义起止日期 + 非法日期校验
-      h.el('speed-range-custom').click();
-      assert.equal(h.el('speed-custom-dates').hidden, false);
-      h.el('speed-date-start').value = '2026-11-20';
-      h.el('speed-date-end').value = '2026-11-10';
-      h.el('speed-custom-dates').trigger('submit');
-      assert.equal(h.el('speed-date-error').hidden, false, `${label}: 起止日期倒挂必须报错`);
-
-      h.el('speed-date-start').value = flashCustomStart;
-      h.el('speed-date-end').value = flashCustomEnd;
-      h.el('speed-custom-dates').trigger('submit');
-      assert.equal(h.el('speed-date-error').hidden, true);
-      assert.deepEqual(
-        h.el('speed-rank-rows').children.map(r => r.getAttribute('data-rank-id')),
-        ['gemini-3-8-flash'],
-        `${label}: 自定义 10-01~10-15 仅命中 45 天前的 Flash`
-      );
-
-      // 回到 all（先点重置筛选验证 resetSpeedFilters 恢复默认选中，再切 all）检查算法（median / mean / composite）与来源（all vs chat）
-      h.el('speed-rank-reset').click();
-      h.el('speed-range-all').click();
-      const readPkCardVal = (id) => {
-        const card = h.el('speed-pk-cards').children.find(c => c.getAttribute('data-pk-id') === id);
-        return card ? card.querySelector('.ctx-speed-pk-value').textContent : null;
-      };
-      // Hydrogen High 在 all+median 下含 speed-test=200 -> 样本 [80,90,100,200] 中位数 95.0；切 chat 后 [80,90,100] 中位数 90.0
-      h.el('speed-origin-all').click();
-      const hydrogenAllMedian = readPkCardVal('gemini-4-hydrogen-high');
-      h.el('speed-origin-chat').click();
-      const hydrogenChatMedian = readPkCardVal('gemini-4-hydrogen-high');
-      h.el('speed-origin-all').click();
-
-      h.el('speed-algo-mean').click();
-      const hydrogenAllMean = readPkCardVal('gemini-4-hydrogen-high');
-      h.el('speed-algo-composite').click();
-      const hydrogenAllComposite = readPkCardVal('gemini-4-hydrogen-high');
-      h.el('speed-algo-median').click();
-
-      // C. 指标切换 (ttft / duration / tps) 与走势图标题联动
-      h.el('speed-metric-ttft').click();
-      assert.match(h.el('speed-trend-title').textContent, /首字延迟/);
-      const carbonTtftVal = readPkCardVal('gemini-4-carbon');
-      h.el('speed-metric-duration').click();
-      assert.match(h.el('speed-trend-title').textContent, /总耗时/);
-      h.el('speed-metric-tps').click();
-      assert.match(h.el('speed-trend-title').textContent, /速度走势/);
-
-      // D. 全量排行搜索过滤、空匹配与三档排序
-      h.el('speed-rank-search').value = 'claude';
-      h.el('speed-rank-search').trigger('input', { target: h.el('speed-rank-search') });
-      assert.deepEqual(h.el('speed-rank-rows').children.map(r => r.getAttribute('data-rank-id')), ['claude-sonnet-4-6']);
-
-      h.el('speed-rank-search').value = 'non-existent-model-xyz';
-      h.el('speed-rank-search').trigger('input', { target: h.el('speed-rank-search') });
-      assert.equal(h.el('speed-rank-rows').children[0].textContent, '没有匹配的模型');
-
-      h.el('speed-rank-search').value = '';
-      h.el('speed-rank-search').trigger('input', { target: h.el('speed-rank-search') });
-
-      const clickSort = (sortKey) => {
-        const btn = h.el('speed-rank-sort').querySelector(`[data-rank-sort="${sortKey}"]`);
-        assert.ok(btn);
-        h.el('speed-rank-sort').trigger('click', { target: btn });
-        return h.el('speed-rank-rows').children.map(r => r.getAttribute('data-rank-id'));
-      };
-      const sortTps = clickSort('tps');
-      const sortTtft = clickSort('ttft');
-      const sortSamples = clickSort('samples');
-      assert.deepEqual(sortTps, ['gemini-3-8-flash', 'gemini-4-carbon', 'gemini-4-hydrogen-high', 'claude-sonnet-4-6']);
-      assert.deepEqual(sortTtft, ['gemini-3-8-flash', 'gemini-4-carbon', 'gemini-4-hydrogen-high', 'claude-sonnet-4-6']);
-      assert.equal(sortSamples[3], 'claude-sonnet-4-6');
-
-      // E. 两模型 PK 对比、+ 添加模型对比聚焦、多系列走势图与 tooltip
-      h.el('speed-pk-clear').click();
-      if (label === 'candidate') {
-        assert.equal(h.el('speed-pk-count').textContent, '0', '候选版清空选择后计数必须归零');
-      }
-      assert.equal(h.el('speed-line-empty').hidden, false);
-      assert.equal(h.el('speed-line-chart-wrap').hidden, true);
-
-      h.el('speed-pk-add').click();
-      assert.equal(h.el('speed-rank-search').focused, true);
-
-      for (const pickId of ['gemini-4-carbon', 'gemini-4-hydrogen-high']) {
-        const row = h.el('speed-rank-rows').children.find(r => r.getAttribute('data-rank-id') === pickId);
-        const cb = row.querySelector('.ctx-speed-rank-check');
-        cb.checked = true;
-        cb.trigger('change');
-      }
-      assert.equal(h.el('speed-pk-count').textContent, '2');
-      assert.equal(h.el('speed-pk-chips').children.length, 2);
-      assert.equal(h.el('speed-pk-cards').children.length, 2);
-      const pkTwoSnapshots = h.el('speed-pk-cards').children.map(c => ({
-        id: c.getAttribute('data-pk-id'),
-        top: c.querySelector('.ctx-speed-pk-top').textContent,
-        val: c.querySelector('.ctx-speed-pk-value').textContent
-      }));
-
-      // 多系列走势图校验（2 条 polyline、图例零括号、粒度注脚、pointermove tooltip）
-      assert.equal(h.el('speed-line-empty').hidden, true);
-      assert.equal(h.el('speed-line-chart-wrap').hidden, false);
-      const polylines = h.el('speed-line-svg').querySelectorAll('polyline');
-      assert.equal(polylines.length, 2);
-      const legendTexts = h.el('speed-trend-legend').children.map(n => n.children[1].textContent);
-      assert.ok(legendTexts.every(s => !/[()（）]/.test(s)), `${label}: 走势图例严禁含括号`);
-      const trendFootTexts = h.el('speed-trend-foot').children.map(n => n.textContent);
-      h.el('speed-line-svg').trigger('pointermove', { clientX: 240 });
-      assert.equal(h.el('speed-line-tooltip').hidden, false);
-      h.el('speed-line-svg').trigger('pointerleave');
-      assert.equal(h.el('speed-line-tooltip').hidden, true);
-
-      // F. 导出 CSV
-      h.el('speed-rank-export').click();
-      assert.equal(h.blobs.length, 1);
-      const csvText = h.blobs[0].text.replace(/^\uFEFF/, '');
-      assert.equal(h.anchors[0].download, 'speed-alld.csv');
-
-      // G. 窄栏容器宽度下走势图自适应 viewBox
-      h.el('speed-line-chart-wrap').clientWidth = 260;
-      api.setSpeedRecordsForTest(fixedRecords);
-      const narrowViewBox = h.el('speed-line-svg').getAttribute('viewBox');
-      assert.equal(narrowViewBox, '0 0 260 200');
-      h.el('speed-line-chart-wrap').clientWidth = 520;
-
-      // H. 设为默认视图并校验持久化参数
-      h.el('speed-range-30d').click();
-      h.el('btn-save-default-view-speed').click();
-      const savedSpeedPrefs = h.savedCalls[h.savedCalls.length - 1]?.defaultViewPrefs;
-
-      // I. 空数据空态
-      api.setSpeedRecordsForTest([]);
-      if (label === 'candidate') {
-        assert.equal(h.el('speed-pk-count').textContent, '0', '候选版空数据时计数必须归零');
-      }
-      assert.equal(h.el('speed-line-empty').hidden, false);
-      assert.equal(h.el('speed-line-empty').textContent, '暂无对比曲线');
-      assert.equal(h.el('speed-line-chart-wrap').hidden, true);
-      assert.equal(h.el('speed-rank-rows').children[0].textContent, '没有匹配的模型');
-      assert.match(h.el('speed-pk-cards').children[0].textContent, /还没有可用的速度记录/);
-
-      return {
-        hydrogenAllMedian,
-        hydrogenChatMedian,
-        hydrogenAllMean,
-        hydrogenAllComposite,
-        carbonTtftVal,
-        pkTwoSnapshots,
-        legendTexts,
-        trendFootTexts,
-        csvText,
-        savedSpeedRange: savedSpeedPrefs?.speedRangeDays
-      };
-    } finally {
-      api.dispose();
-    }
-  }
-
-  // 4. 运行当前候选版，并在有 git history 时同数据跑正式版 v0.9.2 (2303c0bdd268067f) 对照
-  const candResult = runFullSpeedSuite(candidateSource, 'candidate');
-  assert.equal(candResult.hydrogenAllMedian, '95.0');
-  assert.equal(candResult.hydrogenChatMedian, '90.0');
-  assert.equal(candResult.hydrogenAllMean, '117.5');
-  assert.equal(candResult.hydrogenAllComposite, '79.8');
-  assert.equal(candResult.carbonTtftVal, '0.90s');
-  assert.equal(candResult.savedSpeedRange, '30');
-
-  let v092Source = null;
-  try {
-    v092Source = execFileSync('git', ['show', 'v0.9.2:meter-renderer.js'], { cwd: __dirname, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
-  } catch { }
-  if (v092Source) {
-    assert.match(v092Source, /2303c0bdd268067f/, 'v0.9.2 正式版构建 ID 必须为 2303c0bdd268067f');
-    const v092Result = runFullSpeedSuite(v092Source, 'v0.9.2');
-    assert.deepEqual(candResult, v092Result, '同一历史样本下候选版与正式版 v0.9.2 全部计算与 CSV 口径必须一致');
-  }
-
-  // 5. 默认视图冷恢复到新候选实例（基于真实模板验证 active 状态）
-  const hCold = createRealTemplateHarness(candidateSource, { speedRangeDays: '30' });
-  try {
-    await hCold.api.restoreSettingsForTest();
-    hCold.api.switchContextTabForTest('speed');
-    assert.equal(hCold.el('speed-range-30d').classList.contains('active'), true);
-    assert.equal(hCold.el('speed-range-7d').classList.contains('active'), false);
-  } finally {
-    hCold.api.dispose();
-  }
+  assert.equal(allIds.includes('pane-ctx-speed'), false, '跨模型速度对比面板 #pane-ctx-speed 必须已移除');
+  assert.equal(allIds.includes('tab-ctx-speed'), false, '跨模型速度对比标签 #tab-ctx-speed 必须已移除');
+  assert.equal(allIds.includes('speed-line-empty'), false, '跨模型速度折线图空态 #speed-line-empty 必须已移除');
 });

@@ -64,7 +64,7 @@
     if (!colsBox || !monthsBox) return;
     const win = computeTimelineWindow();
     const csiSelDate = (typeof state !== 'undefined' && state?.csiSelectedDate) ? state.csiSelectedDate : '';
-    const sig = `${win.firstStr}:${formatLocalYmd(win.winStart)}:${Object.keys(ANTIGRAVITY_TOKEN_DATA.dailyMap).length}:${cumLinkedDailyDate || ''}:${csiSelDate}:${typeof currentPanelLanguage !== 'undefined' ? currentPanelLanguage : ''}:${typeof activeCostModel !== 'undefined' ? activeCostModel : ''}:${typeof activeCostMode !== 'undefined' ? activeCostMode : ''}`;
+    const sig = `${win.firstStr}:${formatLocalYmd(win.winStart)}:${Object.keys(ANTIGRAVITY_TOKEN_DATA.dailyMap).length}:${cumLinkedDailyDate || ''}:${csiSelDate}:${typeof activeCostModel !== 'undefined' ? activeCostModel : ''}:${typeof activeCostMode !== 'undefined' ? activeCostMode : ''}`;
     if (!forceRebuild && colsBox.children.length === 52 && colsBox.getAttribute('data-sig') === sig) return;
 
     monthsBox.replaceChildren();
@@ -99,11 +99,7 @@
             const meta = cell._meta;
             if (!meta) return;
             const d = meta.date;
-            const dateLabel = currentPanelLanguage === 'en'
-              ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-              : (currentPanelLanguage === 'zh-TW'
-                ? `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`
-                : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`);
+            const dateLabel = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
             heatPopDate.textContent = `${dateLabel}${meta.isToday ? t('heat.today') : (meta.key === meta.firstStr ? t('heat.firstUse') : '')}`;
             const costInfo = getDailyModelCost(meta.rec, meta.key, activeCostModel, { mode: activeCostMode });
             const costStr = costInfo.costUSD > 0 ? ` · ${formatUsdMetricDisplay(costInfo.costUSD, { detail: true })}` : '';
@@ -186,12 +182,11 @@
       }
     }
 
-    const shortMonthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     monthMarkers.forEach(mm => {
       const lbl = document.createElement('span');
       lbl.className = 'heat-month-item';
       lbl.style.left = `${mm.colIdx * 13}px`;
-      lbl.textContent = currentPanelLanguage === 'en' ? (shortMonthsEn[mm.month - 1] || `${mm.month}`) : `${mm.month}月`;
+      lbl.textContent = `${mm.month}月`;
       monthsBox.appendChild(lbl);
     });
 
@@ -845,8 +840,6 @@
     const sumCostWrap = el('h-sum-cost-wrap');
     const sumDailyAvgEl = el('h-sum-daily-avg');
     const sumActiveAvgEl = el('h-sum-active-avg');
-    const subRatioWrapEl = el('h-sum-sub-ratio-wrap');
-    const subRatioEl = el('h-sum-sub-ratio');
     if (!sumTokensEl || !sumCostEl) return;
 
     const isCum = viewType === 'cum';
@@ -865,27 +858,6 @@
     sumCostEl.title = formatUsdMetricTooltip(costAgg.totalCostUSD);
     sumDailyAvgEl.textContent = `$${costAgg.dailyAverageUSD.toFixed(2)}`;
     sumActiveAvgEl.textContent = t('heat.activeDays', { avg: costAgg.activeDailyAverageUSD.toFixed(2), days: costAgg.activeDays });
-
-    if ((viewType === 'monthly' || viewType === 'yearly') && subRatioWrapEl && subRatioEl) {
-      const plan = resolveEffectivePlanStatus(ANTIGRAVITY_TOKEN_DATA.planStatus, ANTIGRAVITY_TOKEN_DATA.customPlanSettings);
-      const paidVal = plan.actualPricePaid ?? plan.pricePaid ?? plan.officialPriceMonthly ?? null;
-      const isZeroCost = plan.isZeroExtraCost || paidVal === 0;
-      if (!isZeroCost && paidVal > 0 && costAgg.totalCostUSD > 0) {
-        const subMonthlyUSD = convertCurrencyUi(paidVal, plan.currency || 'USD', 'USD', plan.region)
-          ?? (plan.actualPricePaidUSD || (plan.actualPricePaidCNY ? plan.actualPricePaidCNY / 6.72 : paidVal));
-        if (subMonthlyUSD > 0) {
-          const ratio = (costAgg.totalCostUSD / (viewType === 'yearly' ? subMonthlyUSD * 12 : subMonthlyUSD)).toFixed(1);
-          subRatioEl.textContent = t('heat.roi', { ratio });
-          subRatioWrapEl.style.display = 'inline-flex';
-        } else {
-          subRatioWrapEl.style.display = 'none';
-        }
-      } else {
-        subRatioWrapEl.style.display = 'none';
-      }
-    } else if (subRatioWrapEl) {
-      subRatioWrapEl.style.display = 'none';
-    }
   }
 
   function renderHeatmapMonthly() {
@@ -969,11 +941,7 @@
       const showPop = () => {
         const costInfo = getDailyModelCost(rec, k, activeCostModel, { mode: activeCostMode });
         const costStr = costInfo.costUSD > 0 ? ` · ${formatUsdMetricDisplay(costInfo.costUSD, { detail: true })}` : '';
-        const mDateLabel = currentPanelLanguage === 'en'
-          ? `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-          : (currentPanelLanguage === 'zh-TW'
-            ? `${targetYear} 年 ${targetMonth + 1} 月 ${day} 日`
-            : `${targetYear}年${targetMonth + 1}月${day}日`);
+        const mDateLabel = `${targetYear}年${targetMonth + 1}月${day}日`;
         heatPopDate.textContent = `${mDateLabel}${isToday ? t('heat.today') : ''}`;
         heatPopVal.textContent = tokens > 0
           ? `${fmtYi(tokens)} Tokens${costStr}`
@@ -1051,10 +1019,9 @@
       if (!isFuture && mTokens > maxMonthTokens) {
         maxMonthTokens = mTokens;
       }
-      const shortMonthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       monthsData.push({
         monthIndex: m,
-        monthName: currentPanelLanguage === 'en' ? (shortMonthsEn[m] || `${m + 1}`) : `${m + 1}月`,
+        monthName: `${m + 1}月`,
         tokens: mTokens,
         dates: mDates,
         isCurrent,
@@ -1245,7 +1212,7 @@
           todayStr: formatLocalYmd(win.today)
         });
         const costStr = costAgg.totalCostUSD > 0 ? ` · ${formatUsdMetricDisplay(costAgg.totalCostUSD, { detail: true })}` : '';
-        const yearMonthLabel = currentPanelLanguage === 'en' ? `${item.monthName} ${targetYear}` : `${targetYear}年${item.monthName}`;
+        const yearMonthLabel = `${targetYear}年${item.monthName}`;
         heatPopDate.textContent = `${yearMonthLabel}${item.isCurrent ? t('heatmap.pop.inProgress') : (item.monthIndex === peakMonthIndex ? t('heatmap.pop.peak') : '')}`;
         heatPopVal.textContent = item.tokens > 0
           ? `${fmtYi(item.tokens)} Tokens${costStr}`

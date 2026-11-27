@@ -510,14 +510,6 @@ const {
   box-sizing: border-box;
 }
 
-.ag-ns-dd-wrap[data-dd-key="autoSwitchTarget"] {
-  min-width: 210px;
-}
-
-.ag-ns-dd-wrap[data-dd-key="autoSwitchMetric"] {
-  min-width: 168px;
-}
-
 .ag-ns-dd-wrap[data-dd-key="planTier"] {
   min-width: 176px;
 }
@@ -1099,10 +1091,9 @@ const {
   <header class="ag-ns-header">
     <div class="ag-ns-title-wrap">
       <h1 id="ag-ns-title" class="ag-ns-title">Context Meter</h1>
-      <p id="ag-ns-subtitle" class="ag-ns-subtitle" data-i18n="hostSettings.subtitle">上下文统计、界面偏好、免 TUN 代理与本地数据配置</p>
+      <p id="ag-ns-subtitle" class="ag-ns-subtitle" data-i18n="hostSettings.subtitle">上下文统计、界面偏好与本地数据配置</p>
     </div>
     <div class="ag-ns-header-links">
-      <button id="ag-hs-btn-open-accounts" class="ag-ns-btn" type="button" data-ag-ns-action="openAccountsTab" data-i18n="tab.accounts">账号与共享池</button>
       <button id="ag-hs-btn-open-quota" class="ag-ns-btn" type="button" data-ag-ns-action="openQuotaBoard" data-i18n="hostSettings.btn.quota">模型额度</button>
       <button id="ag-hs-btn-open-tokens" class="ag-ns-btn" type="button" data-ag-ns-action="openTokensBoard" data-i18n="hostSettings.btn.tokens">Token 用量</button>
     </div>
@@ -1185,94 +1176,11 @@ const {
       <div class="ag-ns-row ag-ns-row-stack">
         <div class="ag-ns-row-text">
           <div class="ag-ns-row-title" data-i18n="settings.quickActions.title">当前会话快捷操作条</div>
-          <div id="ag-ns-dock-feedback" class="ag-ns-row-desc" data-i18n="settings.quickActions.desc">一行完成打开、复制与跳转，同一入口不再重复</div>
+          <div id="ag-ns-dock-feedback" class="ag-ns-row-desc" data-i18n="settings.quickActions.desc">一键切换右侧辅助栏或独立页面查看当前会话</div>
         </div>
         <div class="ag-ns-control">
           <button type="button" class="ag-ns-btn is-primary" data-ag-ns-action="openRight" data-i18n="settings.dock.openRightBtn">在右侧打开</button>
           <button type="button" class="ag-ns-btn" data-ag-ns-action="openPage" data-i18n="settings.dock.fbPage">独立页面</button>
-          <button type="button" class="ag-ns-btn" data-ag-ns-action="copyUrl" data-i18n="settings.dock.fbCopyUrl">复制链接</button>
-          <button type="button" class="ag-ns-btn" data-ag-ns-action="openExternal" data-i18n="settings.dock.openExternalBtn">外部浏览器</button>
-        </div>
-      </div>
-
-      <!-- 折叠配色区 -->
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title ag-ns-inline-title">
-            <svg class="ag-ns-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M8 1.75a6.25 6.25 0 1 0 0 12.5h.75a1.5 1.5 0 0 0 1.06-2.56 1.5 1.5 0 0 1 1.06-2.56h1.38a2 2 0 0 0 2-2A5.38 5.38 0 0 0 8 1.75Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
-              <circle cx="5.25" cy="7.25" r=".85" fill="currentColor"/>
-              <circle cx="7.5" cy="4.85" r=".85" fill="currentColor"/>
-              <circle cx="10.5" cy="5.5" r=".85" fill="currentColor"/>
-            </svg>
-            <span data-i18n="ns.colors.title">指标与背景颜色自定义</span>
-          </div>
-          <div class="ag-ns-row-desc" data-i18n="ns.colors.desc">自定义面板背景、上下文圆环、速率与 Token 色值</div>
-        </div>
-        <div class="ag-ns-control">
-          <button type="button" id="ag-ns-toggle-colors" class="ag-ns-btn" aria-expanded="false" aria-controls="ag-ns-colors-body">
-            <span id="ag-ns-toggle-colors-label" data-i18n="ns.colors.expand">展开设置</span>
-            <svg class="ag-ns-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      <div id="ag-ns-colors-body" class="ag-ns-collapse-body" hidden>
-        <div class="ag-ns-color-grid">
-          <label class="ag-ns-color-item">
-            <span class="ag-ns-color-meta">
-              <span class="ag-ns-color-name" data-i18n="ns.colors.panelBg">面板背景</span>
-              <span class="ag-ns-color-hex" data-ag-ns-color-hex="panelBg">#181818</span>
-            </span>
-            <input type="color" class="ag-ns-color-input" data-ag-ns-color="panelBg" value="#181818" />
-          </label>
-          <label class="ag-ns-color-item">
-            <span class="ag-ns-color-meta">
-              <span class="ag-ns-color-name" data-i18n="settings.colors.ringUsed">圆环已用部分</span>
-              <span class="ag-ns-color-hex" data-ag-ns-color-hex="ringUsed">#E6E6EB</span>
-            </span>
-            <input type="color" class="ag-ns-color-input" data-ag-ns-color="ringUsed" value="#e6e6eb" />
-          </label>
-          <label class="ag-ns-color-item">
-            <span class="ag-ns-color-meta">
-              <span class="ag-ns-color-name" data-i18n="settings.colors.ringTrack">圆环轨道</span>
-              <span class="ag-ns-color-hex" data-ag-ns-color-hex="ringTrack">#52525B</span>
-            </span>
-            <input type="color" class="ag-ns-color-input" data-ag-ns-color="ringTrack" value="#52525b" />
-          </label>
-          <label class="ag-ns-color-item">
-            <span class="ag-ns-color-meta">
-              <span class="ag-ns-color-name" data-i18n="settings.colors.contextText">上下文用量文字</span>
-              <span class="ag-ns-color-hex" data-ag-ns-color-hex="contextText">#ECECEF</span>
-            </span>
-            <input type="color" class="ag-ns-color-input" data-ag-ns-color="contextText" value="#ececef" />
-          </label>
-          <label class="ag-ns-color-item">
-            <span class="ag-ns-color-meta">
-              <span class="ag-ns-color-name" data-i18n="settings.colors.speedText">输出速度</span>
-              <span class="ag-ns-color-hex" data-ag-ns-color-hex="speedText">#38BDF8</span>
-            </span>
-            <input type="color" class="ag-ns-color-input" data-ag-ns-color="speedText" value="#38bdf8" />
-          </label>
-          <label class="ag-ns-color-item">
-            <span class="ag-ns-color-meta">
-              <span class="ag-ns-color-name" data-i18n="settings.colors.tokenTotal">累计 token 用量</span>
-              <span class="ag-ns-color-hex" data-ag-ns-color-hex="tokenTotal">#C084FC</span>
-            </span>
-            <input type="color" class="ag-ns-color-input" data-ag-ns-color="tokenTotal" value="#c084fc" />
-          </label>
-          <label class="ag-ns-color-item">
-            <span class="ag-ns-color-meta">
-              <span class="ag-ns-color-name" data-i18n="settings.colors.tokenAccent">其他 token 指标</span>
-              <span class="ag-ns-color-hex" data-ag-ns-color-hex="tokenAccent">#A78BFA</span>
-            </span>
-            <input type="color" class="ag-ns-color-input" data-ag-ns-color="tokenAccent" value="#a78bfa" />
-          </label>
-        </div>
-        <div class="ag-ns-color-actions">
-          <button type="button" id="ag-ns-reset-colors" class="ag-ns-btn" data-i18n="settings.colors.resetAll">全部恢复跟随主题</button>
         </div>
       </div>
     </div>
@@ -1285,7 +1193,7 @@ const {
       <div class="ag-ns-row">
         <div class="ag-ns-row-text">
           <div class="ag-ns-row-title" data-i18n="settings.radial.orb.title">悬浮圆环</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.radialOrb.desc">窗口顶层可拖拽悬浮球，点击展开 360° 六瓣花环</div>
+          <div class="ag-ns-row-desc" data-i18n="ns.radialOrb.desc">窗口顶层可拖拽悬浮球，点击展开 360° 径向菜单</div>
         </div>
         <div class="ag-ns-control">
           <div class="ag-ns-switch-wrap">
@@ -1346,143 +1254,12 @@ const {
           </div>
         </div>
       </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="settings.nextPrompt.label">下一句预测建议</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.nextPrompt.desc">默认关闭 · 开启后每轮结束会调用当前账号模型并消耗额外额度，按 Tab 填入草稿</div>
-        </div>
-        <div class="ag-ns-control">
-          <div class="ag-ns-switch-wrap">
-            <span class="ag-ns-switch-state" data-ag-ns-sw-status="nextPromptEnabled" aria-live="polite"></span>
-            <button type="button" id="ag-ns-sw-nextPromptEnabled" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="nextPromptEnabled"></button>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 
-  <!-- 3. 阈值自动切号 -->
-  <div id="ag-ns-sec-accounts" class="ag-ns-group" data-section-id="settings-accounts-card">
-    <h2 class="ag-ns-group-title" data-i18n="ns.group.accounts">多账号与阈值自动切号</h2>
-    <div class="ag-ns-card">
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="accounts.autoSwitchEnable">启用阈值自动切号，默认关闭</div>
-          <div id="ag-ns-autoswitch-note" class="ag-ns-row-desc" data-i18n="ns.autoSwitch.desc">达阈值后等待当前生成空闲且单窗口时切往备选账号</div>
-        </div>
-        <div class="ag-ns-control">
-          <span id="ag-ns-autoswitch-pill" class="ag-ns-pill" data-i18n="accounts.status.disabled">已关闭</span>
-          <button type="button" id="ag-ns-sw-autoSwitchEnabled" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="autoSwitchEnabled"></button>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="accounts.quotaTargetLabel">监控额度</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.autoSwitchTarget.desc">仅从 Gemini 或 Claude / GPT 的 5 小时与周额度中选择具体监控项</div>
-        </div>
-        <div class="ag-ns-control">
-          <select id="ag-ns-sel-autoSwitchTarget" class="ag-ns-select" data-ag-ns-select="autoSwitchTarget">
-            <option id="ag-ns-opt-legacy-target" value="" disabled hidden data-i18n="accounts.target.legacyPlaceholder">旧规则待重选 · 请选择具体监控额度</option>
-            <optgroup label="Gemini" data-i18n-label="accounts.target.groupGemini">
-              <option value="shared_gemini_main:5h" data-i18n="accounts.target.gemini5h">Gemini 5 小时额度</option>
-              <option value="shared_gemini_main:7d" data-i18n="accounts.target.gemini7d">Gemini 周额度</option>
-            </optgroup>
-            <optgroup label="Claude / GPT" data-i18n-label="accounts.target.group3p">
-              <option value="shared_3p_pool:5h" data-i18n="accounts.target.claude5h">Claude / GPT 5 小时额度</option>
-              <option value="shared_3p_pool:7d" data-i18n="accounts.target.claude7d">Claude / GPT 周额度</option>
-            </optgroup>
-          </select>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="ns.autoSwitchRule.title">触发口径与阈值百分比</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.autoSwitchRule.desc">修改规则后请点击保存切号规则，再拨动总开关</div>
-        </div>
-        <div class="ag-ns-control ag-ns-control-pair">
-          <select id="ag-ns-sel-autoSwitchMetric" class="ag-ns-select" data-ag-ns-select="autoSwitchMetric">
-            <option value="remaining_pct" data-i18n="accounts.modeRemaining">剩余额度低于或等于</option>
-            <option value="used_pct" data-i18n="accounts.modeUsed">已用额度达到或超过</option>
-          </select>
-          <input id="ag-ns-inp-autoSwitchThreshold" class="ag-ns-input ag-ns-input-sm" type="number" min="1" max="95" value="10" data-ag-ns-input="autoSwitchThreshold" />
-        </div>
-      </div>
-
-      <div class="ag-ns-row ag-ns-row-stack">
-        <div id="ag-ns-autoswitch-live-summary" class="ag-ns-note-box"></div>
-      </div>
-
-      <div class="ag-ns-row ag-ns-row-stack">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="accounts.candidatesLabel">允许切入的候选账号：</div>
-          <div id="ag-ns-autoswitch-candidates" class="ag-ns-cand-list"></div>
-        </div>
-        <div class="ag-ns-control">
-          <button type="button" id="ag-ns-btn-save-autoswitch" class="ag-ns-btn is-primary" data-ag-ns-action="saveAutoSwitch" data-i18n="accounts.saveRule">保存切号规则</button>
-          <button type="button" class="ag-ns-btn" data-ag-ns-action="openAccountsTab" data-i18n="accountsTab.openPoolsBtn">打开账号与共享池</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 4. 客户端界面语言与品牌 -->
-  <div id="ag-ns-sec-i18n" class="ag-ns-group" data-section-id="client-brand-lang-card">
-    <h2 class="ag-ns-group-title" data-i18n="ns.group.i18n">客户端界面语言与品牌</h2>
-    <div class="ag-ns-card">
-      <div class="ag-ns-row ag-ns-row-stack">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div class="ag-ns-row-text">
-            <div class="ag-ns-row-title" data-i18n="ns.clientLang.title">Antigravity 客户端界面语言</div>
-            <div id="ag-ns-i18n-desc" class="ag-ns-row-desc" data-i18n="settings.clientLang.detecting">正在检测桌面端汉化运行状态…</div>
-          </div>
-          <span id="ag-ns-i18n-badge" class="ag-ns-pill">English</span>
-        </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-          <div class="ag-ns-seg" role="radiogroup" data-ag-ns-seg="clientLanguage">
-            <button type="button" id="ag-ns-btn-client-zh" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="zh-CN">简体中文</button>
-            <button type="button" id="ag-ns-btn-client-en" class="ag-ns-seg-btn is-active" role="radio" aria-checked="true" data-val="en">English</button>
-          </div>
-          <button type="button" id="ag-ns-btn-apply-client-lang" class="ag-ns-btn is-primary" data-ag-ns-action="applyClientLang" data-i18n="settings.clientLang.applyRestart">应用并重启</button>
-        </div>
-        <div id="ag-ns-client-lang-feedback" class="ag-ns-note-box" hidden></div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="ns.brand.title">左上角品牌文字显示</div>
-          <div id="ag-ns-brand-desc" class="ag-ns-row-desc" data-i18n="ns.brand.desc">仅作用于宿主左上角品牌位，不影响插件面板语言</div>
-        </div>
-        <div class="ag-ns-control">
-          <div class="ag-ns-seg" role="radiogroup" data-ag-ns-seg="brandTitle">
-            <button type="button" class="ag-ns-seg-btn is-active" role="radio" aria-checked="true" data-val="english" data-i18n="enhance.brand.english">Antigravity</button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="hidden" data-i18n="enhance.brand.hidden">隐藏</button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="translated" data-i18n="enhance.brand.translated">反重力</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="ns.panelLang.title">插件面板语言</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.panelLang.desc">仅控制 Context Meter 面板与设置语言，不随宿主界面切换</div>
-        </div>
-        <div class="ag-ns-control">
-          <div class="ag-ns-seg" role="radiogroup" data-ag-ns-seg="panelLanguage">
-            <button type="button" class="ag-ns-seg-btn is-active" role="radio" aria-checked="true" data-val="zh-CN">简体中文</button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="zh-TW">繁體中文</button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="en">English</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 5. 压缩恢复与回答规则 -->
+  <!-- 3. 压缩后恢复 -->
   <div id="ag-ns-sec-enhance" class="ag-ns-group" data-section-id="rehydrate-hook-card">
-    <h2 class="ag-ns-group-title" data-i18n="ns.group.enhance">压缩恢复与回答规则</h2>
+    <h2 class="ag-ns-group-title" data-i18n="ns.group.enhance">压缩后恢复</h2>
     <div class="ag-ns-card">
       <div class="ag-ns-row ag-ns-row-stack">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
@@ -1509,129 +1286,10 @@ const {
           <button type="button" id="ag-ns-btn-rehydrate-refresh" class="ag-ns-btn" data-ag-ns-action="rehydrateRefresh" data-i18n="models.btn.refreshStatus">刷新状态</button>
         </div>
       </div>
-
-      <div class="ag-ns-row ag-ns-row-stack">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div class="ag-ns-row-text">
-            <div class="ag-ns-row-title" data-i18n="enhance.prompt.title">回答与工具使用规则</div>
-            <div id="ag-ns-enhance-desc" class="ag-ns-row-desc" data-i18n="ns.enhance.desc">调整语言服务提示模板档位并支持恢复官方默认</div>
-          </div>
-          <span id="ag-ns-enhance-badge" class="ag-ns-pill" data-i18n="settings.common.reading">读取中…</span>
-        </div>
-        <div class="ag-ns-control" style="justify-content:space-between;width:100%">
-          <div class="ag-ns-seg" role="radiogroup" data-ag-ns-seg="enhancePromptTier">
-            <button type="button" class="ag-ns-seg-btn is-active" role="radio" aria-checked="true" data-val="0">0 · <span data-i18n="enhance.tier.0.short">原版</span></button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="1">1 · <span data-i18n="enhance.tier.1.short">基础</span></button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="2">2 · <span data-i18n="enhance.tier.2.short">精简</span></button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="3">3 · <span data-i18n="enhance.tier.3.short">深度</span></button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="4">4 · <span data-i18n="enhance.tier.4.short">极简</span></button>
-          </div>
-          <div class="ag-ns-control">
-            <button type="button" class="ag-ns-btn is-primary" data-ag-ns-action="enhanceApply" data-i18n="enhance.btn.applyPrompt">应用提示词与标题设置</button>
-            <button type="button" class="ag-ns-btn ag-ns-btn-danger" data-ag-ns-action="enhanceRestoreAll" data-i18n="enhance.restoreAll.btn">全部恢复官方默认</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="enhance.titlePatch.label">自动生成简体中文会话标题</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.enhanceTitle.desc">等长替换会话命名提示词，支持随时恢复英文</div>
-        </div>
-        <div class="ag-ns-control">
-          <button type="button" id="ag-ns-sw-enhanceChineseTitle" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="enhanceChineseTitle"></button>
-        </div>
-      </div>
     </div>
   </div>
 
-  <!-- 6. 免 TUN 代理与网络 -->
-  <div id="ag-ns-sec-proxy" class="ag-ns-group" data-section-id="proxy-notun-drawer">
-    <h2 class="ag-ns-group-title" data-i18n="ns.group.proxy">免 TUN 代理与网络</h2>
-    <div class="ag-ns-card">
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="ns.proxyEnabled.title">启用本地免 TUN 代理</div>
-          <div id="ag-ns-proxy-desc" class="ag-ns-row-desc" data-i18n="ns.proxyEnabled.desc">无需开启系统级虚拟网卡即可接管模型请求</div>
-        </div>
-        <div class="ag-ns-control">
-          <span id="ag-ns-proxy-badge" class="ag-ns-pill" data-i18n="settings.common.reading">读取中…</span>
-          <button type="button" id="ag-ns-sw-proxyEnabled" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="proxyEnabled"></button>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="ns.proxyUrl.title">代理地址</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.proxyUrl.desc">填写本地 HTTP 或 SOCKS5 代理端口</div>
-        </div>
-        <div class="ag-ns-control ag-ns-control-pair">
-          <input type="text" id="ag-ns-input-proxyUrl" class="ag-ns-input" data-ag-ns-input="proxyUrl" placeholder="http://127.0.0.1:7897" autocomplete="off" spellcheck="false" />
-          <button type="button" id="ag-ns-btn-test-proxy" class="ag-ns-btn" data-ag-ns-action="testProxy" data-i18n="ns.proxy.test">测试连通性</button>
-          <button type="button" id="ag-ns-btn-apply-proxy" class="ag-ns-btn" data-ag-ns-action="applyProxy" data-i18n="ns.proxyUrl.apply">应用</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 7. 订阅与费用估算 -->
-  <div id="ag-ns-sec-billing" class="ag-ns-group" data-section-id="settings-billing-card">
-    <h2 class="ag-ns-group-title" data-i18n="ns.group.billing">订阅与费用估算</h2>
-    <div class="ag-ns-card">
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="ns.planTier.title">订阅档位</div>
-          <div id="ag-ns-billing-rate-desc" class="ag-ns-row-desc" data-i18n="ns.planTier.desc">用于计算月度额度与单次会话成本参考</div>
-        </div>
-        <div class="ag-ns-control">
-          <select id="ag-ns-sel-planTier" class="ag-ns-select" data-ag-ns-select="planTier">
-            <option value="auto" data-i18n="plan.tier.auto">✨ 自动检测</option>
-            <option value="free" data-i18n="plan.tier.free">免费版</option>
-            <option value="plus" data-i18n="plan.tier.plus">Google AI Plus</option>
-            <option value="pro" data-i18n="plan.tier.pro">Google AI Pro</option>
-            <option value="ultra_5x" data-i18n="plan.tier.ultra5x">Google AI Ultra 5x</option>
-            <option value="ultra_20x" data-i18n="plan.tier.ultra20x">Google AI Ultra 20x</option>
-            <option value="ultra" data-i18n="plan.tier.ultra">Google AI Ultra</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="ns.billingRegion.title">账单地区与显示货币</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.billingRegion.desc">按所选地区参考定价与汇率折算估算金额</div>
-        </div>
-        <div class="ag-ns-control ag-ns-control-pair">
-          <select id="ag-ns-sel-billingRegion" class="ag-ns-select" data-ag-ns-select="billingRegion">
-            <option value="未知" data-i18n="plan.region.unknown">未知</option>
-            <option value="US">US 美国</option>
-            <option value="JP">JP 日本</option>
-            <option value="HK">HK 中国香港</option>
-            <option value="TW">TW 中国台湾</option>
-            <option value="KR">KR 韩国</option>
-            <option value="SG">SG 新加坡</option>
-            <option value="GB">UK 英国</option>
-            <option value="EU">EU 欧洲</option>
-            <option value="TR">TR 土耳其</option>
-            <option value="IN">IN 印度</option>
-            <option value="BR">BR 巴西</option>
-            <option value="CN">CN 中国大陆</option>
-          </select>
-          <select id="ag-ns-sel-displayCurrency" class="ag-ns-select" data-ag-ns-select="displayCurrency">
-            <option value="USD">USD</option>
-            <option value="CNY">CNY</option>
-            <option value="HKD">HKD</option>
-            <option value="TWD">TWD</option>
-            <option value="JPY">JPY</option>
-            <option value="EUR">EUR</option>
-            <option value="GBP">GBP</option>
-          </select>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 8. 版本更新 -->
+  <!-- 4. 版本更新 -->
   <div id="ag-ns-sec-update" class="ag-ns-group" data-section-id="settings-about-update-card">
     <h2 class="ag-ns-group-title" data-i18n="ns.group.update">版本更新</h2>
     <div class="ag-ns-card">
@@ -1864,11 +1522,6 @@ const {
       }
     }
 
-    function getUiLangHint() {
-      var activeSeg = container.querySelector ? container.querySelector('[data-ag-ns-seg="panelLanguage"] .ag-ns-seg-btn.is-active') : null;
-      return activeSeg?.getAttribute?.('data-val') || 'zh-CN';
-    }
-
     function closeMenu(restoreFocus) {
       wrap.classList?.remove?.('is-open', 'open-up', 'align-right');
       trigger.setAttribute('aria-expanded', 'false');
@@ -1935,10 +1588,9 @@ const {
       }
 
       if (visibleOpts.length === 0) {
-        var lang = getUiLangHint();
         var emptyDiv = doc.createElement('div');
         emptyDiv.className = 'ag-ns-dd-empty';
-        emptyDiv.textContent = lang === 'en' ? 'No matching options' : (lang === 'zh-TW' ? '無符合項目' : '无匹配选项');
+        emptyDiv.textContent = '无匹配选项';
         listBox.appendChild(emptyDiv);
         focusIdx = -1;
         return;
@@ -1998,13 +1650,12 @@ const {
 
       var searchInput = null;
       if (optionCount > 8) {
-        var lang = getUiLangHint();
         var sWrap = doc.createElement('div');
         sWrap.className = 'ag-ns-dd-search-wrap';
         searchInput = doc.createElement('input');
         searchInput.type = 'text';
         searchInput.className = 'ag-ns-dd-search-input';
-        searchInput.placeholder = lang === 'en' ? 'Search...' : (lang === 'zh-TW' ? '搜尋…' : '搜索…');
+        searchInput.placeholder = '搜索…';
         searchInput.addEventListener('click', function (ev) { ev?.stopPropagation?.(); });
         searchInput.addEventListener('input', function (ev) {
           renderMenuItems(ev.target ? ev.target.value : '');
@@ -2221,68 +1872,6 @@ const {
       })(inputs[inpIdx]);
     }
 
-    var candWrap = byId(root, 'ag-ns-autoswitch-candidates');
-    if (candWrap) {
-      candWrap.addEventListener('change', function (e) {
-        var chk = e.target;
-        if (!chk || chk.type !== 'checkbox') return;
-        var chip = chk.closest ? chk.closest('.ag-ns-cand-chip') : chk.parentNode;
-        if (chip && chip.classList) chip.classList.toggle('is-checked', Boolean(chk.checked));
-        var checkedEmails = [];
-        var allChks = candWrap.querySelectorAll ? candWrap.querySelectorAll('input[type="checkbox"]') : [];
-        for (var ci = 0; ci < allChks.length; ci++) {
-          if (allChks[ci].checked && allChks[ci].value) {
-            checkedEmails.push(allChks[ci].value);
-          }
-        }
-        if (typeof cbs.onChange === 'function') {
-          cbs.onChange('autoSwitchCandidates', checkedEmails, { sourceEl: chk });
-        }
-      });
-    }
-
-    var toggleColorsBtn = byId(root, 'ag-ns-toggle-colors');
-    var toggleColorsLabel = byId(root, 'ag-ns-toggle-colors-label');
-    var colorsBody = byId(root, 'ag-ns-colors-body');
-    if (toggleColorsBtn && colorsBody) {
-      toggleColorsBtn.addEventListener('click', function () {
-        var nextOpen = colorsBody.hidden;
-        colorsBody.hidden = !nextOpen;
-        toggleColorsBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
-        if (toggleColorsLabel) {
-          var expandTxt = toggleColorsBtn.getAttribute('data-label-expand') || '展开设置';
-          var collapseTxt = toggleColorsBtn.getAttribute('data-label-collapse') || '收起设置';
-          toggleColorsLabel.textContent = nextOpen ? collapseTxt : expandTxt;
-        }
-      });
-    }
-
-    var colorInputs = container.querySelectorAll ? container.querySelectorAll('[data-ag-ns-color]') : [];
-    for (var m = 0; m < colorInputs.length; m++) {
-      (function (input) {
-        var colorKey = input.getAttribute('data-ag-ns-color');
-        input.addEventListener('input', function () {
-          var hexUpper = String(input.value || '').toUpperCase();
-          var hexLabel = container.querySelector ? container.querySelector('[data-ag-ns-color-hex="' + colorKey + '"]') : null;
-          if (hexLabel) {
-            hexLabel.textContent = hexUpper;
-          }
-          if (typeof cbs.onColorChange === 'function') {
-            cbs.onColorChange(colorKey, input.value);
-          }
-        });
-      })(colorInputs[m]);
-    }
-
-    var resetColorsBtn = byId(root, 'ag-ns-reset-colors');
-    if (resetColorsBtn) {
-      resetColorsBtn.addEventListener('click', function () {
-        if (typeof cbs.onResetColors === 'function') {
-          cbs.onResetColors();
-        }
-      });
-    }
-
     var actionBtns = container.querySelectorAll ? container.querySelectorAll('[data-ag-ns-action]') : [];
     for (var n = 0; n < actionBtns.length; n++) {
       (function (btn) {
@@ -2306,7 +1895,6 @@ const {
     if (!container || !data) return;
 
     var settings = data.settings || {};
-    var colors = data.colors || {};
     var status = data.status || {};
     var swFbMap = status.switchFeedback || {};
 
@@ -2352,125 +1940,11 @@ const {
     for (var k = 0; k < selects.length; k++) {
       var sel = selects[k];
       var selKey = sel.getAttribute('data-ag-ns-select');
-      if (selKey === 'autoSwitchTarget') {
-        var legacyOpt = byId(root, 'ag-ns-opt-legacy-target');
-        if (legacyOpt) {
-          var isLegacy = !settings.autoSwitchTarget;
-          legacyOpt.hidden = !isLegacy;
-        }
-      }
       if (settings[selKey] !== undefined && sel.value !== String(settings[selKey]) && root.activeElement !== sel) {
         sel.value = String(settings[selKey]);
       }
     }
     syncAllNativeSelectDropdowns(container);
-
-    var proxyInput = byId(root, 'ag-ns-input-proxyUrl');
-    if (proxyInput && typeof settings.proxyUrl === 'string' && root.activeElement !== proxyInput) {
-      if (proxyInput.value !== settings.proxyUrl) proxyInput.value = settings.proxyUrl;
-    }
-
-    var thInput = byId(root, 'ag-ns-inp-autoSwitchThreshold');
-    if (thInput && settings.autoSwitchThreshold !== undefined && root.activeElement !== thInput) {
-      var thStr = String(settings.autoSwitchThreshold);
-      if (thInput.value !== thStr) thInput.value = thStr;
-    }
-
-    var colorKeys = ['panelBg', 'ringUsed', 'ringTrack', 'contextText', 'speedText', 'tokenTotal', 'tokenAccent'];
-    for (var c = 0; c < colorKeys.length; c++) {
-      var ck = colorKeys[c];
-      if (!colors[ck]) continue;
-      var colorInput = container.querySelector ? container.querySelector('[data-ag-ns-color="' + ck + '"]') : null;
-      var colorHex = container.querySelector ? container.querySelector('[data-ag-ns-color-hex="' + ck + '"]') : null;
-      if (colorInput && String(colorInput.value || '').toLowerCase() !== String(colors[ck]).toLowerCase()) {
-        colorInput.value = colors[ck];
-      }
-      if (colorHex) {
-        colorHex.textContent = String(colors[ck]).toUpperCase();
-      }
-    }
-
-    // 候选账号列表增量渲染，避免打断当前滚动与焦点
-    var candWrap = byId(root, 'ag-ns-autoswitch-candidates');
-    if (candWrap && Array.isArray(status.autoSwitchCandidates)) {
-      var candSig = JSON.stringify(status.autoSwitchCandidates);
-      if (candWrap.getAttribute('data-cand-sig') !== candSig) {
-        candWrap.setAttribute('data-cand-sig', candSig);
-        if (typeof candWrap.replaceChildren === 'function') {
-          candWrap.replaceChildren();
-        } else {
-          candWrap.innerHTML = '';
-        }
-        var doc = container.ownerDocument || (typeof document !== 'undefined' ? document : null);
-        if (status.autoSwitchCandidates.length === 0 && doc) {
-          var emptySpan = doc.createElement('span');
-          emptySpan.className = 'ag-ns-row-desc';
-          emptySpan.textContent = status.autoSwitchEmptyCandidatesText || '暂无可切入的备选账号';
-          candWrap.appendChild(emptySpan);
-        } else if (doc) {
-          for (var ci = 0; ci < status.autoSwitchCandidates.length; ci++) {
-            var item = status.autoSwitchCandidates[ci];
-            var lbl = doc.createElement('label');
-            lbl.className = 'ag-ns-cand-chip' + (item.selected ? ' is-checked' : '');
-            var chk = doc.createElement('input');
-            chk.type = 'checkbox';
-            chk.value = item.email;
-            chk.checked = Boolean(item.selected);
-            var span = doc.createElement('span');
-            span.textContent = item.label || item.maskedEmail || item.email;
-            lbl.appendChild(chk);
-            lbl.appendChild(span);
-            candWrap.appendChild(lbl);
-          }
-        }
-      }
-    }
-
-    var asPill = byId(root, 'ag-ns-autoswitch-pill');
-    if (asPill && status.autoSwitchLabel) {
-      asPill.textContent = status.autoSwitchLabel;
-      asPill.className = 'ag-ns-pill ' + (status.autoSwitchToneClass || '');
-    }
-    var asNote = byId(root, 'ag-ns-autoswitch-note');
-    if (asNote && status.autoSwitchNote !== undefined) {
-      asNote.textContent = status.autoSwitchNote || '';
-      asNote.classList?.toggle?.('is-error', status.autoSwitchNoteTone === 'error');
-    }
-    var asLiveSummary = byId(root, 'ag-ns-autoswitch-live-summary');
-    if (asLiveSummary) {
-      if (status.autoSwitchLiveSummary) {
-        asLiveSummary.hidden = false;
-        asLiveSummary.textContent = status.autoSwitchLiveSummary;
-        asLiveSummary.className = 'ag-ns-note-box ' + (status.autoSwitchLiveSummaryTone === 'warn' ? 'is-error' : '');
-      } else {
-        asLiveSummary.hidden = true;
-      }
-    }
-
-    var i18nBadge = byId(root, 'ag-ns-i18n-badge');
-    if (i18nBadge && status.clientLangBadgeText) {
-      i18nBadge.textContent = status.clientLangBadgeText;
-      i18nBadge.className = 'ag-ns-pill ' + (status.clientLangBadgeClass || '');
-    }
-    var i18nDesc = byId(root, 'ag-ns-i18n-desc');
-    if (i18nDesc && status.clientLangDescText) {
-      i18nDesc.textContent = status.clientLangDescText;
-    }
-    var applyClientLangBtn = byId(root, 'ag-ns-btn-apply-client-lang');
-    if (applyClientLangBtn) {
-      applyClientLangBtn.disabled = Boolean(status.clientLangBusy);
-      if (status.clientLangBtnText) applyClientLangBtn.textContent = status.clientLangBtnText;
-    }
-    var clientLangFb = byId(root, 'ag-ns-client-lang-feedback');
-    if (clientLangFb) {
-      if (status.clientLangFeedback) {
-        clientLangFb.hidden = false;
-        clientLangFb.textContent = status.clientLangFeedback;
-        clientLangFb.className = 'ag-ns-note-box ' + (status.clientLangFeedbackOk === false ? 'is-error' : (status.clientLangFeedbackOk === true ? 'is-ok' : ''));
-      } else {
-        clientLangFb.hidden = true;
-      }
-    }
 
     var rehydrateBadge = byId(root, 'ag-ns-rehydrate-badge');
     if (rehydrateBadge && status.rehydrateBadgeText) {
@@ -2487,27 +1961,6 @@ const {
     var btnRehydrateDis = byId(root, 'ag-ns-btn-rehydrate-disable');
     if (btnRehydrateEn) btnRehydrateEn.disabled = Boolean(status.rehydrateBusy || status.rehydrateDisableEnable);
     if (btnRehydrateDis) btnRehydrateDis.disabled = Boolean(status.rehydrateBusy || status.rehydrateDisableDisable);
-
-    var enhBadge = byId(root, 'ag-ns-enhance-badge');
-    if (enhBadge && status.enhanceBadgeText) {
-      enhBadge.textContent = status.enhanceBadgeText;
-      enhBadge.className = 'ag-ns-pill ' + (status.enhanceBadgeClass || '');
-    }
-
-    var proxyBadge = byId(root, 'ag-ns-proxy-badge');
-    if (proxyBadge) {
-      proxyBadge.textContent = status.proxyBadgeText || (settings.proxyEnabled ? '已启用' : '未启用');
-      proxyBadge.className = 'ag-ns-pill ' + (status.proxyBadgeClass || (settings.proxyEnabled ? 'is-accent' : ''));
-    }
-    var proxyDesc = byId(root, 'ag-ns-proxy-desc');
-    if (proxyDesc && status.proxyDescText) {
-      proxyDesc.textContent = status.proxyDescText;
-    }
-
-    var rateDesc = byId(root, 'ag-ns-billing-rate-desc');
-    if (rateDesc && status.billingHint) {
-      rateDesc.textContent = status.billingHint;
-    }
 
     var updateMeta = byId(root, 'ag-ns-update-meta');
     if (updateMeta) {

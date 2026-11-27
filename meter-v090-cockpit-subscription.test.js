@@ -10,8 +10,7 @@ const core = require('./meter-core');
 const {
   sanitizeSessionCockpitLayout,
   savePluginSettings,
-  getPluginSettings,
-  extractSessionToolInsights
+  getPluginSettings
 } = require('./meter-collector');
 
 const rendererPath = path.join(__dirname, 'meter-renderer.js');
@@ -210,11 +209,7 @@ function createDomHarness(options = {}) {
   timingCard.appendChild(foldBox);
   bentoGrid.appendChild(timingCard);
 
-  for (const wid of [
-    'overview-kpi', 'token-breakdown', 'trend-pulse', 'context-inspector',
-    'execution-trace', 'context-events', 'file-radar', 'command-audit',
-    'agent-collab', 'tech-drawer', 'request-cost'
-  ]) {
+  for (const wid of ['overview-kpi', 'token-breakdown', 'trend-pulse']) {
     if (wid === 'timing-speed') continue;
     const card = makeEl('section', `ctx-w-${wid}`);
     card.setAttribute('data-widget-id', wid);
@@ -316,38 +311,7 @@ function createDomHarness(options = {}) {
 }
 
 // ----------------------------------------------------------------------------
-// 1. 模块五后端：14 地区 × 6 套餐二维矩阵、权益规格与 Plus / EG(EGP) 验证
-// ----------------------------------------------------------------------------
-test('v0.9.0 模块五: 14 地区 × 6 套餐二维价格矩阵与权益规格完整精确', () => {
-  const expectedRegions = ['US', 'JP', 'KR', 'TW', 'HK', 'EU', 'GB', 'AU', 'SG', 'CA', 'IN', 'TR', 'BR', 'EG'];
-  for (const rId of expectedRegions) {
-    assert.ok(core.SUBSCRIPTION_TIER_REGION_PRICES[rId], `矩阵缺少地区 ${rId}`);
-    for (const sk of ['plus', 'pro', 'ultra_5x', 'ultra_20x']) {
-      const ref = core.getRegionPlanReferencePrice(rId, sk);
-      assert.equal(ref.available, true, `${rId} × ${sk} 必须有可用价格`);
-      assert.ok(ref.monthlyPrice > 0, `${rId} × ${sk} 月付价必须为正数`);
-    }
-    assert.equal(core.getRegionPlanReferencePrice(rId, 'free').monthlyPrice, 0);
-    const unsplit = core.getRegionPlanReferencePrice(rId, 'ultra');
-    assert.equal(unsplit.available, false);
-    assert.equal(unsplit.isRange, true);
-  }
-
-  // 埃及 EGP 与 Google AI Plus 核心数值校验
-  const egPlus = core.getRegionPlanReferencePrice('EG', 'plus');
-  assert.equal(egPlus.currency, 'EGP');
-  assert.equal(egPlus.monthlyPrice, 239.99);
-  const usPlus = core.getRegionPlanReferencePrice('US', 'plus');
-  assert.equal(usPlus.monthlyPrice, 4.99);
-  const plusSpec = core.getPlanTierSpec('plus');
-  assert.equal(plusSpec.name, 'Google AI Plus');
-  assert.match(plusSpec.flowOfficialZh, /200\/月/);
-  assert.match(core.getPlanTierSpec('ultra_20x').cloudCreditsZh, /\$100\/月/);
-  assert.equal(core.getPlanTierSpec('ultra_20x').storage, '30 TB');
-});
-
-// ----------------------------------------------------------------------------
-// 2. 模块一：12 列驾驶舱布局引擎、5 套预设、拖拽/跨列/高度、4 档宽度与持久化往返
+// 1. 模块一：12 列驾驶舱布局引擎、3 套预设、拖拽/跨列/高度、4 档宽度与持久化往返
 // ----------------------------------------------------------------------------
 test('personal presets persist independently without truncation and retain card dimensions', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-preset-library-'));
@@ -372,43 +336,44 @@ test('personal presets persist independently without truncation and retain card 
     assert.equal(layout.activeCustomId, 'custom-7');
     assert.equal(layout.customPresets.length, 8);
     for (const preset of layout.customPresets) {
+      assert.equal(preset.widgets.length, 4);
+      assert.equal(preset.widgets[0].id, 'token-breakdown');
       assert.equal(preset.widgets[0].widthRatio, 0.42);
       assert.equal(preset.widgets[0].customHeightPx, 215);
-      assert.equal(preset.widgets[1].id, 'request-cost');
-      assert.equal(preset.widgets[2].visible, false);
+      assert.equal(preset.widgets[1].id, 'timing-speed');
+      assert.equal(preset.widgets[1].visible, false);
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('v0.9.0 模块一: 12 列驾驶舱 5 预设 / 顺序调整 / Span / Height / 持久化与 4 档容器断点和诊断折叠', async () => {
+test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height / 持久化与 4 档容器断点和诊断折叠', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-v090-cockpit-'));
   try {
     // 后端清洗与往返持久化
     const dirtyLayout = {
       version: 1,
-      presetId: 'debug',
+      presetId: 'speed_cost',
       widgets: [
-        { id: 'execution-trace', span: 9, height: 'expanded', visible: true, customHeightPx: 999, customWidth: true },
+        { id: 'timing-speed', span: 9, height: 'expanded', visible: true, customHeightPx: 999, customWidth: true },
         { id: 'invalid-widget', span: 99, height: 'bogus', visible: true }
       ]
     };
     const sanitized = sanitizeSessionCockpitLayout(dirtyLayout);
-    assert.equal(sanitized.presetId, 'debug');
-    assert.equal(sanitized.widgets[0].id, 'execution-trace');
+    assert.equal(sanitized.presetId, 'speed_cost');
+    assert.equal(sanitized.widgets[0].id, 'timing-speed');
     assert.equal(sanitized.widgets[0].span, 9);
     assert.equal(sanitized.widgets[0].customWidth, true);
     assert.equal(sanitized.widgets[0].customHeightPx, 680);
     assert.ok(!sanitized.widgets.some(w => w.id === 'invalid-widget'));
-    assert.equal(sanitized.widgets.length, 12, '自动补齐包括请求费用在内的全部模块');
-    assert.equal(sanitized.widgets.find(w => w.id === 'request-cost').visible, false);
+    assert.equal(sanitized.widgets.length, 4, '自动补齐全部 4 个核心模块');
 
     const saveRes = savePluginSettings({ sessionCockpitLayout: sanitized }, { agDir: tmpDir });
     assert.equal(saveRes.ok, true);
     const loaded = getPluginSettings({ agDir: tmpDir });
-    assert.equal(loaded.sessionCockpitLayout.presetId, 'debug');
-    assert.equal(loaded.sessionCockpitLayout.widgets[0].id, 'execution-trace');
+    assert.equal(loaded.sessionCockpitLayout.presetId, 'speed_cost');
+    assert.equal(loaded.sessionCockpitLayout.widgets[0].id, 'timing-speed');
     assert.equal(loaded.sessionCockpitLayout.widgets[0].span, 9);
     assert.equal(loaded.sessionCockpitLayout.widgets[0].customWidth, true);
 
@@ -428,17 +393,17 @@ test('v0.9.0 模块一: 12 列驾驶舱 5 预设 / 顺序调整 / Span / Height 
     h.elements.get('btn-ctx-timing-diag-toggle').click();
     assert.equal(h.elements.get('ctx-timing-diag-fold').hidden, false);
 
-    // 切换 5 套预设并验证各预设差异
-    for (const preset of ['minimal', 'debug', 'speed_cost', 'collab', 'cockpit']) {
+    // 切换 3 套预设并验证各预设差异
+    for (const preset of ['minimal', 'speed_cost', 'cockpit']) {
       const pLayout = api.applyCockpitPresetForTest(preset, { persist: true });
       assert.equal(pLayout.presetId, preset);
     }
 
     // 拖拽重排 + 跨列 + 高度调整 + 持久化重载恢复
-    api.reorderCockpitWidgetForTest('execution-trace', 'overview-kpi', false);
-    api.setCockpitWidgetSpanForTest('execution-trace', 8);
-    const afterH = api.setCockpitWidgetHeightForTest('execution-trace', 'expanded', 420);
-    assert.equal(afterH.widgets[0].id, 'execution-trace');
+    api.reorderCockpitWidgetForTest('timing-speed', 'overview-kpi', false);
+    api.setCockpitWidgetSpanForTest('timing-speed', 8);
+    const afterH = api.setCockpitWidgetHeightForTest('timing-speed', 'expanded', 420);
+    assert.equal(afterH.widgets[0].id, 'timing-speed');
     assert.equal(afterH.widgets[0].span, 8);
     assert.equal(afterH.widgets[0].customHeightPx, 420);
 
@@ -449,7 +414,7 @@ test('v0.9.0 模块一: 12 列驾驶舱 5 预设 / 顺序调整 / Span / Height 
     await h2.flush();
     const api2 = h2.sandbox.__AGContextMeter;
     const restoredLayout = api2.getCockpitLayoutStateForTest();
-    assert.equal(restoredLayout.widgets[0].id, 'execution-trace');
+    assert.equal(restoredLayout.widgets[0].id, 'timing-speed');
     assert.equal(restoredLayout.widgets[0].span, 8);
     assert.equal(restoredLayout.widgets[0].customHeightPx, 420);
     api2.dispose();
@@ -459,9 +424,9 @@ test('v0.9.0 模块一: 12 列驾驶舱 5 预设 / 顺序调整 / Span / Height 
 });
 
 // ----------------------------------------------------------------------------
-// 3. 模块二 & 三：执行轨迹 / 解剖台切片 / 协作中枢 / KPI 雷达命令审计 / 跨会话热力图联动
+// 2. 核心会话卡片 (Token 构成环图 / 趋势脉冲) 与跨会话热力图选日联动
 // ----------------------------------------------------------------------------
-test('v0.9.0 模块三: 六大深度分析模块与热力图选日联动', async () => {
+test('v0.9.0 核心会话卡片与跨会话热力图选日联动', async () => {
   const sampleCalls = [
     {
       index: 1, stepIndex: 1, turnIndex: 1, callId: 'c1',
@@ -470,8 +435,7 @@ test('v0.9.0 模块三: 六大深度分析模块与热力图选日联动', async
       totalTokens: 12600, totalInputTokens: 20000, contextWindowTokens: 20000,
       ttftSec: 0.9, streamingSec: 1.5, durationSec: 2.4, toolExecSeconds: 0.6,
       timestamp: Date.parse('2026-11-22T08:00:00.000Z'),
-      agentRole: 'main', costUSD: 0.042,
-      toolNames: ['read_file', 'mcp_github_search']
+      agentRole: 'main', costUSD: 0.042
     },
     {
       index: 2, stepIndex: 2, turnIndex: 1, callId: 'c2',
@@ -481,47 +445,14 @@ test('v0.9.0 模块三: 六大深度分析模块与热力图选日联动', async
       ttftSec: 0.4, streamingSec: 0.8, durationSec: 1.2,
       timestamp: Date.parse('2026-11-22T08:00:05.000Z'),
       agentRole: 'subagent', subagentType: 'research', parentStepIndex: 1, childCid: 'sub-1',
-      costUSD: 0.008, toolNames: ['run_command']
+      costUSD: 0.008
     }
   ];
-  const sampleSteps = [
-    {
-      stepIndex: 0,
-      userInput: { userResponse: 'Inspect <script>alert(1)</script> dashboard' },
-      timestamp: '2026-11-22T07:59:58.000Z'
-    },
-    {
-      stepIndex: 1,
-      plannerResponse: { thinking: 'Checking trace & tools', modifiedResponse: '### Done\n- Updated **grid**' },
-      tool_calls: [{ name: 'edit_file', args: { Path: 'src/renderer/main.js', Target: 'a', Replacement: 'b\nc' }, durationSec: 0.4 }],
-      timestamp: '2026-11-22T08:00:02.000Z'
-    }
-  ];
-
-  // 后端聚合校验
-  const trace = core.buildExecutionTrace(sampleSteps, sampleCalls, {
-    turns: [{ turnIndex: 1, stepIndex: 0, calls: sampleCalls, timestamp: Date.parse('2026-11-22T08:00:00.000Z') }]
-  });
-  assert.ok(trace.nodes.length >= 3);
-  assert.ok(Array.isArray(trace.ganttTracks.subagent));
-  assert.ok(trace.ganttTracks.subagent.length >= 1);
-  assert.ok(trace.stepQuickSummaries.length >= 2);
-
-  const insights = extractSessionToolInsights([
-    { name: 'read_file', args: { Path: 'd:/sample-workspace/app.js' }, stepIndex: 1, timestamp: 1700000001000 },
-    { name: 'edit_file', args: { Path: 'd:/sample-workspace/app.js', Target: 'x', Replacement: 'y\nz' }, stepIndex: 2, timestamp: 1700000002000 },
-    { name: 'run_command', args: { CommandLine: 'npm test', toolSummary: 'Run tests' }, stepIndex: 3, durationSec: 6.2, output: 'exited with code 1', timestamp: 1700000003000 }
-  ], []);
-  assert.equal(insights.fileActivitySummary.uniqueFiles, 1);
-  assert.equal(insights.fileActivities[0].addedLines, 2);
-  assert.equal(insights.commandSummary.failedCount, 1);
-  assert.equal(insights.commandSummary.slowCount, 1);
 
   const h = createDomHarness();
   await h.flush();
   const api = h.sandbox.__AGContextMeter;
 
-  // 注入会话 + 时间线 + 跨会话洞察载荷
   const timelinePayload = {
     turns: [{
       turnIndex: 1,
@@ -532,21 +463,7 @@ test('v0.9.0 模块三: 六大深度分析模块与热力图选日联动', async
     }],
     totalCalls: 2,
     sessionTokenTotals: { freshInputTokens: 15000, cacheReadTokens: 10000, outputTokens: 950, thinkingTokens: 250, totalTokens: 25950 },
-    cacheSummary: { cacheStatus: 'ok', cacheReadPct: 40 },
-    contextChangeEvents: [{ type: 'compaction', stepIndex: 1, tokensSaved: 3200, label: 'Auto compact' }],
-    attachmentsDetail: [{ id: 'att-1', name: 'preview.png', mime: 'image/png', width: 1280, height: 720, dimensions: '1280×720', sizeBytes: 40960, estimatedTokens: 258 }],
-    executionTrace: trace,
-    agentCollabHub: {
-      mainAgent: { modelLabel: 'Gemini 4 Neon', callCount: 1, totalTokens: 12600, inputTokens: 12000, cacheReadTokens: 8000, outputTokens: 600, durationSec: 2.4, status: 'completed' },
-      subagents: [{ childCid: 'sub-1', role: 'research', type: 'research', modelLabel: 'Gemini 4 Flash', callCount: 1, totalTokens: 3350, inputTokens: 3000, cacheReadTokens: 2000, outputTokens: 350, durationSec: 1.2, status: 'completed' }],
-      collaborationTimeline: [{ stepIndex: 2, role: 'research', status: 'completed', totalTokens: 3350, detail: 'Subagent finished' }],
-      delegatedTasks: [{ id: 'dt-1', role: 'research', type: 'research', summary: 'Run tests', status: 'completed', stepIndex: 2 }],
-      interactionReceipts: [{ id: 'rcpt-1', stepIndex: 2, fromAgent: 'main', toAgent: 'research', kind: 'task', summary: 'Delegated verify', detail: 'Verify exit code' }]
-    },
-    fileActivities: insights.fileActivities,
-    fileActivitySummary: insights.fileActivitySummary,
-    commandExecutions: insights.commandExecutions,
-    commandSummary: insights.commandSummary
+    cacheSummary: { cacheStatus: 'ok', cacheReadPct: 40 }
   };
 
   h.scans[0]?.resolve({
@@ -567,16 +484,7 @@ test('v0.9.0 模块三: 六大深度分析模块与热力图选日联动', async
           tools: { chars: 1600, low: 400, high: 480 },
           summaries: core.empty()
         },
-        stepCompositionItems: {
-          user: [{ stepIndex: 0, seqOrder: 1, sourceTag: 'builtin', label: 'User', tokens: 200, preview: '<script>alert(1)</script>' }],
-          assistant: [{ stepIndex: 1, seqOrder: 2, sourceTag: 'mcp', label: 'Assistant', tokens: 300, preview: '### Heading\n- safe line' }]
-        },
-        sequentialSlices: [
-          { id: 'slice-1', seqOrder: 1, stepIndex: 0, category: 'user', sourceTag: 'builtin', label: 'User Input', tokens: 200, lineCount: 1, preview: '<script>alert(1)</script>', fullSnippet: '<script>alert(1)</script>' },
-          { id: 'slice-2', seqOrder: 2, stepIndex: 1, category: 'assistant', sourceTag: 'mcp', label: 'mcp_github_search', tokens: 300, lineCount: 2, preview: '### Heading\n- safe line', fullSnippet: '### Heading\n- safe line' }
-        ],
-        total: { chars: 10000, low: 2500, high: 3000 },
-        attachmentsDetail: timelinePayload.attachmentsDetail
+        total: { chars: 10000, low: 2500, high: 3000 }
       }
     }
   });
@@ -586,25 +494,12 @@ test('v0.9.0 模块三: 六大深度分析模块与热力图选日联动', async
   api.setContextLatestForTest({ model: 'Gemini 4 Neon', actual: 20000, budget: 512000, percent: 3.9 });
 
   const m3 = api.getModule3WidgetsStateForTest();
-  assert.ok(m3.traceRows >= 3, '执行轨迹流必须渲染节点');
-  assert.ok(m3.traceGanttBars >= 3, '执行轨迹 5 泳道甘特必须渲染条块');
-  assert.equal(m3.kpiPills.length, 6, '总览底部 6 枚 KPI 联动胶囊齐备');
   assert.ok(m3.tokenDonutSegs >= 2, 'Token 构成环形图必须渲染');
-  assert.equal(m3.fileRadarRows, 1, '文件变更雷达必须渲染');
-  assert.equal(m3.cmdAuditRows, 1, '命令审计流必须渲染');
-  assert.equal(m3.collabEmptyHidden, true, '存在子代理时多代理工作区激活且空态隐藏');
-
-  // 解剖台切换到顺序切片视图与安全渲染模式
-  h.elements.get('btn-inspector-view-slices').click();
-  h.elements.get('ctx-comp-preview-mode-render').click();
-  assert.equal(h.elements.get('ctx-slices-list').hidden, false);
-  assert.ok(h.elements.get('ctx-slices-list').children.length >= 2);
-  assert.equal(h.elements.get('ctx-inspector-attachments').hidden, false);
 
   // 趋势全量压缩带 + 耗时叠加
   h.elements.get('btn-trend-compress-all').click();
   h.elements.get('btn-trend-latency-overlay').click();
-  assert.ok(h.elements.get('ctx-trend-step-quickbar').children.length >= 3);
+  assert.ok(h.elements.get('ctx-trend-step-quickbar').children.length >= 2);
 
   // 跨会话洞察大盘 + 热力图日期点选联动
   api.setTokenHistoryForTest({
@@ -642,115 +537,14 @@ test('v0.9.0 模块三: 六大深度分析模块与热力图选日联动', async
 });
 
 // ----------------------------------------------------------------------------
-// 4. 模块四：全局丁香紫复选框矢量 CSS 与候选芯片高亮门禁
+// 3. 模块四：全局丁香紫复选框矢量 CSS 与候选芯片高亮门禁
 // ----------------------------------------------------------------------------
-test('v0.9.0 模块四: 全局丁香紫自定义矢量复选框 CSS 与候选项高亮契约', () => {
+test('v0.9.0 模块四: 全局丁香紫自定义矢量复选框 CSS 契约', () => {
   assert.match(stylesSrc, /input\[type="checkbox"\][\s\S]*appearance:\s*none;/);
   assert.match(stylesSrc, /input\[type="checkbox"\]:checked[\s\S]*#C084FC/);
   assert.match(stylesSrc, /:host\(\[data-theme="light"\]\)[\s\S]*input\[type="checkbox"\]:checked[\s\S]*#A855F7/);
-  assert.match(stylesSrc, /\.auto-switch-cand-chip\.is-checked/);
   assert.doesNotMatch(templateSrc, /<input[^>]*type="checkbox"[^>]*accent-color/);
-});
-
-// ----------------------------------------------------------------------------
-// 5. 模块五前端：全链路级联切换 (Pro -> Ultra 5x -> Ultra 20x -> Plus -> Free -> Auto) 与零括号断言
-// ----------------------------------------------------------------------------
-test('v0.9.0 模块五: 套餐切换全链路清旧价 + Prompt/Flow 胶囊 + 地区联动 + 三语零括号', async () => {
-  const h = createDomHarness();
-  await h.flush();
-  const api = h.sandbox.__AGContextMeter;
-
-  // 预置一个带宿主实报 pro 与旧自定义 $19.99 的账号状态
-  const baseLive = {
-    status: 'identified',
-    tierKey: 'pro',
-    tierName: 'Google AI Pro',
-    email: 'elvis@example.com',
-    promptCredits: { available: 480, monthly: 1000 },
-    flowCredits: { available: 90, monthly: 1000 }
-  };
-  api.setTokenHistoryForTest({
-    rawPlanStatus: baseLive,
-    planStatus: core.resolveEffectivePlanStatus(baseLive, {
-      email: 'elvis@example.com',
-      subscriptionCountry: 'US 美国',
-      subscriptionRegion: 'US 美国',
-      region: 'US 美国',
-      currency: 'USD',
-      priceMode: 'preset',
-      actualPricePaid: 19.99
-    }),
-    dailyMap: {}
-  });
-
-  const selTier = h.elements.get('direct-tier-select');
-  assert.ok(selTier);
-
-  // 确认单参 resolvePlanSpecKey 识别 ultra_5x / ultra_20x，避免地区下拉回落 Pro 价
-  assert.equal(core.resolvePlanSpecKey('ultra_5x'), 'ultra_5x');
-  assert.equal(core.resolvePlanSpecKey('ultra_20x'), 'ultra_20x');
-
-  // 逐级测试切换，验证 stale $19.99 被清理、参考价与规格精准联动
-  selTier.value = 'ultra_5x';
-  selTier.trigger('change', { target: { value: 'ultra_5x' } });
-  let snap = api.getPlanDetailTextStateForTest();
-  assert.match(snap.priceDetail, /\$99\.99/);
-  assert.doesNotMatch(snap.priceDetail, /19\.99/);
-  assert.match(snap.specsText, /5x/);
-  assert.match(snap.regionLabel, /\$99\.99/, 'ultra_5x 下订阅地区触发器应显示 $99.99 而非回落 $19.99');
-
-  selTier.value = 'ultra_20x';
-  selTier.trigger('change', { target: { value: 'ultra_20x' } });
-  snap = api.getPlanDetailTextStateForTest();
-  assert.match(snap.priceDetail, /\$199\.99/);
-  assert.match(snap.specsText, /30 TB/);
-
-  selTier.value = 'plus';
-  selTier.trigger('change', { target: { value: 'plus' } });
-  snap = api.getPlanDetailTextStateForTest();
-  assert.match(snap.priceDetail, /\$4\.99/);
-  assert.match(snap.flowCredits, /200/);
-
-  selTier.value = 'free';
-  selTier.trigger('change', { target: { value: 'free' } });
-  snap = api.getPlanDetailTextStateForTest();
-  assert.match(snap.priceDetail, /\$0/);
-
-  selTier.value = 'auto';
-  selTier.trigger('change', { target: { value: 'auto' } });
-  snap = api.getPlanDetailTextStateForTest();
-  assert.match(snap.priceDetail, /\$19\.99/);
-  assert.match(snap.promptCredits, /480/);
-
-  // 切回 ultra_5x 后连切 US -> JP -> TW
-  selTier.value = 'ultra_5x';
-  selTier.trigger('change', { target: { value: 'ultra_5x' } });
-  for (const regKw of ['日本', '台湾']) {
-    h.elements.get('direct-region-trigger').click();
-    const menu = h.elements.get('direct-region-menu');
-    const items = menu.children.find(c => c.className === 'ag-dropdown-list-container')?.children || [];
-    const target = items.find(it => it.textContent?.includes(regKw) || it.children?.some(c => c.textContent?.includes(regKw)));
-    assert.ok(target, `地区下拉必须包含 ${regKw}`);
-    target.click();
-    await h.flush();
-  }
-  snap = api.getPlanDetailTextStateForTest();
-  assert.match(snap.priceDetail, /NT\$3250/);
-
-  // 三语零括号 & 零子档未知 & en 下零汉字门禁
-  for (const lang of ['zh-CN', 'zh-TW', 'en']) {
-    await api.setPanelLanguage(lang, { persist: false });
-    const txt = api.getPlanDetailTextStateForTest();
-    for (const [field, val] of Object.entries(txt)) {
-      assert.equal(/[()（）]/.test(String(val || '')), false, `${lang} 下 ${field} 含禁用括号: ${val}`);
-      assert.equal(/子档未知|子檔未知|Sub-tier unknown/i.test(String(val || '')), false, `${lang} 下 ${field} 含禁用文案: ${val}`);
-      if (lang === 'en') {
-        assert.equal(/[\u4e00-\u9fff]/.test(String(val || '')), false, `en 下 ${field} 不得残留汉字: ${val}`);
-      }
-    }
-  }
   assert.equal(/子档未知|子檔未知|Sub-tier unknown/.test(i18nSrc), false, 'i18n 字典不得保留子档未知文案');
-  api.dispose();
 });
 
 // ----------------------------------------------------------------------------
@@ -804,18 +598,11 @@ test('v0.9.0 阶段 2: 会话总览状态行 data-usage-tier 6 档按档变色�
   assert.equal(summaryEl.getAttribute('data-usage-tier'), 'warn', '自定义 50% 警告线生效后 55% 应当属于 warn 档');
   api.setCustomThresholdsForTest({ warning: 75, critical: 90 }); // 恢复默认
 
-  // 4. 超限状态 100% 对应的三语词条严格零括号
+  // 4. 超限状态 100% 对应的简体中文词条严格零括号
   api.setContextLatestForTest({ actual: 1200, budget: 1000, percent: 100, exceeded: true });
   assert.equal(summaryEl.getAttribute('data-usage-tier'), 'full');
-  for (const [lang, expectedWord] of [
-    ['zh-CN', '已触及上限'],
-    ['zh-TW', '已觸及上限'],
-    ['en', 'Limit reached']
-  ]) {
-    await api.setPanelLanguage(lang, { persist: false });
-    assert.ok(summaryEl.textContent.includes(expectedWord), `期望包含 ${expectedWord}，实际为 ${summaryEl.textContent}`);
-    assert.equal(/[()（）]/.test(summaryEl.textContent), false, `${lang} 下超限状态行包含中英文括号: ${summaryEl.textContent}`);
-  }
+  assert.ok(summaryEl.textContent.includes('已触及上限'), `期望包含 已触及上限，实际为 ${summaryEl.textContent}`);
+  assert.equal(/[()（）]/.test(summaryEl.textContent), false, `超限状态行包含中英文括号: ${summaryEl.textContent}`);
 
   // 5. 切回无数据会话不会残留上一会话档位
   api.setContextLatestForTest(null);
@@ -894,10 +681,11 @@ test('v0.9.0 阶段 3 / 补充任务 A: 底栏四组按钮悬停浮卡居中(<=2
   assert.equal(cardQuota.hidden, true);
 
   // 5. 点击直达与二次点击关闭
-  // (a) 速度项: 直达速度对比，再点关闭
+  // (a) 速度项: 打开当前会话面板（聚焦单轮耗时与速度卡片），再点关闭
   btnSpeed.click();
   assert.equal(h.elements.get('panel').hidden, false, '点击速度按钮打开面板');
-  assert.equal(h.elements.get('tab-ctx-speed').classList.contains('active'), true, '首帧直达速度对比');
+  assert.equal(h.elements.get('pane-ctx-session').hidden, false, '点击速度按钮展示当前会话面板');
+  assert.equal(h.elements.get('tab-ctx-speed'), undefined, '跨模型速度对比标签页已移除');
   btnSpeed.click();
   assert.equal(h.elements.get('panel').hidden, true, '二次点击速度按钮关闭面板');
 
@@ -910,7 +698,7 @@ test('v0.9.0 阶段 3 / 补充任务 A: 底栏四组按钮悬停浮卡居中(<=2
   // (c) 上下文项: 直达当前会话，再点关闭
   btnContext.click();
   assert.equal(h.elements.get('panel').hidden, false, '点击上下文按钮打开当前会话');
-  assert.equal(h.elements.get('tab-ctx-session').classList.contains('active'), true, '首帧直达当前会话');
+  assert.equal(h.elements.get('pane-ctx-session').hidden, false, '首帧直达当前会话');
   btnContext.click();
   assert.equal(h.elements.get('panel').hidden, true, '二次点击上下文按钮关闭当前会话');
 
@@ -1126,7 +914,7 @@ test('模块管理 Pointer Events 浮起实体行，实时移动空槽并同步�
     const press = (target, clientY) => list.trigger('pointerdown', { target, button: 0, pointerId: 1, clientX: 10, clientY });
     const pointer = (type, clientY) => h.sandbox.window.trigger(type, { pointerId: 1, clientX: 10, clientY });
     const animations = [];
-    assert.equal(before.length, 12);
+    assert.equal(before.length, 4);
     const lastRowY = (before.length - 1) * 30 + 6;
     list.getBoundingClientRect = () => ({ left: 0, top: 0, width: 268, height: 330, bottom: 330 });
     initial.forEach((row, index) => {
@@ -1184,10 +972,10 @@ test('Phase 4B (图 4): 预设栏扁平混合轨迹、presetOrder 长按拖拽�
     const customPresets = [
       { id: 'custom-alpha', name: 'Alpha Flow', presetId: 'cockpit', widgets: [{ id: 'overview-kpi', visible: true }] }
     ];
-    const desiredOrder = ['custom-alpha', 'debug', 'cockpit', 'speed_cost', 'collab', 'minimal'];
+    const desiredOrder = ['custom-alpha', 'speed_cost', 'cockpit', 'minimal'];
     const saved = savePluginSettings({
       sessionCockpitLayout: {
-        presetId: 'debug',
+        presetId: 'speed_cost',
         customPresets,
         presetOrder: desiredOrder,
         widgets: []
@@ -1208,10 +996,10 @@ test('Phase 4B (图 4): 预设栏扁平混合轨迹、presetOrder 长按拖拽�
     const customId = savedCustom.activeCustomId;
     assert.ok(customId);
 
-    // 模拟拖入系统预设之间（把自定义预设移到 debug 之前）
-    api.reorderCockpitPresetsForTest(customId, 'debug', false);
+    // 模拟拖入系统预设之间（把自定义预设移到 speed_cost 之前）
+    api.reorderCockpitPresetsForTest(customId, 'speed_cost', false);
     let trackState = api.getPresetTrackStateForTest();
-    assert.ok(trackState.presetOrder.indexOf(customId) < trackState.presetOrder.indexOf('debug'), '长按拖拽应能将个人预设移到系统预设之前');
+    assert.ok(trackState.presetOrder.indexOf(customId) < trackState.presetOrder.indexOf('speed_cost'), '长按拖拽应能将个人预设移到系统预设之前');
 
     // 切换 Sort 模式并用 offset 移动（降级按钮入口）
     assert.equal(api.togglePresetSortModeForTest(true), true);

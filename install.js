@@ -2,11 +2,8 @@
 // Preserve Electron ASAR support in the host process.
 // Context Meter Preload API Exposure Contract:
 // recordCalls: (calls) => electron_1.ipcRenderer.invoke("context-meter:record-calls", calls)
-// getContextUnlockStatus: (opts) => electron_1.ipcRenderer.invoke("context-meter:context-unlock-status", opts)
-// applyContextUnlock: (opts) => electron_1.ipcRenderer.invoke("context-meter:context-unlock-apply", opts)
-// restoreContextUnlock: (opts) => electron_1.ipcRenderer.invoke("context-meter:context-unlock-restore", opts)
 // restartHost: () => electron_1.ipcRenderer.invoke("context-meter:restart-host")
-// additions: 'asar-engine.js', 'local-api.js', 'meter-context-unlock.js'
+// additions: 'asar-engine.js', 'local-api.js'
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -19,10 +16,8 @@ const { loadModulesConfig, saveModulesConfig, acquireFileLock, getHostCoreBuildI
 const {
   TAGS,
   validateSyntax,
-  generateProxyUtilsCode,
   generateMeterUtilsCode,
   generateMeterPreloadCode,
-  generateChinesePreloadCode,
   cleanUtilsSource,
   cleanPreloadSource,
   injectWindowLoadHook,
@@ -199,14 +194,10 @@ async function tryHotInjectDetailed(options = {}) {
 
     let cachedSettings = null;
     let cachedHistory = null;
-    let cachedChineseConfig = null;
     try {
       const { collectTokenHistoryAsync, getPluginSettings } = require('./meter-collector');
-      const { loadModulesConfig } = require('./modules-config');
       const settingsSnap = getPluginSettings({ agDir: stateDir });
       if (settingsSnap && settingsSnap.ok) cachedSettings = settingsSnap;
-      const modCfg = loadModulesConfig({ stateDir });
-      if (modCfg?.modules?.chinese) cachedChineseConfig = modCfg.modules.chinese;
       const historyData = await collectTokenHistoryAsync({ force: true });
       if (historyData && !historyData.loading) cachedHistory = historyData;
     } catch { }
@@ -248,9 +239,6 @@ async function tryHotInjectDetailed(options = {}) {
 
         if (cachedSettings) {
           await evalExpr('window.__AGContextMeterSettings=' + JSON.stringify(cachedSettings));
-        }
-        if (cachedChineseConfig) {
-          await evalExpr('window.__AGY_CHINESE_CONFIG__=' + JSON.stringify(cachedChineseConfig));
         }
         if (cachedHistory) {
           await evalExpr('window.__AGContextMeterHistory=' + JSON.stringify(cachedHistory));
@@ -494,27 +482,6 @@ async function install(options = {}) {
     const modulesConfig = loadModulesConfig({ stateDir });
     if (options.modules) {
       if (options.modules.meter) Object.assign(modulesConfig.modules.meter, options.modules.meter);
-      if (options.modules.chinese) {
-        Object.assign(modulesConfig.modules.chinese, options.modules.chinese);
-        if (options.modules.chinese.language === undefined && typeof options.modules.chinese.enabled === 'boolean') {
-          modulesConfig.modules.chinese.language = options.modules.chinese.enabled ? 'zh-CN' : 'en';
-        }
-      }
-      if (options.modules.proxy) Object.assign(modulesConfig.modules.proxy, options.modules.proxy);
-    }
-    if (process.argv.includes('--enable-chinese')) {
-      modulesConfig.modules.chinese.enabled = true;
-      modulesConfig.modules.chinese.language = 'zh-CN';
-    }
-    if (process.argv.includes('--disable-chinese')) {
-      modulesConfig.modules.chinese.enabled = false;
-      modulesConfig.modules.chinese.language = 'en';
-    }
-    if (process.argv.includes('--enable-proxy')) modulesConfig.modules.proxy.enabled = true;
-    if (process.argv.includes('--disable-proxy')) modulesConfig.modules.proxy.enabled = false;
-    const proxyUrlIdx = process.argv.indexOf('--proxy-url');
-    if (proxyUrlIdx >= 0 && process.argv[proxyUrlIdx + 1]) {
-      modulesConfig.modules.proxy.proxyUrl = process.argv[proxyUrlIdx + 1];
     }
     const version = JSON.parse(extractAsarFile(sourceArchive, 'package.json').toString('utf8')).version;
     const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + Math.random().toString(36).slice(2, 8);
@@ -570,23 +537,10 @@ async function install(options = {}) {
       let finalUtils = cleanUtils;
       let finalPreload = cleanPreload;
 
-      // 6. 仅挂载已启用的可选模块。发行包资源留作手动启用时使用。
-      // 若用户或测试显式传入 pureMeterOnly: true 或 --pure-meter-only，则仅注入上下文监控
-      const isPureMeterOnly = Boolean(options.pureMeterOnly || process.argv.includes('--pure-meter-only'));
-
-      // 模块 A: Proxy NoTun (免 TUN 代理组件注入)
-      const shouldInjectProxy = !isPureMeterOnly && (modulesConfig.modules.proxy.enabled || options.injectProxy === true);
-      if (shouldInjectProxy) {
-        const proxyCode = generateProxyUtilsCode(modulesConfig.modules.proxy);
-        finalUtils = proxyCode + '\n' + finalUtils;
-      }
-
-      // 模块 B: Context Meter (上下文与 Token 监控)
+      // 6. 挂载 Context Meter (上下文与 Token 监控)
       if (modulesConfig.modules.meter.enabled) {
         const meterUtils = generateMeterUtilsCode();
         finalUtils = finalUtils
-          .replace('"use strict";', () => `"use strict";\n${meterUtils.headerProxyHook}`)
-          .replace('function setupNodeWrapper(env) {', () => `function setupNodeWrapper(env) {${meterUtils.nodeWrapperHook}`)
           .replace("titleBarStyle: 'hidden',", () => `titleBarStyle: 'hidden',${meterUtils.menuBarOption}`);
         finalUtils = injectWindowLoadHook(finalUtils, meterUtils.windowLoadHook);
 
@@ -602,41 +556,6 @@ async function install(options = {}) {
         }
 
         finalPreload += generateMeterPreloadCode();
-      }
-
-      // 模块 C: Chinese (桌面端界面汉化组件注入)
-      const shouldInjectChinese = !isPureMeterOnly && (modulesConfig.modules.chinese.enabled ||
-        modulesConfig.modules.chinese.brandTitle !== 'english' || options.injectChinese === true);
-      if (shouldInjectChinese) {
-        const homeDir = os.homedir();
-        const localAppDir = process.platform === 'win32'
-          ? (process.env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local'))
-          : (process.platform === 'darwin'
-            ? path.join(homeDir, 'Library', 'Application Support')
-            : path.join(homeDir, '.local', 'state'));
-        const dictCandidates = [
-          path.join(__dirname, 'i18n', 'zh-CN.json'),
-          path.join(__dirname, 'src', 'i18n', 'zh-CN.json'),
-          path.join(__dirname, 'dist', 'i18n', 'zh-CN.json'),
-          path.join(__dirname, '..', 'i18n', 'zh-CN.json'),
-          path.join(localAppDir, 'AntigravityContextMeter', 'i18n', 'zh-CN.json')
-        ];
-        const runtimeCandidates = [
-          path.join(__dirname, 'i18n', 'i18n-runtime.js'),
-          path.join(__dirname, 'src', 'i18n', 'i18n-runtime.js'),
-          path.join(__dirname, 'dist', 'i18n', 'i18n-runtime.js'),
-          path.join(__dirname, '..', 'i18n', 'i18n-runtime.js'),
-          path.join(localAppDir, 'AntigravityContextMeter', 'i18n', 'i18n-runtime.js')
-        ];
-        const dictP = dictCandidates.find(p => fs.existsSync(p));
-        const rtP = runtimeCandidates.find(p => fs.existsSync(p));
-        if (dictP && rtP) {
-          const dictContent = fs.readFileSync(dictP, 'utf8');
-          const runtimeContent = fs.readFileSync(rtP, 'utf8');
-          finalPreload += generateChinesePreloadCode(dictContent, runtimeContent);
-        } else {
-          throw new Error('未找到客户端汉化字典 (zh-CN.json) 或运行时脚本 (i18n-runtime.js)，拒绝在缺少必要资源时完成安装。');
-        }
       }
 
       // 7. 写回前对最终 JavaScript 语法做严格校验断言
@@ -664,16 +583,7 @@ async function install(options = {}) {
         'meter-collector.js',
         'meter-storage.js',
         'meter-proxy.js',
-        'meter-cli-launcher.js',
-        'meter-cli-monitor.js',
-        'meter-cli-adapter.js',
-        'meter-cli-companion.js',
-        'meter-cli-ui.js',
-        'meter-context-unlock.js',
-        'meter-enhance.js',
         'meter-rehydrate.js',
-        'meter-accounts.js',
-        'meter-next-prompt.js',
         'macos-binary-utils.js',
         'local-api.js',
         'attachment_scan.py'
@@ -699,17 +609,6 @@ async function install(options = {}) {
           if (!fs.existsSync(inStaging)) {
             throw new Error(`缺少必需的模块依赖文件: ${file}，拒绝生成不完整的 ASAR 归档！`);
           }
-        }
-      }
-
-      // 拷贝 i18n 资源文件至 ASAR 内部，确保运行中客户端可离线切换汉化
-      const i18nSrcDir = path.join(__dirname, 'i18n');
-      if (fs.existsSync(i18nSrcDir)) {
-        const i18nDstDir = path.join(staging, 'dist', 'i18n');
-        fs.mkdirSync(i18nDstDir, { recursive: true });
-        for (const item of ['zh-CN.json', 'i18n-runtime.js']) {
-          const itemP = path.join(i18nSrcDir, item);
-          if (fs.existsSync(itemP)) fs.copyFileSync(itemP, path.join(i18nDstDir, item));
         }
       }
 
@@ -745,8 +644,6 @@ async function install(options = {}) {
         'dist/utils.js',
         'dist/preload.js',
         'dist/meter-manifest.json',
-        'dist/i18n/zh-CN.json',
-        'dist/i18n/i18n-runtime.js',
         'dist/rehydrate/rehydrate_after_compact.py',
         ...additions.map(f => 'dist/' + f)
       ].map(p => path.normalize(p));
@@ -853,27 +750,7 @@ async function install(options = {}) {
           throw new Error('Installed checksum mismatch');
         }
 
-        // 11. 安装后从目标 ASAR 中重新读取核心启动文件并核对哈希与启动逻辑
-        const extractedLauncher = extractAsarFile(installed, 'dist/meter-cli-launcher.js').toString('utf8');
-        const localLauncherCandidates = [
-          path.join(__dirname, 'meter-cli-launcher.js'),
-          path.join(__dirname, '..', 'meter-cli-launcher.js')
-        ];
-        const localLauncherPath = localLauncherCandidates.find(p => fs.existsSync(p));
-        const installedLauncherSha = sha(Buffer.from(extractedLauncher, 'utf8'));
-        if (localLauncherPath) {
-          const localLauncherSha = sha(fs.readFileSync(localLauncherPath));
-          if (installedLauncherSha !== localLauncherSha) {
-            throw new Error(`ASAR 内 meter-cli-launcher.js 哈希核验失败 (ASAR: ${installedLauncherSha}, Local: ${localLauncherSha})`);
-          }
-        }
-        if (extractedLauncher.includes("spawnSync('powershell.exe'") || extractedLauncher.includes('timeout: 8000')) {
-          throw new Error('ASAR 内仍然残留旧版同步 PowerShell 启动逻辑，拒绝完成安装！');
-        }
-        if (!extractedLauncher.includes('0.8.4-helper-v2')) {
-          throw new Error('ASAR 内未包含最新的 LAUNCHER_VERSION 标识，拒绝完成安装！');
-        }
-
+        // 11. 安装后从目标 ASAR 中重新读取核心启动文件并核对哈希
         const extractedMain = extractAsarFile(installed, 'dist/meter-main.js').toString('utf8');
         const localMainCandidates = [
           path.join(__dirname, 'meter-main.js'),
@@ -888,62 +765,7 @@ async function install(options = {}) {
           }
         }
 
-        // 12. 同步部署 CLI 辅助定位程序（仅限 Windows 平台部署 cli-window-helper.exe，严禁写入 macOS/Linux 应用包）
-        let helperSha = null;
-        let builtHelperTempDir = null;
-        const effectiveHelperPlatform = options._platform || process.platform;
-        if (effectiveHelperPlatform === 'win32') {
-          try {
-            const helperCandidates = [
-              path.join(__dirname, 'scripts', 'cli-window-helper.exe'),
-              path.join(__dirname, '..', 'scripts', 'cli-window-helper.exe'),
-              path.join(stateDir, 'cli-window-helper.exe'),
-              path.join(path.dirname(installed), 'bin', 'cli-window-helper.exe')
-            ];
-            let helperSrc = null;
-            if (!options.customAsarPath && !isIsolatedTestPath(installed)) {
-              const csSrc = path.join(__dirname, 'scripts', 'cli-window-helper.cs');
-              if (fs.existsSync(csSrc)) {
-                try {
-                  const { ensureWindowsHelper } = require('./scripts/package-release');
-                  const built = ensureWindowsHelper({ rootDir: __dirname });
-                  if (built?.helperPath && fs.existsSync(built.helperPath)) {
-                    helperSrc = built.helperPath;
-                    builtHelperTempDir = built.tempDir || null;
-                  }
-                } catch { }
-              }
-            }
-            if (!helperSrc) {
-              helperSrc = helperCandidates.find(p => fs.existsSync(p));
-            }
-            if (helperSrc) {
-              helperSha = sha(fs.readFileSync(helperSrc));
-              const deployedHelperPath = path.join(stateDir, 'cli-window-helper.exe');
-              if (deployedHelperPath !== helperSrc) {
-                fs.copyFileSync(helperSrc, deployedHelperPath);
-              }
-              const deployedSha = sha(fs.readFileSync(deployedHelperPath));
-              if (deployedSha !== helperSha) {
-                throw new Error(`部署的 helper 哈希不一致 (目标: ${deployedSha}, 源: ${helperSha})`);
-              }
-              const resBinDir = path.join(path.dirname(installed), 'bin');
-              if (fs.existsSync(resBinDir)) {
-                try {
-                  fs.copyFileSync(helperSrc, path.join(resBinDir, 'cli-window-helper.exe'));
-                } catch { }
-              }
-            }
-          } finally {
-            if (builtHelperTempDir) {
-              try { fs.rmSync(builtHelperTempDir, { recursive: true, force: true }); } catch { }
-            }
-          }
-        }
-
-        manifest.verifiedLauncherSha256 = installedLauncherSha;
         manifest.verifiedMainSha256 = installedMainSha;
-        manifest.helperSha256 = helperSha;
         manifest.verifiedAt = new Date().toISOString();
 
         fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
@@ -1003,7 +825,7 @@ function getWatchBundleBuildId(baseDir = null) {
   try {
     const root = baseDir || __dirname;
     const h = crypto.createHash('sha256');
-    for (const f of ['meter-core.js', 'meter-renderer.js', 'live-host.js', 'host-recovery.js', 'meter-collector.js', 'meter-storage.js', 'meter-proxy.js', 'meter-cli-launcher.js', 'meter-cli-monitor.js', 'meter-cli-adapter.js', 'meter-cli-companion.js', 'meter-cli-ui.js', 'meter-context-unlock.js', 'meter-enhance.js', 'meter-rehydrate.js', 'meter-accounts.js', 'meter-next-prompt.js', 'macos-binary-utils.js', 'local-api.js', 'modules-config.js', 'asar-engine.js', 'package.json']) {
+    for (const f of ['meter-core.js', 'meter-renderer.js', 'live-host.js', 'host-recovery.js', 'meter-collector.js', 'meter-storage.js', 'meter-proxy.js', 'meter-rehydrate.js', 'macos-binary-utils.js', 'local-api.js', 'modules-config.js', 'asar-engine.js', 'package.json']) {
       const p = path.join(root, f);
       if (fs.existsSync(p)) h.update(f + ':').update(fs.readFileSync(p));
     }

@@ -386,10 +386,10 @@ test('底栏交互: 四组按钮分别直达对应看板，二次点击关闭，
 
     // 2. 补充任务 A: 点击 speed / quota 分别直达对应面板，二次点击关闭
     csbSpeed.click();
-    assert.equal(h.elements.get('panel').hidden, false, '点击速度项直达速度对比');
-    assert.equal(h.elements.get('tab-ctx-speed').classList.contains('active'), true);
+    assert.equal(h.elements.get('panel').hidden, false, '点击速度项直达会话面板（耗时与流式效率）');
+    assert.equal(h.elements.get('pane-ctx-session').hidden, false);
     csbSpeed.click();
-    assert.equal(h.elements.get('panel').hidden, true, '二次点击关闭速度对比');
+    assert.equal(h.elements.get('panel').hidden, true, '二次点击关闭面板');
 
     csbQuota.click();
     assert.equal(h.elements.get('panel-quota').hidden, false, '点击额度项直达模型额度');

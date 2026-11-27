@@ -38,177 +38,12 @@ function validateSyntax(code, filename = 'script.js') {
 }
 
 /**
- * 生成免 TUN 代理主进程注入代码（支持环境变量覆盖拦截、Chromium 命令行开关与全 Session 代理）
- */
-function generateProxyUtilsCode(cfg = {}) {
-  const defaultEnabled = cfg.enabled === true;
-  const rawDefaultUrl = String(cfg.proxyUrl || '').trim().replace(/^([a-zA-Z0-9+.-]+:\/\/[^/?#]+)\/+$/, '$1');
-  const proxyUrl = defaultEnabled && rawDefaultUrl ? rawDefaultUrl : null;
-  const rawBypass = cfg.bypassList !== undefined && cfg.bypassList !== null
-    ? cfg.bypassList
-    : (cfg.noProxy !== undefined && cfg.noProxy !== null ? cfg.noProxy : 'localhost,127.0.0.1,::1,127.0.0.0/8,10.0.0.0/8,192.168.0.0/16,172.16.0.0/12,<local>');
-  const bypassList = String(rawBypass).trim();
-  return `\n${TAGS.PROXY_START}
-try {
-  const _fs = require('fs');
-  const _path = require('path');
-  const _os = require('os');
-  const _electron = require('electron');
-
-  let _proxyUrl = ${JSON.stringify(proxyUrl)};
-  let _noProxy = ${JSON.stringify(bypassList)};
-  let _matchedCfgPath = null;
-  const _normalizeUrl = (v) => String(v || '').trim().replace(/^([a-zA-Z0-9+.-]+:\\/\\/[^/?#]+)\\/+$/, '$1');
-
-  const _localApp = process.platform === 'win32'
-    ? (process.env.LOCALAPPDATA || _path.join(_os.homedir(), 'AppData', 'Local'))
-    : (process.platform === 'darwin'
-      ? _path.join(_os.homedir(), 'Library', 'Application Support')
-      : (process.env.XDG_STATE_HOME || _path.join(_os.homedir(), '.local', 'state')));
-
-  const _cfgCandidates = [];
-  if (process.env.ANTIGRAVITY_PROXY_CONFIG && process.env.ANTIGRAVITY_PROXY_CONFIG.trim()) {
-    _cfgCandidates.push(_path.resolve(process.env.ANTIGRAVITY_PROXY_CONFIG.trim()));
-  }
-  if (process.env.AG_METER_STATE_DIR && process.env.AG_METER_STATE_DIR.trim()) {
-    const _stateDir = _path.resolve(process.env.AG_METER_STATE_DIR.trim());
-    _cfgCandidates.push(
-      _path.join(_stateDir, 'modules.json'),
-      _path.join(_stateDir, 'proxy.json')
-    );
-  }
-  _cfgCandidates.push(
-    _path.join(_localApp, 'AntigravityContextMeter', 'modules.json'),
-    _path.join(_localApp, 'AntigravityContextMeter', 'proxy.json'),
-    _path.join(_localApp, 'AntigravityProxyNoTun', 'config.json')
-  );
-
-  const _launcherOverride = process.env.AG_METER_NO_TUN_LAUNCH === '1'
-    ? _normalizeUrl(process.env.HTTPS_PROXY || process.env.HTTP_PROXY)
-    : '';
-  if (_launcherOverride) {
-    _proxyUrl = _launcherOverride;
-    _noProxy = process.env.NO_PROXY || '';
-  }
-  for (const _p of _launcherOverride ? [] : _cfgCandidates) {
-    if (_fs.existsSync(_p)) {
-      const _isUnified = _path.basename(_p) === 'modules.json';
-      try {
-        const _rawText = _fs.readFileSync(_p, 'utf8');
-        if (!_rawText || !_rawText.trim()) {
-          if (_isUnified) { _proxyUrl = null; _matchedCfgPath = _p; break; }
-          continue;
-        }
-        const _d = JSON.parse(_rawText);
-        const _pCfg = (_d && _d.modules && _d.modules.proxy) ? _d.modules.proxy : _d;
-        _matchedCfgPath = _p;
-        if (!_pCfg || _pCfg.enabled === false) { _proxyUrl = null; break; }
-        if (_isUnified && _pCfg.enabled !== true) { _proxyUrl = null; break; }
-        const _candUrl = _normalizeUrl(_pCfg.proxyUrl || _pCfg.httpProxy || '');
-        if (_candUrl) _proxyUrl = _candUrl;
-        else if (_isUnified) { _proxyUrl = null; break; }
-        const _rawNoProxy = Object.prototype.hasOwnProperty.call(_pCfg, 'bypassList')
-          ? _pCfg.bypassList
-          : _pCfg.noProxy;
-        if (_rawNoProxy !== undefined && _rawNoProxy !== null) {
-          _noProxy = String(_rawNoProxy).trim();
-        }
-        break;
-      } catch (_cfgErr) {
-        if (_isUnified) {
-          _proxyUrl = null;
-          _matchedCfgPath = _p;
-          console.warn('[ProxyNoTun] modules.json parse failed; fail-closed without fallback:', _cfgErr);
-          break;
-        }
-      }
-    }
-  }
-
-  let _chromiumProxy = null;
-  if (_proxyUrl) {
-    _proxyUrl = _normalizeUrl(_proxyUrl);
-    _chromiumProxy = _proxyUrl.replace(/^socks5h:\\/\\//i, 'socks5://');
-    for (const _k of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
-      process.env[_k] = _proxyUrl;
-    }
-    if (_noProxy) {
-      process.env['NO_PROXY'] = _noProxy;
-      process.env['no_proxy'] = _noProxy;
-    } else {
-      delete process.env['NO_PROXY'];
-      delete process.env['no_proxy'];
-    }
-    process.env['NODE_USE_ENV_PROXY'] = '1';
-
-    if (_electron && _electron.app && _electron.app.commandLine) {
-      try {
-        _electron.app.commandLine.appendSwitch('proxy-server', _chromiumProxy);
-        if (_noProxy) {
-          _electron.app.commandLine.appendSwitch('proxy-bypass-list', _noProxy);
-        }
-      } catch {}
-    }
-
-    const _applySessionProxy = (_sess) => {
-      try {
-        if (_sess && typeof _sess.setProxy === 'function') {
-          _sess.setProxy({
-            proxyRules: _chromiumProxy,
-            proxyBypassRules: _noProxy
-          }).catch(() => {});
-        }
-      } catch {}
-    };
-
-    if (_electron && _electron.app && typeof _electron.app.on === 'function') {
-      try {
-        _electron.app.on('session-created', (_sess) => {
-          _applySessionProxy(_sess);
-        });
-      } catch {}
-    }
-
-    if (_electron && _electron.app && typeof _electron.app.whenReady === 'function') {
-      _electron.app.whenReady().then(() => {
-        try {
-          if (_electron.session && _electron.session.defaultSession) {
-            _applySessionProxy(_electron.session.defaultSession);
-          }
-          if (_electron.session && typeof _electron.session.fromPartition === 'function') {
-            _applySessionProxy(_electron.session.fromPartition('persist:hub-browser-anonymous'));
-          }
-        } catch {}
-      }).catch(() => {});
-    }
-  }
-
-  try {
-    globalThis.__AG_PROXY_BOOT_INFO__ = {
-      injectedAtStartup: true,
-      active: Boolean(_proxyUrl),
-      proxyUrl: _proxyUrl || null,
-      chromiumProxyUrl: _chromiumProxy || null,
-      bypassList: typeof _noProxy === 'string' ? _noProxy : '',
-      configPath: _matchedCfgPath,
-      recordedAt: new Date().toISOString()
-    };
-  } catch {}
-} catch (_pErr) {
-  console.warn('[ProxyNoTun] Injection init warning:', _pErr);
-}
-${TAGS.PROXY_END}\n`;
-}
-
-/**
  * 生成上下文监控模块的 utils 挂载代码（成对标记）
  */
 function generateMeterUtilsCode() {
   const storageFallbackLine = '    if (storageManager) globalThis.__agDefaultStorageManager = storageManager; else if (globalThis.__agDefaultStorageManager) storageManager = globalThis.__agDefaultStorageManager;';
   const hookLine = '    require("./meter-main").installContextMeter(win);\n';
   return {
-    headerProxyHook: `try { require("./meter-main").ensureProxyEnvironment(process.env); } catch {}`,
-    nodeWrapperHook: `\n    try { require("./meter-main").ensureProxyEnvironment(env); } catch {}`,
     storageFallback: `\n${storageFallbackLine}`,
     menuBarOption: `\n        autoHideMenuBar: true,`,
     windowLoadHook: `${TAGS.METER_UTILS_START}\n${hookLine}${TAGS.METER_UTILS_END}\n`,
@@ -218,7 +53,7 @@ function generateMeterUtilsCode() {
 }
 
 /**
- * 生成主世界语言服务客户端装饰器冷启动引导脚本（在 contextIsolation 下由 preload 注入主世界）
+ * 生成主世界语言服务客户端装饰器冷启动引导脚本（在 contextIsolation 下由 preload 注入主世界，用于只读监听 /compact 等发送事件）
  */
 function generateMainWorldDecoratorScript() {
   return `(function(){
@@ -289,97 +124,8 @@ try {
     if (_agDecPromise && typeof _agDecPromise.catch === "function") { _agDecPromise.catch(function(){}); }
   }
 } catch (_agDecErr) {}
-electron_1.contextBridge.exposeInMainWorld("contextMeterAPI", { getRuntimeInfo: () => electron_1.ipcRenderer.invoke("context-meter:runtime-info"), scan: (id, force) => electron_1.ipcRenderer.invoke("context-meter:scan", id, force === true), getTurnState: (id) => electron_1.ipcRenderer.invoke("context-meter:turn-state", id), getTokenHistory: (force, knownRevision, knownAccountKey) => electron_1.ipcRenderer.invoke("context-meter:token-history", force === true, typeof knownRevision === "string" ? knownRevision : null, typeof knownAccountKey === "string" ? knownAccountKey : null), getSessionTimeline: (id, opts) => electron_1.ipcRenderer.invoke("context-meter:session-timeline", id, opts), getQuota: (opts) => electron_1.ipcRenderer.invoke("context-meter:get-quota", opts), syncOverlay: (opts) => electron_1.ipcRenderer.invoke("context-meter:sync-overlay", opts), recordCalls: (calls) => electron_1.ipcRenderer.invoke("context-meter:record-calls", calls), getSettings: (opts) => electron_1.ipcRenderer.invoke("context-meter:get-settings", opts), saveSettings: (payload) => electron_1.ipcRenderer.invoke("context-meter:save-settings", payload), launchCli: (opts) => electron_1.ipcRenderer.invoke("context-meter:launch-cli", opts), checkUpdate: (opts) => electron_1.ipcRenderer.invoke("context-meter:check-update", opts), applyUpdate: (opts) => electron_1.ipcRenderer.invoke("context-meter:apply-update", opts), openExternal: (url) => electron_1.ipcRenderer.invoke("context-meter:open-external", url), getContextUnlockStatus: (opts) => electron_1.ipcRenderer.invoke("context-meter:context-unlock-status", opts), applyContextUnlock: (opts) => electron_1.ipcRenderer.invoke("context-meter:context-unlock-apply", opts), restoreContextUnlock: (opts) => electron_1.ipcRenderer.invoke("context-meter:context-unlock-restore", opts), restartHost: () => electron_1.ipcRenderer.invoke("context-meter:restart-host"), getEnhanceStatus: (opts) => electron_1.ipcRenderer.invoke("context-meter:enhance-status", opts), applyEnhancePatch: (payload) => electron_1.ipcRenderer.invoke("context-meter:enhance-apply", payload), restoreAllEnhance: (opts) => electron_1.ipcRenderer.invoke("context-meter:enhance-restore", opts), restartLanguageServers: () => electron_1.ipcRenderer.invoke("context-meter:restart-language-servers"), getRehydrateStatus: () => electron_1.ipcRenderer.invoke("context-meter:rehydrate-status"), applyRehydrate: () => electron_1.ipcRenderer.invoke("context-meter:rehydrate-apply"), disableRehydrate: () => electron_1.ipcRenderer.invoke("context-meter:rehydrate-disable"), restoreRehydrate: (opts) => electron_1.ipcRenderer.invoke("context-meter:rehydrate-restore", opts && opts.force === true ? { force: true } : {}), installRehydratePython: (opts) => electron_1.ipcRenderer.invoke("context-meter:rehydrate-install-python", opts), getModulesStatus: () => electron_1.ipcRenderer.invoke("context-meter:modules-status"), toggleModule: (name, enable, opts) => electron_1.ipcRenderer.invoke("context-meter:toggle-module", name, enable, opts), testProxy: (url) => electron_1.ipcRenderer.invoke("context-meter:test-proxy", url), getAccountsOverview: () => electron_1.ipcRenderer.invoke("context-meter:accounts-overview"), accountsAction: (payload) => electron_1.ipcRenderer.invoke("context-meter:accounts-action", payload), syncPricing: (opts) => electron_1.ipcRenderer.invoke("context-meter:sync-pricing", opts), openDashboardBrowser: (opts) => electron_1.ipcRenderer.invoke("context-meter:open-dashboard-browser", opts), predictNextPrompt: (payload) => electron_1.ipcRenderer.invoke("context-meter:predict-next-prompt", payload) });
+electron_1.contextBridge.exposeInMainWorld("contextMeterAPI", { getRuntimeInfo: () => electron_1.ipcRenderer.invoke("context-meter:runtime-info"), scan: (id, force) => electron_1.ipcRenderer.invoke("context-meter:scan", id, force === true), getTurnState: (id) => electron_1.ipcRenderer.invoke("context-meter:turn-state", id), getTokenHistory: (force, knownRevision, knownAccountKey) => electron_1.ipcRenderer.invoke("context-meter:token-history", force === true, typeof knownRevision === "string" ? knownRevision : null, typeof knownAccountKey === "string" ? knownAccountKey : null), getSessionTimeline: (id, opts) => electron_1.ipcRenderer.invoke("context-meter:session-timeline", id, opts), getQuota: (opts) => electron_1.ipcRenderer.invoke("context-meter:get-quota", opts), syncOverlay: (opts) => electron_1.ipcRenderer.invoke("context-meter:sync-overlay", opts), recordCalls: (calls) => electron_1.ipcRenderer.invoke("context-meter:record-calls", calls), getSettings: (opts) => electron_1.ipcRenderer.invoke("context-meter:get-settings", opts), saveSettings: (payload) => electron_1.ipcRenderer.invoke("context-meter:save-settings", payload), checkUpdate: (opts) => electron_1.ipcRenderer.invoke("context-meter:check-update", opts), applyUpdate: (opts) => electron_1.ipcRenderer.invoke("context-meter:apply-update", opts), openExternal: (url) => electron_1.ipcRenderer.invoke("context-meter:open-external", url), restartHost: () => electron_1.ipcRenderer.invoke("context-meter:restart-host"), getRehydrateStatus: () => electron_1.ipcRenderer.invoke("context-meter:rehydrate-status"), applyRehydrate: () => electron_1.ipcRenderer.invoke("context-meter:rehydrate-apply"), disableRehydrate: () => electron_1.ipcRenderer.invoke("context-meter:rehydrate-disable"), restoreRehydrate: (opts) => electron_1.ipcRenderer.invoke("context-meter:rehydrate-restore", opts && opts.force === true ? { force: true } : {}), installRehydratePython: (opts) => electron_1.ipcRenderer.invoke("context-meter:rehydrate-install-python", opts) });
 ${TAGS.METER_PRELOAD_END}\n`;
-}
-
-/**
- * 生成桌面端汉化与品牌控制注入代码（仅对桌面端 DOM 进行处理，不篡改系统提示词与后端逻辑）
- */
-function generateChinesePreloadCode(dictContent, runtimeContent) {
-  return `\n${TAGS.CHINESE_START}
-(function() {
-  try {
-    // 默认 fail-closed：未确认明确开启时不执行汉化（PR #11 / PR #12）
-    var _i18nConfig = { enabled: false, language: 'en', brandTitle: 'english' };
-    var _resolved = false;
-    try {
-      if (typeof electron_1 !== 'undefined' && electron_1.ipcRenderer && typeof electron_1.ipcRenderer.sendSync === 'function') {
-        var _syncCfg = electron_1.ipcRenderer.sendSync('context-meter:get-chinese-config-sync');
-        if (_syncCfg && typeof _syncCfg === 'object' && _syncCfg.resolved !== false) {
-          _i18nConfig.enabled = _syncCfg.enabled === true && _syncCfg.language !== 'en';
-          _i18nConfig.language = _syncCfg.language || (_i18nConfig.enabled ? 'zh-CN' : 'en');
-          _i18nConfig.brandTitle = _syncCfg.brandTitle || 'english';
-          _resolved = true;
-        }
-      }
-    } catch(ipcErr) {}
-    try {
-      if (typeof electron_1 !== 'undefined' && electron_1.ipcRenderer && typeof electron_1.ipcRenderer.on === 'function') {
-        electron_1.ipcRenderer.on('context-meter:brand-title-changed', function(_e, newBrand) {
-          try {
-            _i18nConfig.brandTitle = newBrand || 'english';
-            if (typeof window !== 'undefined' && typeof window.__AGY_RUN_FULL_SCAN__ === 'function') {
-              window.__AGY_RUN_FULL_SCAN__();
-            }
-          } catch(e) {}
-        });
-      }
-    } catch(ipcErr2) {}
-    var _fs = typeof require === 'function' ? (function() { try { return require('fs'); } catch(e) { return null; } })() : null;
-    var _path = typeof require === 'function' ? (function() { try { return require('path'); } catch(e) { return null; } })() : null;
-    var _os = typeof require === 'function' ? (function() { try { return require('os'); } catch(e) { return null; } })() : null;
-    if (_fs && _path && _os) {
-      var _stateOverride = (typeof process !== 'undefined' && process && process.env && process.env.AG_METER_STATE_DIR)
-        ? String(process.env.AG_METER_STATE_DIR).trim()
-        : '';
-      var _localApp = process.platform === 'win32'
-        ? (process.env.LOCALAPPDATA || _path.join(_os.homedir(), 'AppData', 'Local'))
-        : (process.platform === 'darwin'
-          ? _path.join(_os.homedir(), 'Library', 'Application Support')
-          : (process.env.XDG_STATE_HOME || _path.join(_os.homedir(), '.local', 'state')));
-      var _cfgP = _stateOverride
-        ? _path.join(_path.resolve(_stateOverride), 'modules.json')
-        : _path.join(_localApp, 'AntigravityContextMeter', 'modules.json');
-      if (!_resolved && _fs.existsSync(_cfgP)) {
-        try {
-          var _c = JSON.parse(_fs.readFileSync(_cfgP, 'utf8'));
-          var _ch = _c && _c.modules && _c.modules.chinese ? _c.modules.chinese : null;
-          if (_ch) {
-            _i18nConfig.enabled = _ch.enabled === true && _ch.language !== 'en';
-            _i18nConfig.language = _ch.language || (_i18nConfig.enabled ? 'zh-CN' : 'en');
-            _i18nConfig.brandTitle = _ch.brandTitle || 'english';
-            _resolved = true;
-            if (((_c && _c.modules && _c.modules.chinese && _c.modules.chinese.enabled === false) || !_i18nConfig.enabled) && _i18nConfig.brandTitle === 'english') {
-              return;
-            }
-          }
-        } catch(e) {
-          _resolved = false;
-        }
-      }
-    }
-    if (!_resolved || (!_i18nConfig.enabled && _i18nConfig.brandTitle === 'english')) {
-      return;
-    }
-
-    var _dictData = ${dictContent.trim()};
-    if (typeof window !== 'undefined') {
-      window.__AGY_I18N_CONFIG__ = _i18nConfig;
-      window.__AGY_I18N_DATA__ = _dictData;
-    }
-    if (typeof globalThis !== 'undefined') {
-      globalThis.__AGY_I18N_CONFIG__ = _i18nConfig;
-      globalThis.__AGY_I18N_DATA__ = _dictData;
-    }
-    ${runtimeContent}
-  } catch(e) {
-    if (typeof console !== 'undefined' && console.warn) {
-      console.warn('[AGY-i18n] Runtime Injection Error:', e);
-    }
-  }
-})();
-${TAGS.CHINESE_END}\n`;
 }
 
 /**
@@ -612,11 +358,9 @@ function verifyCleanStructure(cleanUtils) {
 module.exports = {
   TAGS,
   validateSyntax,
-  generateProxyUtilsCode,
   generateMeterUtilsCode,
   generateMainWorldDecoratorScript,
   generateMeterPreloadCode,
-  generateChinesePreloadCode,
   cleanUtilsSource,
   cleanPreloadSource,
   findWindowLoadHookTarget,

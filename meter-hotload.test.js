@@ -24,7 +24,6 @@ const {
 const { loadModulesConfig, saveModulesConfig, PROJECT_VERSION } = require('./modules-config');
 
 const {
-  resolveEffectivePlanStatus,
   buildModelQuotaSnapshot
 } = require('./meter-core');
 const CORE_CODE = fs.readFileSync(path.join(__dirname, 'meter-core.js'), 'utf8');
@@ -487,14 +486,14 @@ test('热加载 1：旧 electron-ipc(v0.8.5) 存在时优先切换至新版 live
       quotaInfo: { remainingFraction: 0.5, resetTime: new Date(nowMs + 3600000).toISOString() }
     }
   ];
-  const samplePlan = resolveEffectivePlanStatus({
+  const samplePlan = {
     status: 'identified',
     tierKey: 'pro',
     tierId: 'g1-pro-tier',
     teamsTier: 'TEAMS_TIER_PRO',
     tierName: 'Google AI Pro',
     planName: 'Pro'
-  }, null);
+  };
   const sampleSnapshot = buildModelQuotaSnapshot({
     cascadeModelConfigs: sampleCfgs,
     planStatus: samplePlan,
@@ -586,19 +585,6 @@ test('热加载 1：旧 electron-ipc(v0.8.5) 存在时优先切换至新版 live
     assert.equal(verifyOut.pendingUpdateRestart, false, '前后端版本对齐后必须自动取消多余重启提示');
     assert.equal(h.shadowElements.get('quota-banner').hidden, true);
     assert.equal(h.shadowElements.get('quota-badge-val').textContent, '88%');
-
-    // 验证上下文模型列表已同步新版 cascadeModelConfigs 且状态与看板一致
-    h.sandbox.__AGContextMeter.switchContextTabForTest('models');
-    await h.flush();
-    const collectTexts = (node) => {
-      if (!node || typeof node !== 'object') return [];
-      const out = node.textContent ? [String(node.textContent)] : [];
-      for (const ch of (node.children || [])) out.push(...collectTexts(ch));
-      return out;
-    };
-    const listText = collectTexts(h.shadowElements.get('ctx-model-list')).join(' | ');
-    assert.match(listText, /88%/);
-    assert.match(listText, /无权限/);
 
     // 验证重启入口仍精确走 Electron 主进程 restartHost，而非被 live-host 吞掉
     const restartRes = await h.sandbox.window.contextMeterAPI.restartHost();
@@ -919,11 +905,6 @@ test('更新下载稳定性与脱敏诊断：瞬态 ETIMEDOUT 触发有限次干
   const { dir, stateDir } = createIsolatedEnvDir('ag-upd-retry-');
   try {
     await withStateDir(stateDir, async () => {
-      // 确保默认不改变用户代理选择（插件代理默认关闭）
-      const cfg = loadModulesConfig();
-      cfg.modules.proxy.enabled = false;
-      saveModulesConfig(cfg);
-
       const zipBuf = createSimpleZipBuffer({
         'package.json': JSON.stringify({ name: 'antigravity-context-viewer', version: '0.8.8' }),
         'cli.js': 'console.log("ok-088");\n'
@@ -1039,23 +1020,23 @@ test('更新下载稳定性与脱敏诊断：瞬态 ETIMEDOUT 触发有限次干
       assert.equal(failRes.diagnostics.timeoutPhase, 'tcp_connect');
       assert.equal(failRes.diagnostics.attemptsCount, 2);
 
-      // 测试真实 requestGithubUrl 在开启带凭据自定义代理并连接失败时，诊断必须剥离用户名密码
+      // 测试真实 requestGithubUrl 在开启带凭据环境变量代理并连接失败时，诊断必须剥离用户名密码
       const deadSrv = http.createServer();
       await new Promise(r => deadSrv.listen(0, '127.0.0.1', r));
       const deadPort = deadSrv.address().port;
       await new Promise(r => deadSrv.close(r));
-
-      cfg.modules.proxy.enabled = true;
-      cfg.modules.proxy.proxyUrl = `http://secretUser:secretPass99@127.0.0.1:${deadPort}`;
-      cfg.modules.proxy.bypassList = '';
-      saveModulesConfig(cfg);
 
       let caught = null;
       try {
         await requestGithubUrl('https://release-assets.githubusercontent.com/test.zip', {
           timeout: 1200,
           phase: 'download_package',
-          proxyConfigOptions: { configPath: path.join(stateDir, 'modules.json') }
+          proxyConfigOptions: {
+            env: {
+              HTTPS_PROXY: `http://secretUser:secretPass99@127.0.0.1:${deadPort}`,
+              NO_PROXY: ''
+            }
+          }
         });
       } catch (e) {
         caught = e;
@@ -1063,7 +1044,7 @@ test('更新下载稳定性与脱敏诊断：瞬态 ETIMEDOUT 触发有限次干
       assert.ok(caught);
       assert.equal(caught.diagnostics.phase, 'download_package');
       assert.equal(caught.diagnostics.targetHost, 'release-assets.githubusercontent.com');
-      assert.equal(caught.diagnostics.proxySource, 'plugin_config');
+      assert.equal(caught.diagnostics.proxySource, 'env_proxy');
       assert.equal(caught.diagnostics.proxyProtocol, 'http:');
       assert.equal(caught.diagnostics.proxyEndpoint, `http://127.0.0.1:${deadPort}`);
       assert.equal(caught.diagnostics.timeoutPhase, 'proxy_tunnel_connect');
@@ -1288,11 +1269,9 @@ test('热加载 10：dropdown 自定义套餐设置与热力图视图切换保�
     });
     await h.flush(30);
     h.shadowElements.get('h-tab-weekly').click();
-    h.shadowElements.get('btn-custom-plan-clear').click();
     await h.flush(30);
     assert.equal(ipcSaveHits, 0, '旧版 IPC 不得在热加载新版 live-host 就绪时劫持保存设置');
     assert.ok(liveReqs.some(r => r.url.endsWith('/save-settings') && r.body.savedHeatView === 'weekly'));
-    assert.ok(liveReqs.some(r => r.url.endsWith('/save-settings') && r.body.clearPlan === true));
   } finally {
     try { h?.cleanup?.(); } catch { }
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1329,10 +1308,9 @@ test('热加载 12：build-renderer 检测到 truncated for diff preview 时立�
     fs.mkdirSync(tmpSrc, { recursive: true });
     fs.writeFileSync(path.join(tmpRoot, 'package.json'), JSON.stringify({ name: 'antigravity-context-viewer', version: '0.8.7' }), 'utf8');
     for (const f of [
-      'styles.css', 'template.html', 'colors.js', 'i18n.js', 'context-budget-engine.js',
-      'dropdown.js', 'dashboard-grid.js', 'next-prompt.js', 'context-settings-ui.js', 'host-settings.js',
-      'trend-pulse.js', 'context-inspector.js',
-      'execution-trace.js', 'agent-collab-hub.js', 'audit-widgets.js', 'cross-session-insights.js', 'heatmap.js'
+      'styles.css', 'template.html', 'colors.js', 'i18n.js',
+      'dashboard-grid.js', 'context-settings-ui.js', 'host-settings.js',
+      'trend-pulse.js', 'cross-session-insights.js', 'heatmap.js'
     ]) {
       fs.copyFileSync(path.join(__dirname, 'src', 'renderer', f), path.join(tmpSrc, f));
     }

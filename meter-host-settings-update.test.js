@@ -533,20 +533,22 @@ test('Phase 7.1: 宿主原生设置融合单实例挂载、无损切换与恢复
     const pageEl = h.docElements.get('ag-cm-host-settings-page');
     assert.equal(pageEl.hidden, false);
 
-    // 双向实时同步 1：在宿主设置专页切换 下一句预测 -> 插件面板复选框同步改变并保存
-    const hsSwNext = h.docElements.get('ag-ns-sw-nextPromptEnabled');
-    assert.ok(hsSwNext, '必须渲染 #ag-ns-sw-nextPromptEnabled');
-    hsSwNext.click();
-    assert.equal(h.elements.get('chk-next-prompt-enabled').checked, true);
-    assert.equal(api.getUpdateStateForTest().nextPromptEnabled, true);
-    assert.equal(hsSwNext.getAttribute('aria-checked'), 'true');
-    assert.ok(h.savedSettingsPayloads.some((p) => p.nextPromptEnabled === true));
+    // 双向实时同步 1：在宿主设置专页切换 每轮回复尾部统计 -> 插件面板复选框同步改变并保存（下一句预测已移除）
+    assert.equal(h.docElements.get('ag-ns-sw-nextPromptEnabled'), undefined, '下一句预测开关必须已移除');
+    const hsSwTurnFooter = h.docElements.get('ag-ns-sw-showTurnFooter');
+    assert.ok(hsSwTurnFooter, '必须渲染 #ag-ns-sw-showTurnFooter');
+    assert.equal(hsSwTurnFooter.getAttribute('aria-checked'), 'true');
+    hsSwTurnFooter.click();
+    assert.equal(h.elements.get('chk-show-turn-footer-stats').checked, false);
+    assert.equal(api.getTurnFooterStatsForTest().enabled, false);
+    assert.equal(hsSwTurnFooter.getAttribute('aria-checked'), 'false');
+    assert.ok(h.savedSettingsPayloads.some((p) => p.showTurnFooterStats === false));
 
-    // 双向实时同步 2：在插件面板切换 chk-next-prompt-enabled -> 宿主专页开关同步还原
-    const mainChkNext = h.elements.get('chk-next-prompt-enabled');
-    mainChkNext.checked = false;
-    mainChkNext.trigger('change', { target: mainChkNext });
-    assert.equal(hsSwNext.getAttribute('aria-checked'), 'false');
+    // 双向实时同步 2：在插件面板切换 chk-show-turn-footer-stats -> 宿主专页开关同步还原
+    const mainChkTurnFooter = h.elements.get('chk-show-turn-footer-stats');
+    mainChkTurnFooter.checked = true;
+    mainChkTurnFooter.trigger('change', { target: mainChkTurnFooter });
+    assert.equal(hsSwTurnFooter.getAttribute('aria-checked'), 'true');
 
     // 双向实时同步 3：测试版通道开关双向同步
     const hsSwBeta = h.docElements.get('ag-ns-sw-betaChannel');
@@ -555,13 +557,12 @@ test('Phase 7.1: 宿主原生设置融合单实例挂载、无损切换与恢复
     assert.equal(h.elements.get('check-allow-beta-updates').checked, true);
     assert.equal(hsSwBeta.getAttribute('aria-checked'), 'true');
 
-    // 快捷直达插件账号 / 额度 / 用量面板
+    // 快捷直达插件额度 / 用量面板（多账号快捷按钮已移除）
     h.docElements.get('ag-hs-btn-open-quota').click();
     assert.equal(h.elements.get('panel-quota').hidden, false);
     h.docElements.get('ag-hs-btn-open-tokens').click();
     assert.equal(h.elements.get('panel-tokens').hidden, false);
-    h.docElements.get('ag-hs-btn-open-accounts').click();
-    assert.equal(h.elements.get('panel').hidden, false);
+    assert.equal(h.docElements.get('ag-hs-btn-open-accounts'), undefined);
 
     // 点回宿主原生标签 Account -> 专页隐藏，原生子节点无损还原先前 display 状态
     modalCtx.btnAccount.click();
@@ -645,13 +646,13 @@ test('Phase 7.2: 严格三态更新流程、跨热加载校验对齐后转 Activ
     assert.equal(h.docElements.get('ag-hs-update-stage-pill').getAttribute('data-stage'), 'downloaded');
     assert.equal(h.docElements.get('ag-hs-btn-restart-host').hidden, true);
 
-    // 开启设置项后触发更新失败：必须停留在 error 且保留设置、允许重试
-    api.setNextPromptEnabledForTest(true);
+    // 修改设置项后触发更新失败：必须停留在 error 且保留设置、允许重试
+    api.setTurnFooterStatsEnabledForTest(false);
     await api.checkUpdate(true);
     await api.applyUpdate();
     const afterFail = api.getStrictUpdateState();
     assert.equal(afterFail.stage, 'error');
-    assert.equal(api.getUpdateStateForTest().nextPromptEnabled, true, '更新失败不得重置已有配置');
+    assert.equal(api.getTurnFooterStatsForTest().enabled, false, '更新失败不得重置已有配置');
     assert.equal(h.docElements.get('ag-hs-btn-apply-update').hidden, false, '更新失败必须保留重试按钮');
 
     // 模拟跨热重载升级验证：新前端已到当前版本，后端尚未对齐前停在 pending_restart，对齐后才转 active
@@ -736,18 +737,15 @@ test('Phase 7.3: 底栏开关解耦、#csb-group-status 直达与窄窗优先露
   assert.match(STYLES_SOURCE, /:host #composer-status-bar,\s*\.composer-status-bar\[hidden\]\s*\{\s*display:\s*none !important;/);
   assert.match(STYLES_SOURCE, /\.composer-status-bar\[data-csb-width="tight"\] \.csb-runtime-pill[\s\S]*order:\s*-10 !important/);
 
-  // 2. 新增 i18n 词条三语完备且严禁中英文括号
+  // 2. 新增简体中文词条完备且严禁中英文括号
   const keys = [
     'update.doneLiveSynced', 'composer.runtime.clickHint',
     'hostSettings.subtitle', 'hostSettings.sec.version', 'hostSettings.stage.downloaded',
     'hostSettings.stage.pendingRestart', 'hostSettings.stage.active', 'hostSettings.beta.label'
   ];
   for (const key of keys) {
-    const match = I18N_SOURCE.match(new RegExp(`'${key.replace(/\./g, '\\.')}':\\s*\\{[^\\n]+\\}`));
-    assert.ok(match, `缺少三语词条: ${key}`);
-    for (const langTag of ["'zh-CN'", "'zh-TW'", 'en']) {
-      assert.ok(match[0].includes(langTag), `${key} 缺少 ${langTag}`);
-    }
+    const match = I18N_SOURCE.match(new RegExp(`['"]${key.replace(/\./g, '\\.')}['"]:\\s*(?:'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*")`));
+    assert.ok(match, `缺少简体中文词条: ${key}`);
     assert.doesNotMatch(match[0], /[（）\(\)]/, `${key} 不得包含括号`);
   }
 

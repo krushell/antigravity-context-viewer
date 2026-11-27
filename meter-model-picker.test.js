@@ -288,7 +288,7 @@ test('Phase 5 UI: 移除自定义模型选择器、清理旧版遗留隐藏状�
   assert.equal(source.includes('ag-mp-model-menu'), false, '渲染器包中不得再注册自定义模型下拉菜单');
   assert.equal(tpl.includes('chk-simplified-model-picker'), false, '设置模板不得再保留简化模型选择器开关');
   assert.equal(i18nSrc.includes('modelPicker.title'), false, 'i18n 不得保留独占模型选择器词条');
-  assert.equal(tpl.includes('chk-next-prompt-enabled'), true, '下一句预测入口必须保持完整');
+  assert.equal(tpl.includes('chk-next-prompt-enabled'), false, '下一句预测入口已移除');
 
   const doc = createDomNode('HTML');
   const head = createDomNode('HEAD');

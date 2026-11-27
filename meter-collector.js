@@ -21,7 +21,6 @@ const origFsMethods = {
 };
 const { safeWriteJsonSync, safeReadJsonSync, withFileLockSync, withFileLockAsync } = require('./meter-storage');
 const {
-  buildCliProxyEnv,
   detectProxyConfig,
   parseAndValidateProxyUrl,
   matchesNoProxy,
@@ -32,27 +31,44 @@ const {
   classifyRequestTimeoutPhase,
   sanitizeDiagnosticErrorText
 } = require('./meter-proxy');
-const {
-  conversationWorkspaces,
-  extractWorkspacePathFromUri,
-  extractWorkspaceFromTrajectory,
-  extractWorkspaceFromTranscriptFile,
-  resolveCliExecutable,
-  resolveCliWorkspace,
-  launchCliSession
-} = require('./meter-cli-launcher');
-const {
-  analyzeBinaryAsync: getContextUnlockStatus,
-  analyzeBinary,
-  analyzeBinaryAsync,
-  applyUnlock: applyContextUnlock,
-  applyUnlockAsync: applyContextUnlockAsync,
-  restoreUnlock: restoreContextUnlock,
-  restoreUnlockAsync: restoreContextUnlockAsync,
-  validateContextLimit,
-  DEFAULT_CHECKPOINT_TOKENS,
-  AUTHOR_INFO: CONTEXT_UNLOCK_AUTHOR
-} = require('./meter-context-unlock');
+// 会话与项目工作区对应关系的内存缓存（供会话档案显示工作区标签）
+const conversationWorkspaces = new Map();
+
+function extractWorkspacePathFromUri(uriStr) {
+  if (!uriStr || typeof uriStr !== 'string') return null;
+  try {
+    const trimmed = uriStr.trim();
+    if (trimmed.startsWith('file://')) return path.resolve(fileURLToPath(trimmed));
+    if (path.isAbsolute(trimmed)) return path.resolve(trimmed);
+  } catch {
+    try {
+      const decoded = decodeURIComponent(uriStr.replace(/^file:\/\/\/?/i, ''));
+      const normalized = process.platform === 'win32' && /^[a-zA-Z]:/.test(decoded)
+        ? decoded
+        : (process.platform === 'win32' ? decoded.replace(/^\//, '') : '/' + decoded);
+      if (path.isAbsolute(normalized)) return path.resolve(normalized);
+    } catch { }
+  }
+  return null;
+}
+
+function extractWorkspaceFromTrajectory(trajectory) {
+  try {
+    const meta = trajectory?.metadata || trajectory?.trajectoryMetadata || {};
+    const wsList = Array.isArray(meta.workspaces) ? meta.workspaces : [];
+    for (const ws of wsList) {
+      const cand = extractWorkspacePathFromUri(ws?.workspaceFolderAbsoluteUri || ws?.gitRootAbsoluteUri);
+      if (cand && fs.existsSync(cand)) return cand;
+    }
+    const uriList = Array.isArray(meta.workspaceUris) ? meta.workspaceUris : [];
+    for (const u of uriList) {
+      const cand = extractWorkspacePathFromUri(u);
+      if (cand && fs.existsSync(cand)) return cand;
+    }
+  } catch { }
+  return null;
+}
+
 const {
   analyzeSteps,
   buildSessionCompositionBreakdown,
@@ -71,13 +87,6 @@ const {
   measure,
   summarizeApiCost,
   calculateReferenceModelCost,
-  resolveEffectivePlanStatus,
-  SUBSCRIPTION_ACQUISITION_PRESETS,
-  SUBSCRIPTION_TIER_SPECS,
-  SUBSCRIPTION_TIER_REGION_PRICES,
-  resolvePlanSpecKey,
-  getPlanTierSpec,
-  getRegionPlanReferencePrice,
   CURRENCY_SYMBOLS,
   parseUserPlanStatus,
   buildModelQuotaSnapshot,
@@ -103,322 +112,12 @@ const {
   isValidSpeedSample,
   resolveRequestRowSpeed,
   MAX_SPEED_SAMPLES_PER_MODEL,
-  parseSpeedDateRange,
   calculateRequestApiCost,
-  setDynamicPricingCatalog,
-  setCustomPricingCatalog,
-  getDynamicPricingCatalog,
-  parseModelsDevPricingCatalog,
-  parseLiteLlmPricingCatalog,
-  mergePricingCatalogs,
   filterReleases,
   findReleaseAsset,
   compareVersions
 } = require('./meter-core');
 const { PROJECT_VERSION } = require('./modules-config');
-
-const PRICING_FEED_MODELS_DEV = 'https://models.dev/api.json';
-const PRICING_FEED_LITELLM = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
-const PRICING_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
-const PRICING_AUTO_RETRY_COOLDOWN_MS = 10 * 60 * 1000;
-
-let _lastPricingCacheSig = '';
-let _lastCustomPricingSig = '';
-let _lastPricingAutoAttemptMs = 0;
-let _activePricingSyncPromise = null;
-
-function resolvePricingStateDir(options = {}) {
-  if (options && typeof options.stateDir === 'string' && options.stateDir.trim()) {
-    return path.resolve(options.stateDir.trim());
-  }
-  const { getStateDir } = require('./asar-engine');
-  return getStateDir();
-}
-
-function getPricingCatalogCachePath(stateDir = null) {
-  return path.join(stateDir || resolvePricingStateDir(), 'pricing_catalog_cache.json');
-}
-
-function getCustomPricingPath(stateDir = null) {
-  return path.join(stateDir || resolvePricingStateDir(), 'custom_pricing.json');
-}
-
-function loadPersistedPricingCatalog(options = {}) {
-  // 测试运行环境（node --test）或隔离扫描未显式指定 stateDir 时，不读取宿主真实全局价格缓存，避免污染测试基线
-  const isIsolatedWithoutState = Boolean(
-    !options.stateDir && (
-      options.agDir ||
-      options.fs ||
-      options.hostFetcher ||
-      process.env.NODE_TEST_CONTEXT
-    )
-  );
-  if (isIsolatedWithoutState) return getDynamicPricingCatalog();
-  try {
-    const stateDir = resolvePricingStateDir(options);
-    const cachePath = getPricingCatalogCachePath(stateDir);
-    let cacheSig = `${cachePath}:missing`;
-    if (origFsMethods.existsSync(cachePath)) {
-      const st = origFsMethods.statSync(cachePath);
-      cacheSig = `${cachePath}:${st.size}:${st.mtimeMs}`;
-    }
-    if (cacheSig !== _lastPricingCacheSig) {
-      const prevSig = _lastPricingCacheSig;
-      _lastPricingCacheSig = cacheSig;
-      if (origFsMethods.existsSync(cachePath)) {
-        const readRes = safeReadJsonSync(cachePath, null);
-        const parsed = readRes && readRes.ok ? readRes.data : null;
-        if (parsed && typeof parsed === 'object' && parsed.models && typeof parsed.models === 'object') {
-          setDynamicPricingCatalog(parsed);
-        }
-      } else if (prevSig && !prevSig.endsWith(':missing')) {
-        setDynamicPricingCatalog(null);
-      }
-    }
-
-    const customPath = getCustomPricingPath(stateDir);
-    let customSig = `${customPath}:missing`;
-    if (origFsMethods.existsSync(customPath)) {
-      const st = origFsMethods.statSync(customPath);
-      customSig = `${customPath}:${st.size}:${st.mtimeMs}`;
-    }
-    if (customSig !== _lastCustomPricingSig) {
-      _lastCustomPricingSig = customSig;
-      if (origFsMethods.existsSync(customPath)) {
-        const readCustom = safeReadJsonSync(customPath, null);
-        const parsedCustom = readCustom && readCustom.ok ? readCustom.data : null;
-        if (parsedCustom && typeof parsedCustom === 'object') {
-          setCustomPricingCatalog(parsedCustom);
-        }
-      } else {
-        setCustomPricingCatalog({});
-      }
-    }
-  } catch { }
-  return getDynamicPricingCatalog();
-}
-
-async function fetchPricingFeedJson(urlStr, options = {}) {
-  if (typeof options.fetcher === 'function') {
-    return options.fetcher(urlStr);
-  }
-  let currentUrl = urlStr;
-  for (let hop = 0; hop <= 3; hop++) {
-    const res = await requestWithProxyTunnel(currentUrl, {
-      method: 'GET',
-      timeoutMs: Number(options.timeoutMs) || 12000,
-      maxBytes: 24 * 1024 * 1024,
-      stage: 'pricing_sync',
-      headers: {
-        'User-Agent': `AntigravityContextMeter/${PROJECT_VERSION}`,
-        'Accept': 'application/json',
-        'Accept-Encoding': 'identity'
-      },
-      ...(options.proxyUrl ? { proxyUrl: options.proxyUrl } : {})
-    });
-    if (res.status >= 300 && res.status < 400 && res.headers?.location && hop < 3) {
-      const nextUrl = new URL(res.headers.location, currentUrl);
-      if (nextUrl.protocol !== 'https:') {
-        throw new Error(`拒绝非 HTTPS 价格源重定向: ${nextUrl.protocol}`);
-      }
-      currentUrl = nextUrl.toString();
-      continue;
-    }
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    if (!res.json || typeof res.json !== 'object') {
-      throw new Error('返回内容不是有效 JSON');
-    }
-    return res.json;
-  }
-  throw new Error('价格源重定向次数过多');
-}
-
-function repriceUnpricedLedgerCallsUnlocked(agDir, resolvedLedgerPath, options = {}) {
-  let repricedCount = 0;
-  ledgerCacheByPath.delete(normalizeLedgerKey(resolvedLedgerPath));
-  const ledger = loadPricingLedger(agDir);
-  if (!ledger || ledger.__corrupted || ledger.__unreadable) return 0;
-  const calls = ledger.calls && typeof ledger.calls === 'object' ? ledger.calls : {};
-  let changed = false;
-  for (const [k, c] of Object.entries(calls)) {
-    if (!c || typeof c !== 'object') continue;
-    if (c.isPriced && !options.repriceAll) continue;
-    const calc = calculateRequestApiCost(c);
-    if (calc && calc.isPriced) {
-      const nextCost = calc.costUSD ?? 0;
-      if (!c.isPriced || c.modelKey !== calc.modelKey || Number(c.costUSD || 0) !== nextCost) {
-        calls[k] = {
-          ...c,
-          modelKey: calc.modelKey,
-          isPriced: true,
-          costUSD: nextCost
-        };
-        repricedCount++;
-        changed = true;
-      }
-    }
-  }
-  if (changed) {
-    savePricingLedger(ledger, agDir);
-    try { syncAccountLedgerPartitions(resolvedLedgerPath, calls); } catch { }
-  }
-  return repricedCount;
-}
-
-function repriceUnpricedLedgerCalls(customAgDir = null, options = {}) {
-  const agDir = customAgDir ? path.resolve(customAgDir) : resolvePrimaryGeminiDirs(options).agDir;
-  const ledgerPath = getPricingLedgerPath(agDir);
-  if (!origFsMethods.existsSync(ledgerPath)) return 0;
-  let repricedCount = 0;
-  try {
-    const resolvedLedgerPath = path.resolve(ledgerPath);
-    withFileLockSync(ledgerPath, () => {
-      repricedCount = repriceUnpricedLedgerCallsUnlocked(agDir, resolvedLedgerPath, options);
-    }, { timeoutMs: 4000 });
-  } catch { }
-  if (repricedCount > 0) {
-    cachedTokenHistoryAt = 0;
-  }
-  return repricedCount;
-}
-
-async function repriceUnpricedLedgerCallsAsync(customAgDir = null, options = {}) {
-  const agDir = customAgDir ? path.resolve(customAgDir) : resolvePrimaryGeminiDirs(options).agDir;
-  const ledgerPath = getPricingLedgerPath(agDir);
-  if (!origFsMethods.existsSync(ledgerPath)) return 0;
-  let repricedCount = 0;
-  try {
-    const resolvedLedgerPath = path.resolve(ledgerPath);
-    await withFileLockAsync(ledgerPath, () => {
-      repricedCount = repriceUnpricedLedgerCallsUnlocked(agDir, resolvedLedgerPath, options);
-    }, { timeoutMs: 4000 });
-  } catch { }
-  if (repricedCount > 0) {
-    cachedTokenHistoryAt = 0;
-  }
-  return repricedCount;
-}
-
-async function syncPricingCatalogAsync(options = {}) {
-  const isolated = Boolean(options.stateDir || options.agDir || options.fetcher);
-  if (!isolated && _activePricingSyncPromise) {
-    return _activePricingSyncPromise;
-  }
-  const run = (async () => {
-    const stateDir = resolvePricingStateDir(options);
-    const cachePath = getPricingCatalogCachePath(stateDir);
-    loadPersistedPricingCatalog({ stateDir });
-    const existing = getDynamicPricingCatalog();
-    const ttlMs = Number.isFinite(Number(options.ttlMs)) ? Number(options.ttlMs) : PRICING_CATALOG_TTL_MS;
-    if (!options.force && existing.modelCount > 0 && existing.fetchedAtMs > 0 && (Date.now() - existing.fetchedAtMs) < ttlMs) {
-      return {
-        ok: true,
-        cached: true,
-        skipped: true,
-        updatedAt: existing.updatedAt,
-        fetchedAtMs: existing.fetchedAtMs,
-        sources: existing.sources,
-        modelCount: existing.modelCount,
-        customCount: existing.customCount || 0,
-        repricedCount: 0
-      };
-    }
-
-    const modelsDevUrl = options.modelsDevUrl || PRICING_FEED_MODELS_DEV;
-    const liteLlmUrl = options.liteLlmUrl || PRICING_FEED_LITELLM;
-    const [rModelsDev, rLiteLlm] = await Promise.allSettled([
-      fetchPricingFeedJson(modelsDevUrl, options),
-      fetchPricingFeedJson(liteLlmUrl, options)
-    ]);
-
-    const errors = [];
-    const sources = [];
-    let mapModelsDev = null;
-    let mapLiteLlm = null;
-
-    if (rModelsDev.status === 'fulfilled') {
-      const parsed = parseModelsDevPricingCatalog(rModelsDev.value);
-      if (Object.keys(parsed).length > 0) {
-        mapModelsDev = parsed;
-        sources.push('models.dev');
-      } else {
-        errors.push('models.dev: 未解析到有效模型价目');
-      }
-    } else {
-      errors.push(`models.dev: ${sanitizeDiagnosticErrorText(rModelsDev.reason?.message || String(rModelsDev.reason || 'fetch_failed'))}`);
-    }
-
-    if (rLiteLlm.status === 'fulfilled') {
-      const parsed = parseLiteLlmPricingCatalog(rLiteLlm.value);
-      if (Object.keys(parsed).length > 0) {
-        mapLiteLlm = parsed;
-        sources.push('litellm');
-      } else {
-        errors.push('litellm: 未解析到有效模型价目');
-      }
-    } else {
-      errors.push(`litellm: ${sanitizeDiagnosticErrorText(rLiteLlm.reason?.message || String(rLiteLlm.reason || 'fetch_failed'))}`);
-    }
-
-    const mergedModels = mergePricingCatalogs(mapModelsDev, mapLiteLlm);
-    const modelCount = Object.keys(mergedModels).length;
-    if (modelCount === 0) {
-      return {
-        ok: false,
-        error: errors.join('；') || '所有价格源拉取失败',
-        errors,
-        sources: [],
-        modelCount: existing.modelCount || 0,
-        repricedCount: 0
-      };
-    }
-
-    const nowMs = Date.now();
-    const updatedAt = new Date(nowMs).toISOString();
-    const payload = {
-      schemaVersion: 1,
-      updatedAt,
-      fetchedAtMs: nowMs,
-      sources,
-      modelCount,
-      models: mergedModels
-    };
-    try {
-      fs.mkdirSync(stateDir, { recursive: true });
-      safeWriteJsonSync(cachePath, payload);
-      const st = origFsMethods.statSync(cachePath);
-      _lastPricingCacheSig = `${cachePath}:${st.size}:${st.mtimeMs}`;
-    } catch { }
-
-    setDynamicPricingCatalog(payload);
-    loadPersistedPricingCatalog({ stateDir });
-    const repricedCount = options.skipReprice ? 0 : await repriceUnpricedLedgerCallsAsync(options.agDir || null);
-    cachedTokenHistoryAt = 0;
-
-    return {
-      ok: true,
-      cached: false,
-      updatedAt,
-      fetchedAtMs: nowMs,
-      sources,
-      modelCount,
-      customCount: getDynamicPricingCatalog().customCount || 0,
-      repricedCount,
-      errors
-    };
-  })();
-
-  if (!isolated) {
-    _activePricingSyncPromise = run.finally(() => {
-      if (_activePricingSyncPromise === run) _activePricingSyncPromise = null;
-    });
-    return _activePricingSyncPromise;
-  }
-  return run;
-}
-
 
 let cachedPython = undefined;
 function resolvePython() {
@@ -3935,54 +3634,6 @@ function sanitizeAccountPlanEntry(entry, accountKey = 'default') {
   return out;
 }
 
-function sanitizeContextPreferenceEntry(raw, fallbackModelId = null) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const isProductScope = raw.scope === 'product' || (typeof raw.productKey === 'string' && raw.productKey.trim()) || (typeof fallbackModelId === 'string' && fallbackModelId.startsWith('product:'));
-  const rawModelId = isProductScope ? (raw.productKey || raw.modelId || fallbackModelId) : (raw.modelId || fallbackModelId);
-  if (!rawModelId || typeof rawModelId !== 'string') return null;
-  const stableKey = isProductScope
-    ? rawModelId.trim().toLowerCase()
-    : (resolveStableModelId(rawModelId) || rawModelId.trim().toLowerCase());
-  if (!stableKey) return null;
-
-  const modeRaw = String(raw.mode || 'default').trim().toLowerCase();
-  if (modeRaw !== 'default' && modeRaw !== 'fixed' && modeRaw !== 'dynamic') {
-    return null;
-  }
-
-  let limitTokens = null;
-  if (modeRaw === 'default') {
-    limitTokens = DEFAULT_CHECKPOINT_TOKENS;
-  } else if (modeRaw === 'fixed') {
-    const val = validateContextLimit(raw.limitTokens);
-    if (!val.ok) return null;
-    limitTokens = val.limitTokens;
-  }
-
-  const out = {
-    modelId: stableKey,
-    label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : String(rawModelId).trim(),
-    mode: modeRaw,
-    limitTokens,
-    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : new Date().toISOString()
-  };
-  if (isProductScope) {
-    out.scope = 'product';
-    out.productKey = stableKey;
-  }
-  return out;
-}
-
-function sanitizeContextPreferencesMap(rawMap) {
-  const out = {};
-  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
-  for (const [k, v] of Object.entries(rawMap)) {
-    const clean = sanitizeContextPreferenceEntry(v, k);
-    if (clean) out[clean.modelId] = clean;
-  }
-  return out;
-}
-
 function loadCustomPlanSettings(overridePathOrDir, options = {}) {
   const readOnly = Boolean(options?.readOnly);
   const p = getCustomPlanPath(overridePathOrDir);
@@ -3991,10 +3642,7 @@ function loadCustomPlanSettings(overridePathOrDir, options = {}) {
     updatedAt: '',
     lastAccount: 'default',
     accounts: {},
-    uiPreferences: {},
-    contextPreferences: {},
-    contextScopeMode: 'unified',
-    contextUnifiedPreference: { mode: 'default', limitTokens: null }
+    uiPreferences: {}
   };
   try {
     if (!fs.existsSync(p)) return def;
@@ -4036,29 +3684,13 @@ function loadCustomPlanSettings(overridePathOrDir, options = {}) {
     const uiPreferences = (raw.uiPreferences && typeof raw.uiPreferences === 'object' && !Array.isArray(raw.uiPreferences))
       ? { ...raw.uiPreferences }
       : {};
-    const contextPreferences = sanitizeContextPreferencesMap(raw.contextPreferences);
-
-    // 默认使用统一模式，但升级时若已保存非默认模型偏好则保留分别模式，不覆盖用户选择
-    let contextScopeMode = 'unified';
-    if (raw.contextScopeMode === 'per_model' || raw.contextScopeMode === 'unified') {
-      contextScopeMode = raw.contextScopeMode;
-    } else if (Object.keys(contextPreferences).length > 0) {
-      contextScopeMode = 'per_model';
-    }
-
-    const contextUnifiedPreference = raw.contextUnifiedPreference && typeof raw.contextUnifiedPreference === 'object'
-      ? (sanitizeContextPreferenceEntry({ ...raw.contextUnifiedPreference, modelId: 'unified' }) || { mode: 'default', limitTokens: null })
-      : { mode: 'default', limitTokens: null };
 
     return {
       version: raw.version || '1.1.0',
       updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
       lastAccount: typeof raw.lastAccount === 'string' ? raw.lastAccount : 'default',
       accounts,
-      uiPreferences,
-      contextPreferences,
-      contextScopeMode,
-      contextUnifiedPreference
+      uiPreferences
     };
   } catch {
     return def;
@@ -4135,7 +3767,6 @@ function resolveAccountCustomPlan(customSettingsAll, currentAccountKey) {
 const DEFAULT_VIEW_PREFS = Object.freeze({
   heatView: 'daily',
   modelUsagePeriodDays: 7,
-  speedRangeDays: '7',
   costScope: 'period',
   contextTrendMode: 'total',
   contextTrendGranularity: 'step',
@@ -4147,7 +3778,6 @@ const DEFAULT_VIEW_PREFS = Object.freeze({
 const VALID_VIEW_PREF_SETS = {
   heatView: new Set(['daily', 'weekly', 'monthly', 'yearly', 'cum']),
   modelUsagePeriodDays: new Set([7, 30]),
-  speedRangeDays: new Set(['1', '3', '5', '7', '30', 'all', 'custom']),
   costScope: new Set(['period', 'all']),
   contextTrendMode: new Set(['total', 'delta']),
   contextTrendGranularity: new Set(['step', 'turn']),
@@ -4156,7 +3786,7 @@ const VALID_VIEW_PREF_SETS = {
 };
 
 /**
- * 清洗并规范化视图默认偏好 9 字段（ELV-99），过滤非法取值并回退默认值
+ * 清洗并规范化视图默认偏好字段，过滤非法取值并回退默认值
  */
 function sanitizeDefaultViewPrefs(raw, fallbackSavedHeatView = null) {
   const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
@@ -4164,12 +3794,9 @@ function sanitizeDefaultViewPrefs(raw, fallbackSavedHeatView = null) {
     ? fallbackSavedHeatView
     : DEFAULT_VIEW_PREFS.heatView;
   const rawPeriod = Number(src.modelUsagePeriodDays);
-  const rawSpeed = src.speedRangeDays != null ? String(src.speedRangeDays) : '';
   return {
     heatView: VALID_VIEW_PREF_SETS.heatView.has(src.heatView) ? src.heatView : fbHeat,
     modelUsagePeriodDays: VALID_VIEW_PREF_SETS.modelUsagePeriodDays.has(rawPeriod) ? rawPeriod : DEFAULT_VIEW_PREFS.modelUsagePeriodDays,
-    speedRangeDays: VALID_VIEW_PREF_SETS.speedRangeDays.has(rawSpeed) && (rawSpeed !== 'custom' || parseSpeedDateRange(src.speedDateRange)) ? rawSpeed : DEFAULT_VIEW_PREFS.speedRangeDays,
-    ...(parseSpeedDateRange(src.speedDateRange) ? { speedDateRange: { start: src.speedDateRange.start, end: src.speedDateRange.end } } : {}),
     costScope: VALID_VIEW_PREF_SETS.costScope.has(src.costScope) ? src.costScope : DEFAULT_VIEW_PREFS.costScope,
     contextTrendMode: VALID_VIEW_PREF_SETS.contextTrendMode.has(src.contextTrendMode) ? src.contextTrendMode : DEFAULT_VIEW_PREFS.contextTrendMode,
     contextTrendGranularity: VALID_VIEW_PREF_SETS.contextTrendGranularity.has(src.contextTrendGranularity) ? src.contextTrendGranularity : DEFAULT_VIEW_PREFS.contextTrendGranularity,
@@ -4179,20 +3806,12 @@ function sanitizeDefaultViewPrefs(raw, fallbackSavedHeatView = null) {
   };
 }
 
-const VALID_COCKPIT_PRESETS = new Set(['cockpit', 'minimal', 'debug', 'speed_cost', 'collab']);
+const VALID_COCKPIT_PRESETS = new Set(['cockpit', 'minimal', 'speed_cost']);
 const VALID_COCKPIT_WIDGET_IDS = [
   'overview-kpi',
   'token-breakdown',
-  'request-cost',
   'timing-speed',
-  'trend-pulse',
-  'context-inspector',
-  'execution-trace',
-  'context-events',
-  'file-radar',
-  'command-audit',
-  'agent-collab',
-  'tech-drawer'
+  'trend-pulse'
 ];
 const VALID_COCKPIT_WIDGET_SET = new Set(VALID_COCKPIT_WIDGET_IDS);
 const VALID_COCKPIT_SPANS = new Set([4, 6, 8, 12]);
@@ -4204,16 +3823,8 @@ function sanitizeSessionCockpitLayout(raw, includePresets = true) {
   const defaultSpanById = {
     'overview-kpi': 12,
     'token-breakdown': 6,
-    'request-cost': 6,
     'timing-speed': 6,
-    'trend-pulse': 6,
-    'context-inspector': 6,
-    'execution-trace': 12,
-    'context-events': 6,
-    'file-radar': 6,
-    'command-audit': 12,
-    'agent-collab': 12,
-    'tech-drawer': 12
+    'trend-pulse': 6
   };
   const seen = new Set();
   const widgets = [];
@@ -4227,13 +3838,12 @@ function sanitizeSessionCockpitLayout(raw, includePresets = true) {
       const spanNum = Number(item.span);
       const customWidth = item.customWidth === true && Number.isInteger(spanNum) && spanNum >= 1 && spanNum <= 12;
       const span = customWidth || VALID_COCKPIT_SPANS.has(spanNum) ? spanNum : (defaultSpanById[id] || 12);
-      const height = VALID_COCKPIT_HEIGHTS.has(item.height) ? item.height : (id === 'tech-drawer' ? 'compact' : 'standard');
+      const height = VALID_COCKPIT_HEIGHTS.has(item.height) ? item.height : 'standard';
       const visible = typeof item.visible === 'boolean' ? item.visible : true;
       const rawPx = Number(item.customHeightPx ?? item.heightPx);
       const customHeightPx = Number.isFinite(rawPx) && rawPx >= 100
         ? Math.max(180, Math.min(680, Math.round(rawPx)))
         : null;
-      // P1-1：宿主侧同样透传自由缩放宽度，避免回灌时丢失
       const rawRatio = Number(item.widthRatio);
       const widthRatio = Number.isFinite(rawRatio) && rawRatio > 0 && rawRatio <= 1 ? rawRatio : null;
       widgets.push({ id, span, height, visible, customHeightPx, ...(customWidth ? { customWidth } : {}), ...(widthRatio != null ? { widthRatio } : {}) });
@@ -4247,7 +3857,7 @@ function sanitizeSessionCockpitLayout(raw, includePresets = true) {
       const spanNum = Number(raw.spans?.[id]);
       const span = VALID_COCKPIT_SPANS.has(spanNum) ? spanNum : (defaultSpanById[id] || 12);
       const hRaw = raw.heights?.[id];
-      const height = VALID_COCKPIT_HEIGHTS.has(hRaw) ? hRaw : (id === 'tech-drawer' ? 'compact' : 'standard');
+      const height = VALID_COCKPIT_HEIGHTS.has(hRaw) ? hRaw : 'standard';
       const rawPx = Number(raw.heightPx?.[id]);
       const customHeightPx = Number.isFinite(rawPx) && rawPx >= 100
         ? Math.max(180, Math.min(680, Math.round(rawPx)))
@@ -4258,16 +3868,13 @@ function sanitizeSessionCockpitLayout(raw, includePresets = true) {
 
   for (const id of VALID_COCKPIT_WIDGET_IDS) {
     if (!seen.has(id)) {
-      const widget = {
+      widgets.push({
         id,
         span: defaultSpanById[id] || 12,
-        height: id === 'tech-drawer' ? 'compact' : 'standard',
-        visible: id !== 'request-cost' || presetId === 'speed_cost',
+        height: 'standard',
+        visible: true,
         customHeightPx: null
-      };
-      const after = id === 'request-cost' && presetId === 'speed_cost' ? widgets.findIndex(w => w.id === 'token-breakdown') : -1;
-      if (after >= 0) widgets.splice(after + 1, 0, widget);
-      else widgets.push(widget);
+      });
     }
   }
 
@@ -4282,46 +3889,38 @@ function sanitizeSessionCockpitLayout(raw, includePresets = true) {
     if (w.customHeightPx != null) heightPx[w.id] = w.customHeightPx;
     if (!w.visible) hiddenIds.push(w.id);
   }
-
-  const result = {
-    version: 1,
-    presetId,
-    widgets,
-    order,
-    spans,
-    heights,
-    heightPx,
-    hiddenIds,
-    timingDiagExpanded: raw.timingDiagExpanded === true,
-    trendOverviewRibbon: raw.trendOverviewRibbon === true,
-    trendLatencyOverlay: raw.trendLatencyOverlay === true
-  };
-  const builtinPresetIds = ['cockpit', 'minimal', 'debug', 'speed_cost', 'collab'];
-  const customPresets = [];
-  const seenPresets = new Set();
-  if (includePresets && Array.isArray(raw.customPresets)) {
-    for (const item of raw.customPresets) {
-      const id = String(item?.id || '');
-      const name = String(item?.name || '').replace(/[（）()]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-      if (!/^custom-[\w-]{1,72}$/.test(id) || !name || seenPresets.has(id)) continue;
+  const result = { version: 1, presetId, widgets, order, spans, heights, heightPx, hiddenIds };
+  if (includePresets) {
+    const customPresets = [];
+    const presetIds = new Set();
+    for (const item of (Array.isArray(raw.customPresets) ? raw.customPresets : [])) {
+      if (!item || typeof item !== 'object' || customPresets.length >= 12) continue;
+      const id = String(item.id || '').trim().slice(0, 64);
+      const name = String(item.name || '').trim().slice(0, 60);
+      if (!id || !name || VALID_COCKPIT_PRESETS.has(id) || presetIds.has(id)) continue;
       const normalized = sanitizeSessionCockpitLayout(item, false);
-      seenPresets.add(id);
+      if (!normalized) continue;
+      presetIds.add(id);
       customPresets.push({ id, name, presetId: normalized.presetId, widgets: normalized.widgets });
     }
-    if (customPresets.length) result.customPresets = customPresets;
-    if (seenPresets.has(raw.activeCustomId)) result.activeCustomId = raw.activeCustomId;
-  }
-  if (includePresets) {
-    const validPresetIds = new Set([...builtinPresetIds, ...customPresets.map(p => p.id)]);
+    if (customPresets.length > 0) result.customPresets = customPresets;
+    const rawActiveCustom = typeof raw.activeCustomId === 'string'
+      ? raw.activeCustomId.trim()
+      : (typeof raw.activeCustomPresetId === 'string' ? raw.activeCustomPresetId.trim() : '');
+    if (rawActiveCustom && presetIds.has(rawActiveCustom)) {
+      result.activeCustomId = rawActiveCustom;
+    }
+    const builtinOrder = ['cockpit', 'minimal', 'speed_cost'];
+    const validOrderIds = new Set([...builtinOrder, ...customPresets.map(p => p.id)]);
     const seenOrder = new Set();
     const presetOrder = [];
-    for (const pid of (Array.isArray(raw.presetOrder) ? raw.presetOrder : [])) {
-      const s = typeof pid === 'string' ? pid.trim() : '';
-      if (!s || !validPresetIds.has(s) || seenOrder.has(s)) continue;
-      seenOrder.add(s);
-      presetOrder.push(s);
+    for (const rawOid of (Array.isArray(raw.presetOrder) ? raw.presetOrder : [])) {
+      const oid = typeof rawOid === 'string' ? rawOid.trim() : '';
+      if (!oid || !validOrderIds.has(oid) || seenOrder.has(oid)) continue;
+      seenOrder.add(oid);
+      presetOrder.push(oid);
     }
-    for (const bId of builtinPresetIds) {
+    for (const bId of builtinOrder) {
       if (!seenOrder.has(bId)) { seenOrder.add(bId); presetOrder.push(bId); }
     }
     for (const cp of customPresets) {
@@ -4332,32 +3931,27 @@ function sanitizeSessionCockpitLayout(raw, includePresets = true) {
   return result;
 }
 
+const VALID_TOPBAR_MODES = new Set(['full', 'compact', 'hidden']);
+const VALID_PANEL_DOCK_MODES = new Set(['popover', 'aux', 'page']);
+
 function getPluginSettings(options = {}) {
   const targetDir = typeof options === 'string'
     ? options
     : (options?.targetDir || options?.agDir || options?.stateDir);
   const settings = loadCustomPlanSettings(targetDir);
-  const email = options?.email || cachedTokenHistory?.planStatus?.email || null;
-  const customPlan = resolveAccountCustomPlan(settings, email);
   const uiPrefs = settings.uiPreferences || {};
-  const contextPreferences = settings.contextPreferences || {};
   const validDockPositions = new Set(['flow', 'compact', 'fixed', 'aux', 'page', 'hide']);
-  const validTopbarModes = new Set(['full', 'compact', 'hidden']);
-  const validPanelDockModes = new Set(['popover', 'aux', 'page']);
   const validQuotaWindowModes = new Set(['auto', '5h', 'weekly', 'both']);
-  const validPanelLanguages = new Set(['zh-CN', 'zh-TW', 'en']);
   const validQuickMenuStyles = new Set(['floating', 'topbar', 'bottombar', 'classic']);
   const defaultViewPrefs = sanitizeDefaultViewPrefs(uiPrefs.defaultViewPrefs, uiPrefs.savedHeatView);
-  const hasExplicitPanelLanguage = typeof uiPrefs.panelLanguage === 'string' && validPanelLanguages.has(uiPrefs.panelLanguage);
   const savedOrbPos = (uiPrefs.radialOrbPos && typeof uiPrefs.radialOrbPos === 'object'
     && Number.isFinite(Number(uiPrefs.radialOrbPos.x)) && Number.isFinite(Number(uiPrefs.radialOrbPos.y)))
     ? { x: Math.round(Number(uiPrefs.radialOrbPos.x)), y: Math.round(Number(uiPrefs.radialOrbPos.y)) }
     : null;
   const sessionCockpitLayout = sanitizeSessionCockpitLayout(uiPrefs.sessionCockpitLayout) || null;
 
-  // 正交双字段及无损旧字段映射
   const resolvedTopbarMode = (() => {
-    if (typeof uiPrefs.topbarMode === 'string' && validTopbarModes.has(uiPrefs.topbarMode)) {
+    if (typeof uiPrefs.topbarMode === 'string' && VALID_TOPBAR_MODES.has(uiPrefs.topbarMode)) {
       return uiPrefs.topbarMode;
     }
     if (uiPrefs.hideTopbar === true || uiPrefs.dockPosition === 'hide') return 'hidden';
@@ -4365,7 +3959,7 @@ function getPluginSettings(options = {}) {
     return 'full';
   })();
   const resolvedPanelDockMode = (() => {
-    if (typeof uiPrefs.panelDockMode === 'string' && validPanelDockModes.has(uiPrefs.panelDockMode)) {
+    if (typeof uiPrefs.panelDockMode === 'string' && VALID_PANEL_DOCK_MODES.has(uiPrefs.panelDockMode)) {
       return uiPrefs.panelDockMode;
     }
     if (uiPrefs.dockPosition === 'aux') return 'aux';
@@ -4387,11 +3981,7 @@ function getPluginSettings(options = {}) {
   })();
   return {
     ok: true,
-    customPlan,
     uiPreferences: uiPrefs,
-    contextPreferences,
-    contextScopeMode: settings.contextScopeMode || 'unified',
-    contextUnifiedPreference: settings.contextUnifiedPreference || { mode: 'default', limitTokens: null },
     savedHeatView: uiPrefs.savedHeatView || defaultViewPrefs.heatView,
     defaultViewPrefs,
     sessionCockpitLayout,
@@ -4414,14 +4004,11 @@ function getPluginSettings(options = {}) {
     floatingOrbHidden: !resolvedRadialOrbEnabled,
     radialOrbPos: savedOrbPos,
     quotaBadgeWindowMode: validQuotaWindowModes.has(uiPrefs.quotaBadgeWindowMode) ? uiPrefs.quotaBadgeWindowMode : 'auto',
-    panelLanguage: hasExplicitPanelLanguage ? uiPrefs.panelLanguage : 'zh-CN',
-    panelLanguageExplicit: hasExplicitPanelLanguage,
+    panelLanguage: 'zh-CN',
     showTurnFooterStats: uiPrefs.showTurnFooterStats !== false,
     showComposerQuotaSummary: uiPrefs.showComposerQuotaSummary === true,
     simplifiedModelPickerEnabled: uiPrefs.simplifiedModelPickerEnabled !== false,
-    nextPromptEnabled: uiPrefs.nextPromptEnabled === true,
     cliAccountEmail: uiPrefs.cliAccountEmail || null,
-    accounts: settings.accounts || {},
     updatedAt: settings.updatedAt || '',
     recoveredFromCorruption: Boolean(settings.recoveredFromCorruption)
   };
@@ -4435,89 +4022,11 @@ function savePluginSettings(payload = {}, options = {}) {
     ? options
     : (options?.targetDir || options?.agDir || options?.stateDir || payload?.targetDir || payload?.agDir || payload?.stateDir);
   const settings = loadCustomPlanSettings(targetDir);
-  const rawKey = payload.account || payload.email || cachedTokenHistory?.planStatus?.email || settings.lastAccount || 'default';
-  const key = String(rawKey).trim().toLowerCase() || 'default';
-
-  if (payload.clearPlan === true) {
-    delete settings.accounts[key];
-    if (key === 'default' || settings.lastAccount === key) {
-      delete settings.accounts['default'];
-      settings.lastAccount = 'default';
-    }
-  } else if (payload.customPlan && typeof payload.customPlan === 'object') {
-    // 账号隔离约束：新账号独立初始化，禁止从默认配置继承以避免跨账号数据污染
-    const prev = settings.accounts[key] || {};
-    const inputPlan = payload.customPlan;
-    const mergedRaw = {
-      ...prev,
-      ...inputPlan,
-      account: key,
-      updatedAt: new Date().toISOString()
-    };
-
-    // 兼容层双向同步：若更新了兼容字段（如 currency），同步更新规范字段，防止被 prev 中的旧规范字段覆盖
-    if (inputPlan.currency && !inputPlan.subscriptionCurrency) {
-      mergedRaw.subscriptionCurrency = inputPlan.currency;
-    }
-    if (inputPlan.subscriptionCurrency && !inputPlan.currency) {
-      mergedRaw.currency = inputPlan.subscriptionCurrency;
-    }
-    if (inputPlan.country && !inputPlan.accountRegion) {
-      mergedRaw.accountRegion = inputPlan.country;
-    }
-    if (inputPlan.accountRegion && !inputPlan.country) {
-      mergedRaw.country = inputPlan.accountRegion;
-    }
-    if (inputPlan.subscriptionRegion && !inputPlan.subscriptionCountry) {
-      mergedRaw.subscriptionCountry = inputPlan.subscriptionRegion;
-    }
-    if (inputPlan.subscriptionCountry && !inputPlan.subscriptionRegion) {
-      mergedRaw.subscriptionRegion = inputPlan.subscriptionCountry;
-      mergedRaw.region = inputPlan.subscriptionCountry;
-    }
-
-    // 传入 null 或空字符串时，从合并对象中删除对应字段
-    if (inputPlan.country === null || inputPlan.country === '' || inputPlan.accountRegion === null || inputPlan.accountRegion === '') {
-      delete mergedRaw.country;
-      delete mergedRaw.accountRegion;
-    }
-    if (inputPlan.subscriptionRegion === null || inputPlan.subscriptionRegion === '' || inputPlan.subscriptionCountry === null || inputPlan.subscriptionCountry === '' || inputPlan.region === null || inputPlan.region === '') {
-      delete mergedRaw.subscriptionRegion;
-      delete mergedRaw.subscriptionCountry;
-      delete mergedRaw.region;
-    }
-    if (inputPlan.currency === null || inputPlan.currency === '' || inputPlan.subscriptionCurrency === null || inputPlan.subscriptionCurrency === '') {
-      delete mergedRaw.currency;
-      delete mergedRaw.subscriptionCurrency;
-      delete mergedRaw.currencySymbol;
-    }
-    if (inputPlan.planTierOverride === null || inputPlan.planTierOverride === '' || String(inputPlan.planTierOverride).toLowerCase() === 'auto') {
-      delete mergedRaw.planTierOverride;
-    }
-    if (inputPlan.priceMode === 'preset' && (inputPlan.actualPricePaid === null || inputPlan.actualPricePaid === undefined || inputPlan.resetCustomPaid === true)) {
-      delete mergedRaw.actualPricePaid;
-      delete mergedRaw.customActualPrice;
-      mergedRaw.isZeroExtraCost = false;
-    }
-
-    const sanitized = sanitizeAccountPlanEntry(mergedRaw, key);
-    if (!sanitized) {
-      return { ok: false, error: '订阅设置格式无效' };
-    }
-    settings.accounts[key] = sanitized;
-    if (key === 'default') {
-      settings.accounts['default'] = { ...sanitized, account: 'default' };
-    } else {
-      settings.lastAccount = key;
-      settings.accounts['default'] = { ...sanitized, account: 'default' };
-    }
-  }
 
   const topLevelUiPrefs = {};
   if (typeof payload.savedHeatView === 'string' && payload.savedHeatView) {
     topLevelUiPrefs.savedHeatView = payload.savedHeatView;
   }
-  const validPanelLanguages = new Set(['zh-CN', 'zh-TW', 'en']);
   const validDockPositions = new Set(['flow', 'compact', 'fixed', 'aux', 'page', 'hide']);
   const validQuotaWindowModes = new Set(['auto', '5h', 'weekly', 'both']);
   const validQuickMenuStyles = new Set(['floating', 'topbar', 'bottombar', 'classic']);
@@ -4529,7 +4038,7 @@ function savePluginSettings(payload = {}, options = {}) {
     cachedUpdateCheck = null;
     cachedUpdateCheckAt = 0;
   }
-  if (typeof payload.topbarMode === 'string' && validTopbarModes.has(payload.topbarMode)) {
+  if (typeof payload.topbarMode === 'string' && VALID_TOPBAR_MODES.has(payload.topbarMode)) {
     topLevelUiPrefs.topbarMode = payload.topbarMode;
     topLevelUiPrefs.hideTopbar = payload.topbarMode === 'hidden';
     if (payload.topbarMode === 'compact') {
@@ -4538,7 +4047,7 @@ function savePluginSettings(payload = {}, options = {}) {
       topLevelUiPrefs.dockPosition = topLevelUiPrefs.panelDockMode === 'aux' ? 'aux' : (topLevelUiPrefs.panelDockMode === 'page' ? 'page' : 'flow');
     }
   }
-  if (typeof payload.panelDockMode === 'string' && validPanelDockModes.has(payload.panelDockMode)) {
+  if (typeof payload.panelDockMode === 'string' && VALID_PANEL_DOCK_MODES.has(payload.panelDockMode)) {
     topLevelUiPrefs.panelDockMode = payload.panelDockMode;
     if (payload.panelDockMode === 'aux') {
       topLevelUiPrefs.dockPosition = 'aux';
@@ -4553,7 +4062,6 @@ function savePluginSettings(payload = {}, options = {}) {
   }
   if (typeof payload.dockPosition === 'string' && validDockPositions.has(payload.dockPosition)) {
     topLevelUiPrefs.dockPosition = payload.dockPosition;
-    // 兼容映射到新字段
     if (payload.dockPosition === 'compact' || payload.dockPosition === 'fixed') {
       topLevelUiPrefs.topbarMode = 'compact';
       topLevelUiPrefs.panelDockMode = 'popover';
@@ -4605,8 +4113,8 @@ function savePluginSettings(payload = {}, options = {}) {
   if (typeof payload.quotaBadgeWindowMode === 'string' && validQuotaWindowModes.has(payload.quotaBadgeWindowMode)) {
     topLevelUiPrefs.quotaBadgeWindowMode = payload.quotaBadgeWindowMode;
   }
-  if (typeof payload.panelLanguage === 'string' && validPanelLanguages.has(payload.panelLanguage)) {
-    topLevelUiPrefs.panelLanguage = payload.panelLanguage;
+  if (payload.panelLanguage !== undefined) {
+    topLevelUiPrefs.panelLanguage = 'zh-CN';
   }
   if (typeof payload.showTurnFooterStats === 'boolean') {
     topLevelUiPrefs.showTurnFooterStats = payload.showTurnFooterStats;
@@ -4616,9 +4124,6 @@ function savePluginSettings(payload = {}, options = {}) {
   }
   if (typeof payload.simplifiedModelPickerEnabled === 'boolean') {
     topLevelUiPrefs.simplifiedModelPickerEnabled = payload.simplifiedModelPickerEnabled;
-  }
-  if (typeof payload.nextPromptEnabled === 'boolean') {
-    topLevelUiPrefs.nextPromptEnabled = payload.nextPromptEnabled;
   }
   if (typeof payload.cliAccountEmail === 'string') {
     topLevelUiPrefs.cliAccountEmail = payload.cliAccountEmail.trim() || null;
@@ -4676,8 +4181,8 @@ function savePluginSettings(payload = {}, options = {}) {
       || incomingUiPrefs.autoCompactThreshold < 50 || incomingUiPrefs.autoCompactThreshold > 99)) {
       return { ok: false, error: '自动压缩阈值必须为 50 到 99 的整数' };
     }
-    if (incomingUiPrefs.panelLanguage !== undefined && !validPanelLanguages.has(incomingUiPrefs.panelLanguage)) {
-      delete incomingUiPrefs.panelLanguage;
+    if (incomingUiPrefs.panelLanguage !== undefined) {
+      incomingUiPrefs.panelLanguage = 'zh-CN';
     }
     if (incomingUiPrefs.defaultViewPrefs && !topLevelUiPrefs.defaultViewPrefs) {
       incomingUiPrefs.defaultViewPrefs = sanitizeDefaultViewPrefs(incomingUiPrefs.defaultViewPrefs, incomingUiPrefs.savedHeatView || settings.uiPreferences?.savedHeatView);
@@ -4701,89 +4206,6 @@ function savePluginSettings(payload = {}, options = {}) {
     settings.uiPreferences = nextUi;
   }
 
-  if (!settings.contextPreferences || typeof settings.contextPreferences !== 'object') {
-    settings.contextPreferences = {};
-  }
-
-  if (Array.isArray(payload.clearContextPreferences)) {
-    for (const rawKey of payload.clearContextPreferences) {
-      if (typeof rawKey !== 'string' || !rawKey.trim()) continue;
-      const kNorm = rawKey.trim().toLowerCase();
-      delete settings.contextPreferences[kNorm];
-      const resolvedK = resolveStableModelId(rawKey);
-      if (resolvedK) delete settings.contextPreferences[resolvedK];
-    }
-  }
-
-  if (payload.clearContextPreference === true) {
-    const rawTargetModel = payload.productKey || payload.modelId || payload.contextPreference?.productKey || payload.contextPreference?.modelId;
-    if (!rawTargetModel || typeof rawTargetModel !== 'string' || !rawTargetModel.trim()) {
-      return { ok: false, error: '恢复模型默认偏好时缺少模型标识' };
-    }
-    const trimmed = rawTargetModel.trim().toLowerCase();
-    delete settings.contextPreferences[trimmed];
-    if (!trimmed.startsWith('product:')) {
-      const stableKey = resolveStableModelId(rawTargetModel);
-      if (stableKey) delete settings.contextPreferences[stableKey];
-    }
-  } else if (payload.contextPreference !== undefined) {
-    const cp = payload.contextPreference;
-    if (!cp || typeof cp !== 'object' || Array.isArray(cp)) {
-      return { ok: false, error: '无效的模型上下文偏好参数格式' };
-    }
-    const isProd = cp.scope === 'product' || (typeof cp.productKey === 'string' && cp.productKey.trim());
-    const idField = isProd ? (cp.productKey || cp.modelId) : cp.modelId;
-    if (!idField || typeof idField !== 'string' || !idField.trim()) {
-      return { ok: false, error: '按模型保存偏好时必须提供模型标识' };
-    }
-    const modeRaw = String(cp.mode || 'default').trim().toLowerCase();
-    if (modeRaw !== 'default' && modeRaw !== 'fixed' && modeRaw !== 'dynamic') {
-      return { ok: false, error: `不支持的上下文偏好模式: ${cp.mode}` };
-    }
-    if (modeRaw === 'fixed') {
-      const valCheck = validateContextLimit(cp.limitTokens);
-      if (!valCheck.ok) {
-        return { ok: false, error: valCheck.error };
-      }
-    }
-    const sanitizedPref = sanitizeContextPreferenceEntry({
-      ...cp,
-      modelId: idField,
-      mode: modeRaw,
-      updatedAt: new Date().toISOString()
-    });
-    if (!sanitizedPref) {
-      return { ok: false, error: '模型上下文偏好参数校验失败' };
-    }
-    if (Array.isArray(cp.clearLegacyKeys)) {
-      for (const lk of cp.clearLegacyKeys) {
-        if (typeof lk !== 'string' || !lk.trim()) continue;
-        delete settings.contextPreferences[lk.trim().toLowerCase()];
-        const rk = resolveStableModelId(lk);
-        if (rk) delete settings.contextPreferences[rk];
-      }
-    }
-    settings.contextPreferences[sanitizedPref.modelId] = sanitizedPref;
-  }
-
-  if (payload.contextScopeMode === 'unified' || payload.contextScopeMode === 'per_model') {
-    settings.contextScopeMode = payload.contextScopeMode;
-  }
-  if (payload.contextUnifiedPreference !== undefined) {
-    if (payload.contextUnifiedPreference === null) {
-      delete settings.contextUnifiedPreference;
-    } else if (typeof payload.contextUnifiedPreference === 'object') {
-      const sanitizedUnified = sanitizeContextPreferenceEntry({
-        ...payload.contextUnifiedPreference,
-        modelId: 'unified',
-        updatedAt: new Date().toISOString()
-      });
-      if (sanitizedUnified) {
-        settings.contextUnifiedPreference = sanitizedUnified;
-      }
-    }
-  }
-
   delete settings.recoveredFromCorruption;
   settings.updatedAt = new Date().toISOString();
   const writeRes = saveCustomPlanSettingsDetailed(settings, targetDir);
@@ -4791,58 +4213,16 @@ function savePluginSettings(payload = {}, options = {}) {
     return { ok: false, error: writeRes.error || '配置落盘失败' };
   }
 
-  const activeCustom = resolveAccountCustomPlan(settings, key === 'default' ? null : key);
-  const baseLive = cachedTokenHistory?.rawPlanStatus || cachedTokenHistory?.planStatus || null;
-  const effectivePlanStatus = resolveEffectivePlanStatus(baseLive, activeCustom, {
-    cachedLivePlan: baseLive,
-    currentEmail: key === 'default' ? (baseLive?.email || null) : key
-  });
-
-  // 同步更新内存缓存与 v2 归档中的 planStatus，确保刷新或重启即刻一致
   if (!targetDir && cachedTokenHistory) {
-    cachedTokenHistory.planStatus = effectivePlanStatus;
-    cachedTokenHistory.customPlanSettings = activeCustom;
     cachedTokenHistory.uiPreferences = settings.uiPreferences;
-  }
-  let archiveSyncWarning = null;
-  let archiveSynced = false;
-  try {
-    const home = process.env.USERPROFILE || os.homedir();
-    const agDir = targetDir && !targetDir.endsWith('.json') ? targetDir : (process.env.AG_DIR || path.join(home, '.gemini', 'antigravity'));
-    const archivePathV2 = path.join(agDir, 'token_usage_archive_v2.json');
-    if (fs.existsSync(archivePathV2)) {
-      const readRes = safeReadJsonSync(archivePathV2, null);
-      if (readRes.ok && readRes.data && typeof readRes.data === 'object') {
-        const v2Raw = { ...readRes.data };
-        v2Raw.planStatus = effectivePlanStatus;
-        v2Raw.customPlanSettings = activeCustom;
-        const writeArch = safeWriteJsonSync(archivePathV2, v2Raw);
-        if (!writeArch.ok) {
-          archiveSyncWarning = writeArch.error || '写入 v2 归档文件失败';
-        } else {
-          archiveSynced = true;
-        }
-      } else if (readRes.corrupted) {
-        archiveSyncWarning = 'v2 归档文件内容已损坏，已阻止回写覆盖以保护原始数据';
-      }
-    }
-  } catch (err) {
-    archiveSyncWarning = err?.message || '同步派生归档时发生未知异常';
   }
 
   return {
     ok: true,
-    partial: archiveSyncWarning !== null,
-    warning: archiveSyncWarning ? `主配置已保存，但派生归档同步失败: ${archiveSyncWarning}` : undefined,
-    archiveSynced,
     path: writeRes.path,
     savedAt: settings.updatedAt,
-    customPlan: activeCustom,
-    planStatus: effectivePlanStatus,
-    uiPreferences: settings.uiPreferences,
-    contextPreferences: settings.contextPreferences || {},
-    contextScopeMode: settings.contextScopeMode || 'unified',
-    contextUnifiedPreference: settings.contextUnifiedPreference || null
+    planStatus: cachedTokenHistory?.planStatus || null,
+    uiPreferences: settings.uiPreferences
   };
 }
 
@@ -5885,16 +5265,6 @@ async function discoverWslGeminiDirsAsync(options = {}) {
     return { distros: [], roots: [], desktopDirs: [], cliDirs: [], skippedRoots: [] };
   }
   const hasCustomOverride = Boolean(options.fs || options.wslDistros || options.wslProbeFn || options.wslProbeTimeoutMs);
-  loadPersistedPricingCatalog(options);
-  const isRuntimeHostScan = !options.agDir && !options.fs && !options.hostFetcher && !process.env.NODE_TEST_CONTEXT;
-  if (isRuntimeHostScan) {
-    const cat = getDynamicPricingCatalog();
-    const isCatalogStale = !cat.fetchedAtMs || (Date.now() - cat.fetchedAtMs) >= PRICING_CATALOG_TTL_MS;
-    if (isCatalogStale && (Date.now() - _lastPricingAutoAttemptMs) >= PRICING_AUTO_RETRY_COOLDOWN_MS) {
-      _lastPricingAutoAttemptMs = Date.now();
-      void syncPricingCatalogAsync({ force: false }).catch(() => { });
-    }
-  }
   const scopeKey = getEffectiveScanScopeKey(options);
   if (!hasCustomOverride && !options.force && wslDiscoveryCache.value && wslDiscoveryCache.scopeKey === scopeKey && (Date.now() - wslDiscoveryCache.at) < WSL_DISCOVERY_CACHE_TTL_MS) {
     return wslDiscoveryCache.value;
@@ -7381,12 +6751,7 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
 
   const customSettingsAll = loadCustomPlanSettings(agDir, { readOnly: Boolean(options.readOnly) });
   const currentAccountKey = livePlanStatus?.email || archiveV2.planStatus?.email || null;
-  const currentCustom = resolveAccountCustomPlan(customSettingsAll, currentAccountKey);
-
-  const effectivePlanStatus = resolveEffectivePlanStatus(livePlanStatus, currentCustom, {
-    cachedLivePlan: archiveV2.planStatus,
-    currentEmail: currentAccountKey
-  });
+  const effectivePlanStatus = livePlanStatus;
 
   // 加载可用于历史补扫归属校验的账号活跃时段（仅在使用默认宿主目录或显式传入时读取，隔离测试不读宿主真实账号）
   let sessionWindowsForHistory = Array.isArray(extraContext.accountSessions)
@@ -8651,7 +8016,6 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
     speedRecords,
     recentRequestLogs,
     crossSessionInsights,
-    dynamicPricingCatalog: getDynamicPricingCatalog(),
     cascadeModelConfigs: compactModelConfigs,
     modelCapabilitiesById: livePlanStatus?.availableModelDetails || null,
     currentPeriod: {
@@ -8679,7 +8043,6 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
     },
     planStatus: effectivePlanStatus,
     rawPlanStatus: livePlanStatus,
-    customPlanSettings: currentCustom,
     uiPreferences: customSettingsAll.uiPreferences || {},
     costEstimate,
     costEstimateCurrentMonth,
@@ -10072,10 +9435,6 @@ function collectTokenHistory(options = {}) {
 }
 
 // ============================================================================
-// 一键启动 CLI 模式已抽离至 meter-cli-launcher.js，当前文件保持完全兼容导出
-// ============================================================================
-
-// ============================================================================
 // 在线更新模块 (GitHub Releases 探测、SHA-256 校验与零依赖热安装)
 // ============================================================================
 
@@ -10208,8 +9567,8 @@ function requestGithubUrl(rawUrl, options = {}) {
         host: parsedUrl.hostname,
         port: Number(parsedUrl.port) || 443,
         proxySource: willUseProxyTunnel
-          ? 'plugin_config'
-          : (bypassMatched ? 'plugin_bypass' : (options.useProxy === false ? 'disabled' : 'direct')),
+          ? 'env_proxy'
+          : (bypassMatched ? 'env_bypass' : (options.useProxy === false ? 'disabled' : 'direct')),
         proxyProtocol: parsedProxy?.ok ? parsedProxy.protocol : 'direct',
         proxyEndpoint: (pluginProxyConfigured && !bypassMatched) ? redactProxyUrl(proxyInfo.httpProxy) : null,
         bypassMatched,
@@ -10999,24 +10358,13 @@ const LIVE_RUNTIME_FILES = [
   'meter-collector.js',
   'meter-storage.js',
   'meter-proxy.js',
-  'meter-cli-launcher.js',
-  'meter-cli-monitor.js',
-  'meter-cli-adapter.js',
-  'meter-cli-companion.js',
-  'meter-cli-ui.js',
   'meter-rehydrate.js',
-  'meter-context-unlock.js',
-  'meter-enhance.js',
-  'meter-accounts.js',
-  'meter-next-prompt.js',
   'macos-binary-utils.js',
   'attachment_scan.py',
   'asar-engine.js',
   'modules-config.js',
   'modular-installer.js',
-  'rehydrate/rehydrate_after_compact.py',
-  'i18n/zh-CN.json',
-  'i18n/i18n-runtime.js'
+  'rehydrate/rehydrate_after_compact.py'
 ];
 
 function getLiveRuntimeDir(customStateDir = null) {
@@ -11800,12 +11148,6 @@ module.exports = {
   isSyntheticCall,
   quarantineSyntheticCalls,
   getCustomPlanPath,
-  getPricingCatalogCachePath,
-  getCustomPricingPath,
-  loadPersistedPricingCatalog,
-  repriceUnpricedLedgerCalls,
-  repriceUnpricedLedgerCallsAsync,
-  syncPricingCatalogAsync,
   sanitizeAccountPlanEntry,
   loadCustomPlanSettings,
   saveCustomPlanSettings,
@@ -11818,12 +11160,6 @@ module.exports = {
   DEFAULT_VIEW_PREFS,
   sanitizeDefaultViewPrefs,
   sanitizeSessionCockpitLayout,
-  sanitizeContextPreferenceEntry,
-  resolveCliExecutable,
-  resolveCliWorkspace,
-  buildCliProxyEnv,
-  launchCliSession,
-  SUBSCRIPTION_ACQUISITION_PRESETS,
   checkUpdateAsync,
   applyUpdateAsync,
   getStagedLiveRuntime,
@@ -11845,11 +11181,5 @@ module.exports = {
   resolveNodeRuntime,
   OFFICIAL_REPO,
   openHttpConnectTunnel,
-  openSocks5Tunnel,
-  getContextUnlockStatus,
-  applyContextUnlock,
-  applyContextUnlockAsync,
-  restoreContextUnlock,
-  restoreContextUnlockAsync,
-  CONTEXT_UNLOCK_AUTHOR
+  openSocks5Tunnel
 };

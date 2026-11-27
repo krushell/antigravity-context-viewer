@@ -622,11 +622,6 @@ test('渲染器与全链路集成：顶栏入口、三时间分列、切换/浏�
   assert.equal(carbonView.activeStatus, 'no_permission');
   assert.equal(h.elements.get('quota-badge-val').textContent, '无权限');
 
-  // 切到英文语言 -> 状态文字动态切换
-  await api.setPanelLanguage('en', { persist: false });
-  assert.equal(h.elements.get('quota-badge-val').textContent, 'No Access');
-  await api.setPanelLanguage('zh-CN', { persist: false });
-
   // 打开面板按需触发 1 次同步；先完结在途请求后再测连点刷新严格去重
   api.showQuotaPanelForTest(true);
   assert.equal(h.elements.get('panel-quota').hidden, false);
@@ -708,18 +703,11 @@ test('桥接通道与安全边界：preload 暴露 getQuota，main IPC 校验来
   assert.match(liveHostSrc, /req\.url === '\/quota'/);
 });
 
-test('PR #66 加固：额度 IPC 拒绝渲染进程伪造 origin/userStatus 且 401 失败不覆盖有效账号快照', async (t) => {
+test('PR #66 加固：额度 IPC 拒绝渲染进程伪造 origin/userStatus 且 401 失败准确返回', async (t) => {
   const { registerMeterIpcHandlers } = require('./meter-main');
   const handlers = new Map();
   registerMeterIpcHandlers({ handle: (channel, handler) => handlers.set(channel, handler) });
   const getQuota = handlers.get('context-meter:get-quota');
-  const syncActiveHostQuotaSnapshot = t.mock.fn();
-  const detectCurrentActiveAccount = t.mock.fn(async () => ({ email: 'fallback@example.com' }));
-  t.mock.method(require('./meter-accounts'), 'getSharedAccountsManager', () => ({
-    syncActiveHostQuotaSnapshot,
-    detectCurrentActiveAccount,
-    getOverviewState: () => ({})
-  }));
   const { userStatusRes, quotaSummaryRes } = buildRealistic2321Fixtures();
   const observedOrigins = [];
   let forceUnauthorized = false;
@@ -745,14 +733,11 @@ test('PR #66 加固：额度 IPC 拒绝渲染进程伪造 origin/userStatus 且 
   assert.equal(okRes.ok, true);
   assert.equal(okRes.data.ok, true);
   assert.deepEqual(observedOrigins, [{ origin, hasFakeUserStatus: false }]);
-  assert.equal(syncActiveHostQuotaSnapshot.mock.callCount(), 1);
-  assert.equal(syncActiveHostQuotaSnapshot.mock.calls[0].arguments[1], 'real-quota@example.com');
 
   forceUnauthorized = true;
   const failRes = await getQuota(event, { force: true });
   assert.equal(failRes.ok, true);
   assert.equal(failRes.data.ok, false);
-  assert.equal(syncActiveHostQuotaSnapshot.mock.callCount(), 1, '刷新失败时不得覆盖已有账号快照');
   await assert.rejects(getQuota({ ...event, senderFrame: { url: frame.url } }), /仅允许本机主聊天窗口/);
 });
 
@@ -765,7 +750,8 @@ test('顶栏入口顺序、独立弹窗锚点、防底裁切 maxHeight 与 Notic
   const idxCli = tpl.indexOf('id="badge-cli"');
   const idxOverflow = tpl.indexOf('id="badge-overflow"');
   assert.ok(idxQuota > 0 && idxQuota < idxBadge, '额度入口必须位于工具组最左侧');
-  assert.ok(idxBadge < idxSpeed && idxSpeed < idxTokens && idxTokens < idxCli && idxCli < idxOverflow);
+  assert.equal(idxCli, -1, '顶栏已移除一键启动 CLI 按钮');
+  assert.ok(idxBadge < idxSpeed && idxSpeed < idxTokens && idxTokens < idxOverflow);
   const betweenBadgeAndSpeed = tpl.slice(idxBadge, idxSpeed);
   assert.equal(betweenBadgeAndSpeed.includes('badge-quota'), false, '上下文与速度必须紧邻，不能被额度入口隔开');
   assert.equal(tpl.includes('id="quota-usage-tip"'), false, 'v0.8.9 精简应移除冗余 quota-usage-tip 占位');
@@ -1773,371 +1759,6 @@ test('额度进度条充能动画：prefers-reduced-motion 降级为静态成功
   api.dispose();
 });
 
-test('模型列表与下拉小额度圆环联动：同池共享状态一致、无权限/仅历史准确区分且点击上下文行为不变', async () => {
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  const f5h = new Date(nowMs + 4 * 3600000).toISOString();
-  const fWeek = new Date(nowMs + 3 * 86400000).toISOString();
-  const fArgon = new Date(nowMs + 5 * 86400000).toISOString();
-  const { userStatusRes, quotaSummaryRes } = buildRealistic2321Fixtures(nowIso, f5h, fWeek, fArgon);
-  const h = createQuotaRendererHarness();
-  for (const req of h.quotaRequests) {
-    req.resolve({ ok: false, error: 'init-noop' });
-  }
-  await h.flush();
-
-  const api = h.sandbox.__AGContextMeter;
-  api.setContextLatestForTest(
-    { model: 'Gemini 4 Hydrogen (High)', modelId: 'MODEL_PLACEHOLDER_M28', actual: 1000, budget: 256000 },
-    userStatusRes.userStatus.cascadeModelConfigData.clientModelConfigs
-  );
-  // 注入一条仅历史记录模型，验证非当前账号目录模型标为 unknown 而不误报耗尽
-  api.setSpeedRecordsForTest([{ model: 'Claude Opus 4.6 (Thinking)', modelId: 'claude-opus-4-6-thinking', tps: 50, duration: 2 }]);
-  api.setContextScopeModeForTest('per_model');
-  api.setQuotaSnapshotForTest({
-    accountScopeKey: 'acct_model_list_rings',
-    fetchedAtMs: nowMs,
-    userStatusRes,
-    quotaSummaryRes
-  }, nowMs);
-  api.switchContextTabForTest('models');
-  await h.flush();
-
-  const collectRowChips = () => {
-    const out = [];
-    const listEl = h.elements.get('ctx-model-list');
-    for (const grp of (listEl.children || [])) {
-      for (const row of (grp.children || []).slice(1)) {
-        const pKey = row.getAttribute('data-product-key');
-        const left = (row.children || []).find(c => c.className === 'ctx-product-row-left');
-        const nameText = String((left?.children || [])[0]?.textContent || '');
-        const right = (row.children || []).find(c => c.className === 'ctx-product-row-right');
-        const chip = (right?.children || []).find(c => String(c.className || '').includes('ctx-model-quota-chip'));
-        const valSpan = (right?.children || []).find(c => String(c.className || '').includes('ctx-product-row-val'));
-        const svg = (chip?.children || [])[0];
-        const fill = (svg?.children || [])[1];
-        out.push({ pKey, nameText, row, chip, valSpan, fill });
-      }
-    }
-    return out;
-  };
-
-  const rows = collectRowChips();
-  assert.ok(rows.length >= 5, '模型列表应渲染全部产品行');
-
-  const byLabel = namePart => rows.find(r => r.nameText.toLowerCase().includes(namePart.toLowerCase()));
-  const hydrogen = byLabel('hydrogen');
-  const flash38 = byLabel('flash');
-  const claudeOpus = byLabel('opus 5.5');
-  const claudeSonnet = byLabel('sonnet 5.5');
-  const gptOss = byLabel('gpt-oss');
-  const carbon = byLabel('carbon');
-  const histOpus = byLabel('opus 4.6');
-
-  assert.ok(hydrogen && flash38 && claudeOpus && claudeSonnet && gptOss && carbon && histOpus);
-
-  const chipText = chip => String((chip?.children || []).find(c => c.className === 'ctx-model-quota-val')?.textContent || chip?.textContent || '');
-
-  // 同属 Gemini 主池：百分比与状态一致 (45% available)
-  assert.equal(hydrogen.chip.getAttribute('data-quota-state'), 'available');
-  assert.equal(flash38.chip.getAttribute('data-quota-state'), 'available');
-  assert.equal(chipText(hydrogen.chip), '45%');
-  assert.equal(chipText(flash38.chip), '45%');
-  assert.equal(hydrogen.chip.getAttribute('data-pool-key'), flash38.chip.getAttribute('data-pool-key'));
-  assert.ok(hydrogen.row.title.includes('45%') && hydrogen.row.title.includes('重置'));
-
-  // 同属 3P 池：极小非零精度 (0.1% low)，且圆环具有可见弧段（offset < 周长）
-  for (const item of [claudeOpus, claudeSonnet, gptOss]) {
-    assert.equal(item.chip.getAttribute('data-quota-state'), 'low');
-    assert.equal(chipText(item.chip), '0.1%');
-    const offset = Number(item.fill.getAttribute('stroke-dashoffset'));
-    assert.ok(Number.isFinite(offset) && offset < 34.56, '0.1% 仍应保留最小可见弧段');
-  }
-
-  // Gemini 4 Carbon：无权限，绝不标成 0% 耗尽
-  assert.equal(carbon.chip.getAttribute('data-quota-state'), 'no_permission');
-  assert.equal(chipText(carbon.chip), '无权限');
-  assert.equal(carbon.fill.getAttribute('stroke-dasharray'), '0 34.56');
-
-  // 仅历史记录模型：标为未知与虚线弧段
-  assert.equal(histOpus.chip.getAttribute('data-quota-state'), 'unknown');
-  assert.equal(chipText(histOpus.chip), '未知');
-  assert.equal(histOpus.fill.getAttribute('stroke-dasharray'), '8 26.56');
-
-  // 下拉菜单预渲染项同样包含小额度圆环芯片且悬浮包含池与重置信息
-  const dropdownMenu = h.elements.get('ctx-model-dropdown-menu');
-  const dropdownList = (dropdownMenu.children || [])[1];
-  const dropdownItems = (dropdownList?.children || []).filter(c => String(c.className || '').includes('ag-dropdown-item'));
-  assert.ok(dropdownItems.length >= 5);
-  const ddCarbon = dropdownItems.find(it => it.getAttribute('data-value') === carbon.row.getAttribute('data-product-key'));
-  assert.ok(ddCarbon && ddCarbon.title.includes('无权限'));
-
-  // 原有模型行点击交互与上下文卡片正常保留，且详情卡顶部插槽同步展示小圆环
-  claudeOpus.row.click();
-  await h.flush();
-  assert.equal(api.getContextPreferencesState().selectedProductKey, claudeOpus.row.getAttribute('data-product-key'));
-  const cardSlot = h.elements.get('ctx-card-quota-slot');
-  assert.equal(cardSlot.hidden, false);
-  assert.equal(cardSlot.children[0].getAttribute('data-quota-state'), 'low');
-  assert.equal(chipText(cardSlot.children[0]), '0.1%');
-  assert.ok(['512K', '默认', '自定义', '1M'].some(k => claudeOpus.valSpan.textContent.length > 0));
-
-  api.dispose();
-});
-
-test('模型列表小额度圆环同步与异常隔离：刷新变更/耗尽/错误/过期联动更新且不新增独立轮询', async () => {
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  const f5h = new Date(nowMs + 4 * 3600000).toISOString();
-  const fWeek = new Date(nowMs + 3 * 86400000).toISOString();
-  const fArgon = new Date(nowMs + 5 * 86400000).toISOString();
-  const { userStatusRes, quotaSummaryRes } = buildRealistic2321Fixtures(nowIso, f5h, fWeek, fArgon);
-  const h = createQuotaRendererHarness();
-  for (const req of h.quotaRequests) {
-    req.resolve({ ok: false, error: 'init-noop' });
-  }
-  await h.flush();
-
-  let resolveNextRpc = null;
-  h.sandbox.window.contextMeterAPI = {
-    scan: () => new Promise(() => { }),
-    getQuota: () => new Promise(resolve => { resolveNextRpc = resolve; })
-  };
-
-  const api = h.sandbox.__AGContextMeter;
-  api.setContextLatestForTest(
-    { model: 'Gemini 4 Hydrogen (High)', modelId: 'MODEL_PLACEHOLDER_M28', actual: 1000, budget: 256000 },
-    userStatusRes.userStatus.cascadeModelConfigData.clientModelConfigs
-  );
-  api.setContextScopeModeForTest('per_model');
-  api.setQuotaSnapshotForTest({
-    accountScopeKey: 'acct_model_sync_rings',
-    fetchedAtMs: nowMs,
-    userStatusRes,
-    quotaSummaryRes
-  }, nowMs);
-  api.switchContextTabForTest('models');
-  await h.flush();
-
-  const timersBefore = h.scheduledTimeouts.length;
-  const listEl = h.elements.get('ctx-model-list');
-  const findChipByPart = part => {
-    for (const grp of (listEl.children || [])) {
-      for (const row of (grp.children || []).slice(1)) {
-        const left = (row.children || []).find(c => c.className === 'ctx-product-row-left');
-        const nameText = String((left?.children || [])[0]?.textContent || '').toLowerCase();
-        if (nameText.includes(part.toLowerCase())) {
-          const right = (row.children || []).find(c => c.className === 'ctx-product-row-right');
-          return (right?.children || []).find(c => String(c.className || '').includes('ctx-model-quota-chip'));
-        }
-      }
-    }
-    return null;
-  };
-
-  const chipText = chip => String((chip?.children || []).find(c => c.className === 'ctx-model-quota-val')?.textContent || chip?.textContent || '');
-  const hydrogenChipBefore = findChipByPart('hydrogen');
-  const flashChipBefore = findChipByPart('flash');
-  const claudeChipBefore = findChipByPart('opus 5.5');
-  const gptChipBefore = findChipByPart('gpt-oss');
-  assert.equal(chipText(claudeChipBefore), '0.1%');
-
-  // 1. 模拟手动刷新：Gemini 主池升至 82%，3P 池耗尽至 0%
-  const updatedSummary = JSON.parse(JSON.stringify(quotaSummaryRes));
-  updatedSummary.response.groups[0].buckets[0].remainingFraction = 0.82;
-  updatedSummary.response.groups[1].buckets[0].remainingFraction = 0;
-  updatedSummary.response.groups[1].buckets[0].isExhausted = true;
-  const nextSnap = core.buildModelQuotaSnapshot({
-    userStatusRes,
-    quotaSummaryRes: updatedSummary,
-    currentModel: { modelId: 'MODEL_PLACEHOLDER_M28', label: 'Gemini 4 Hydrogen (High)' },
-    fetchMeta: { fetchedAtMs: nowMs + 5000 },
-    nowMs: nowMs + 5000
-  });
-
-  const pRefresh = api.refreshQuotaForTest(true, { manual: true });
-  resolveNextRpc({
-    ok: true,
-    data: {
-      ok: true,
-      accountScopeKey: 'acct_model_sync_rings',
-      fetchedAtMs: nowMs + 5000,
-      lastSuccessAtMs: nowMs + 5000,
-      snapshot: nextSnap
-    }
-  });
-  await pRefresh;
-
-  // 原地复用 DOM 节点且同池模型同步变更为最新状态
-  assert.equal(findChipByPart('hydrogen'), hydrogenChipBefore);
-  assert.equal(findChipByPart('flash'), flashChipBefore);
-  assert.equal(chipText(hydrogenChipBefore), '82%');
-  assert.equal(chipText(flashChipBefore), '82%');
-  assert.equal(hydrogenChipBefore.getAttribute('data-quota-state'), 'available');
-  assert.equal(claudeChipBefore.getAttribute('data-quota-state'), 'exhausted');
-  assert.equal(chipText(claudeChipBefore), '耗尽');
-  assert.equal(gptChipBefore.getAttribute('data-quota-state'), 'exhausted');
-  assert.equal(chipText(gptChipBefore), '耗尽');
-
-  // 确认与看板当前池显示一致，且除了原有的 quota 自动/重置调度外无新增独立轮询
-  const curPoolText = api.getModelQuotaStateForTest(nowMs + 5000).view.pools[0].percentText;
-  assert.equal(chipText(hydrogenChipBefore), curPoolText);
-  const extraNonQuotaTimers = h.scheduledTimeouts.slice(timersBefore).filter(t => !t.isQuota);
-  assert.equal(extraNonQuotaTimers.length, 0);
-
-  // 2. 无快照下报错 -> error 而不标成耗尽
-  api.setQuotaSnapshotForTest(null, nowMs + 6000);
-  api.setQuotaSnapshotForTest({
-    accountScopeKey: 'acct_model_err',
-    error: 'network timeout',
-    errorKind: 'network'
-  }, nowMs + 6000);
-  assert.equal(hydrogenChipBefore.getAttribute('data-quota-state'), 'error');
-  assert.equal(chipText(hydrogenChipBefore), '失败');
-  assert.equal(findChipByPart('carbon').getAttribute('data-quota-state'), 'no_permission');
-
-  // 3. 有旧快照但已过期 -> 标为 stale
-  api.setQuotaSnapshotForTest({
-    accountScopeKey: 'acct_model_stale',
-    fetchedAtMs: nowMs - 600000,
-    lastSuccessAtMs: nowMs - 600000,
-    snapshot: nextSnap
-  }, nowMs);
-  assert.equal(hydrogenChipBefore.getAttribute('data-quota-state'), 'stale');
-
-  api.dispose();
-});
-
-test('上下文面板后台刷新与下拉展开不触发 scrollIntoView，scrollTop 与焦点防滚动保持稳定', async () => {
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  const f5h = new Date(nowMs + 4 * 3600000).toISOString();
-  const fWeek = new Date(nowMs + 3 * 86400000).toISOString();
-  const fArgon = new Date(nowMs + 5 * 86400000).toISOString();
-  const { userStatusRes, quotaSummaryRes } = buildRealistic2321Fixtures(nowIso, f5h, fWeek, fArgon);
-  const h = createQuotaRendererHarness();
-  try {
-    for (const req of h.quotaRequests) {
-      req.resolve({ ok: false, error: 'init-noop' });
-    }
-    await h.flush();
-
-    const scrollIntoViewCalls = [];
-    const focusCalls = [];
-    const matchClasses = (elNode, sel) => {
-      const classes = String(sel || '').split('.').filter(Boolean);
-      return classes.length > 0 && classes.every(cls => elNode.classList?.contains?.(cls));
-    };
-    const deepQuery = (root, sel) => {
-      for (const ch of (root.children || [])) {
-        if (matchClasses(ch, sel)) return ch;
-        const inner = deepQuery(ch, sel);
-        if (inner) return inner;
-      }
-      return null;
-    };
-
-    const sandboxDoc = h.sandbox.document;
-    const origCreateElement = sandboxDoc.createElement.bind(sandboxDoc);
-    sandboxDoc.createElement = (tag) => {
-      const node = origCreateElement(tag);
-      node.scrollIntoView = (arg) => scrollIntoViewCalls.push({ tag: node.tagName, cls: node.className, arg });
-      node.focus = (opts) => focusCalls.push({ tag: node.tagName, cls: node.className, opts });
-      node.querySelector = (sel) => deepQuery(node, sel);
-      node.getBoundingClientRect = () => {
-        if (String(node.className || '').includes('ag-dropdown-item') && String(node.className || '').includes('is-selected')) {
-          return { top: 320, bottom: 348, height: 28, left: 0, right: 300, width: 300 };
-        }
-        if (String(node.className || '').includes('ag-dropdown-search-wrap')) {
-          return { top: 100, bottom: 132, height: 32, left: 0, right: 300, width: 300 };
-        }
-        return { top: 0, bottom: 24, height: 24, left: 0, right: 100, width: 100 };
-      };
-      return node;
-    };
-
-    const api = h.sandbox.__AGContextMeter;
-    const panel = h.elements.get('panel');
-    const trigger = h.elements.get('ctx-model-dropdown-trigger');
-    const menu = h.elements.get('ctx-model-dropdown-menu');
-    const wrap = h.elements.get('ctx-model-dropdown-wrap');
-    const modelList = h.elements.get('ctx-model-list');
-    const viewQuota = h.elements.get('view-quota');
-    trigger.focus = (opts) => focusCalls.push({ id: 'trigger', opts });
-    trigger.getBoundingClientRect = () => ({ top: 120, bottom: 148, height: 28, left: 10, right: 200, width: 190 });
-    menu.getBoundingClientRect = () => ({ top: 100, bottom: 260, height: 160, left: 0, right: 300, width: 300 });
-    menu.querySelector = (sel) => deepQuery(menu, sel);
-    menu.scrollTop = 0;
-
-    let listReplaceCount = 0;
-    const origListReplace = modelList.replaceChildren.bind(modelList);
-    modelList.replaceChildren = (...args) => {
-      listReplaceCount += 1;
-      return origListReplace(...args);
-    };
-
-    api.setContextLatestForTest(
-      { model: 'Gemini 4 Hydrogen (High)', modelId: 'MODEL_PLACEHOLDER_M28', actual: 1000, budget: 256000 },
-      userStatusRes.userStatus.cascadeModelConfigData.clientModelConfigs
-    );
-    api.setContextScopeModeForTest('per_model');
-    api.setQuotaSnapshotForTest({
-      accountScopeKey: 'acct_scroll_guard',
-      fetchedAtMs: nowMs,
-      userStatusRes,
-      quotaSummaryRes
-    }, nowMs);
-    api.switchContextTabForTest('models');
-    panel.hidden = false;
-    panel.scrollTop = 640;
-    modelList.scrollTop = 95;
-    viewQuota.scrollTop = 320;
-    await h.flush();
-
-    const listReplacesAfterInit = listReplaceCount;
-    const timersBeforeBg = h.scheduledTimeouts.length;
-    for (let i = 1; i <= 4; i++) {
-      const nextSummary = JSON.parse(JSON.stringify(quotaSummaryRes));
-      nextSummary.response.groups[0].buckets[0].remainingFraction = Math.max(0.1, 0.85 - i * 0.1);
-      api.setQuotaSnapshotForTest({
-        accountScopeKey: 'acct_scroll_guard',
-        fetchedAtMs: nowMs + i * 1000,
-        userStatusRes,
-        quotaSummaryRes: nextSummary
-      }, nowMs + i * 1000);
-      api.ensureAlive?.();
-      await h.flush();
-    }
-
-    const bgDropdownTimers = h.scheduledTimeouts.slice(timersBeforeBg).filter(t => !t.cleared && (t.ms === 30 || t.ms === 50));
-    assert.equal(bgDropdownTimers.length, 0, '下拉菜单关闭时的后台刷新不得调度 30ms/50ms 滚动与聚焦定时器');
-    assert.equal(scrollIntoViewCalls.length, 0, '后台数据与额度刷新绝不得调用 scrollIntoView');
-    assert.equal(panel.scrollTop, 640, '后台刷新跨过定时器后外层 panel.scrollTop 必须保持在底部');
-    assert.equal(modelList.scrollTop, 95, '后台刷新后模型列表 scrollTop 不应重置');
-    assert.equal(listReplaceCount, listReplacesAfterInit, '模型列表结构未变时不得重复 replaceChildren');
-    assert.equal(viewQuota.scrollTop, 320, '额度看板 view-quota scrollTop 必须保持不变');
-
-    // 主动展开下拉菜单：仅调整下拉菜单自身 scrollTop，绝不触动外层 panel.scrollTop，focus 携带 preventScroll
-    const timersBeforeOpen = h.scheduledTimeouts.length;
-    trigger.click();
-    for (const t of h.scheduledTimeouts.slice(timersBeforeOpen)) {
-      if (!t.cleared && (t.ms === 30 || t.ms === 50)) t.fn();
-    }
-    await h.flush();
-    assert.equal(wrap.classList.contains('is-open'), true);
-    assert.equal(scrollIntoViewCalls.length, 0, '展开下拉菜单不得调用原生 scrollIntoView');
-    assert.equal(panel.scrollTop, 640, '展开下拉菜单不得回弹或改写外层 panel.scrollTop');
-    assert.ok(menu.scrollTop > 0, '选中项超出可视区时应仅滚动下拉菜单自身 scrollTop');
-    assert.ok(
-      focusCalls.some(c => String(c.cls || '').includes('ag-dropdown-search-input') && c.opts && c.opts.preventScroll === true),
-      '展开后搜索框聚焦必须携带 { preventScroll: true }'
-    );
-  } finally {
-    try { h.sandbox.__AGContextMeter.dispose(); } catch { }
-  }
-});
-
-
 test('g1-ultra-tier 搭配 TEAMS_TIER_PRO 与 allowedTiers/New 角标不得误判为无权限', () => {
   const nowIso = '2026-11-16T02:32:00Z';
   const future5hIso = '2026-11-16T05:39:51Z';
@@ -2423,43 +2044,21 @@ test('ELV-83 全矩阵回归：Carbon/Hydrogen/Sonnet 权限校验、同账号�
       { model: 'Gemini 4 Carbon (XHigh)', modelId: 'MODEL_PLACEHOLDER_M670', actual: 1000, budget: 256000 },
       resUltra.cascadeModelConfigs
     );
-    api.switchContextTabForTest('models');
     api.showQuotaPanelForTest(true);
     await h.flush();
 
-    const listEl = h.elements.get('ctx-model-list');
-    const findChipByPart = part => {
-      for (const grp of (listEl.children || [])) {
-        for (const row of (grp.children || []).slice(1)) {
-          const left = (row.children || []).find(c => c.className === 'ctx-product-row-left');
-          const nameText = String((left?.children || [])[0]?.textContent || '').toLowerCase();
-          if (nameText.includes(part.toLowerCase())) {
-            const right = (row.children || []).find(c => c.className === 'ctx-product-row-right');
-            return (right?.children || []).find(c => String(c.className || '').includes('ctx-model-quota-chip'));
-          }
-        }
-      }
-      return null;
-    };
-    const chipVal = chip => String((chip?.children || []).find(c => c.className === 'ctx-model-quota-val')?.textContent || '');
-
-    // 3a. 顶栏、额度看板、上下文模型列表三端全部一致（Carbon 86%, Hydrogen 94%, Sonnet 耗尽）
+    // 3a. 顶栏与额度看板一致（Carbon 86%）
     assert.equal(h.elements.get('quota-badge-val').textContent, '86%');
     assert.equal(h.elements.get('quota-cur-status').textContent, '正常可用');
     assert.equal(h.elements.get('quota-banner').hidden, true);
     assert.equal(h.elements.get('btn-quota-banner-restart').hidden, true);
-    assert.equal(chipVal(findChipByPart('carbon')), '86%');
-    assert.equal(chipVal(findChipByPart('hydrogen')), '94%');
-    assert.equal(chipVal(findChipByPart('sonnet')), '耗尽');
 
-    // 3b. 切换到受限 Free 账号：三端同时变为无权限，且已重启版本对齐下不得出现重启提示掩盖
+    // 3b. 切换到受限 Free 账号：顶栏与看板同时变为无权限，且已重启版本对齐下不得出现重启提示掩盖
     h.sandbox.window.contextMeterAPI.getQuota = async () => ({ ok: true, data: resFree });
     await api.refreshQuotaForTest(true);
     await h.flush();
     assert.equal(h.elements.get('quota-badge-val').textContent, '无权限');
     assert.equal(h.elements.get('quota-cur-status').textContent, '权限不足');
-    assert.equal(chipVal(findChipByPart('carbon')), '无权限');
-    assert.equal(chipVal(findChipByPart('hydrogen')), '无权限');
     assert.equal(h.elements.get('quota-banner').hidden, true, '版本已对齐且无待重启时，权限不足不得靠重启提示掩盖');
     assert.equal(h.elements.get('btn-quota-banner-restart').hidden, true);
 
@@ -3770,20 +3369,17 @@ test('PR #74: 带前缀模型选择器、Orchestrator/Worker 身份、分屏聚�
     assert.equal(syncedWorker.activeSessionModelRole, 'worker');
     assert.equal(h.elements.get('quota-badge-val').textContent, '78%');
 
-    // 4. 名字已知但档位未知时显示 '未知档位'，且绝不从配置数组偷取其他成员档位
+    // 4. 名字已知但档位未知时标记 activeSessionEffortUnknown，且绝不从配置数组偷取其他成员档位
     activeTriggerTextRight = 'Orchestrator · Gemini 4 Neon';
     const syncedNoEff = api.syncContextModelSelectionForTest(nowMs);
     assert.equal(syncedNoEff.activeSessionProductKey, 'product:google:gemini-4-neon');
     assert.equal(syncedNoEff.activeSessionEffort, null);
     assert.equal(syncedNoEff.activeSessionEffortUnknown, true);
-    assert.equal(h.elements.get('ctx-card-session-effort').hidden, false);
-    assert.match(h.elements.get('ctx-card-session-effort').textContent, /未知档位/);
 
     activeTriggerTextRight = 'Gemini 4 Neon (Turbo)';
     const syncedUnkEff = api.syncContextModelSelectionForTest(nowMs);
     assert.equal(syncedUnkEff.activeSessionEffort, null);
     assert.equal(syncedUnkEff.activeSessionEffortUnknown, true);
-    assert.match(h.elements.get('ctx-card-session-effort').textContent, /未知档位/);
 
     // 5. 切到无法识别的未知模型：保留未知名称，彻底清除上一个模型的 78%/92% 额度读数、bucket 与输入框摘要
     activeTriggerTextRight = 'Future Mystery 9';
