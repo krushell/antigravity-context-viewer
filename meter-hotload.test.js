@@ -190,7 +190,7 @@ function createHotloadDomSandbox({ fetchImpl = null, contextMeterAPI = null, liv
       'panel-quota', 'quota-plan-tier-pill', 'quota-refresh-feedback', 'btn-quota-refresh', 'quota-refresh-text',
       'quota-banner', 'quota-banner-text', 'btn-quota-banner-retry', 'btn-quota-banner-restart',
       'quota-time-updated', 'quota-time-next', 'quota-time-reset',
-      'quota-cur-model', 'quota-cur-pool', 'quota-cur-est', 'quota-cur-status', 'quota-cur-alert',
+      'quota-cur-model', 'quota-cur-pool', 'quota-cur-status', 'quota-cur-alert',
       'quota-cur-buckets', 'quota-pools-list', 'quota-view-body',
       'badge', 'badge-speed', 'badge-tokens', 'badge-cli', 'badge-overflow', 'amount', 'badge-pct-val',
       'panel', 'panel-tokens', 'overflow-menu', 'v',

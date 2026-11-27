@@ -1052,7 +1052,7 @@
     }
 
     .quota-ring-fill {
-      stroke: #22c55e;
+      stroke: var(--ag-pace-1, #22c55e);
       transition: stroke-dashoffset .22s cubic-bezier(0.22, 1, 0.36, 1), stroke .18s ease, opacity .15s ease;
     }
 
@@ -1074,44 +1074,37 @@
       stroke: rgba(255, 255, 255, 0.92);
     }
 
-    #badge-quota[data-quota-state="available"] .quota-ring-fill {
-      stroke: #22c55e;
+    #badge-quota {
+      --ag-pace-1: #22c55e;
+      --ag-pace-2: #22c55e;
+      --ag-pace-3: #22c55e;
+      --ag-pace-4: #22c55e;
     }
 
-    #badge-quota[data-quota-state="low"] .quota-ring-fill {
-      stroke: #f59e0b;
-    }
-
-    #badge-quota[data-quota-state="available"][data-quota-pace-tier="1"] .quota-ring-fill,
-    #badge-quota[data-quota-state="low"][data-quota-pace-tier="1"] .quota-ring-fill {
+    #badge-quota[data-quota-state="available"] .quota-ring-fill,
+    #badge-quota[data-quota-state="low"] .quota-ring-fill,
+    #badge-quota[data-quota-state="exhausted"] .quota-ring-fill,
+    #badge-quota[data-quota-state="error"] .quota-ring-fill {
       stroke: var(--ag-pace-1, #22c55e);
     }
 
+    #badge-quota[data-quota-state="available"][data-quota-pace-tier="1"] .quota-ring-fill,
+    #badge-quota[data-quota-state="low"][data-quota-pace-tier="1"] .quota-ring-fill,
     #badge-quota[data-quota-state="available"][data-quota-pace-tier="2"] .quota-ring-fill,
-    #badge-quota[data-quota-state="low"][data-quota-pace-tier="2"] .quota-ring-fill {
-      stroke: var(--ag-pace-2, #34d399);
-    }
-
+    #badge-quota[data-quota-state="low"][data-quota-pace-tier="2"] .quota-ring-fill,
     #badge-quota[data-quota-state="available"][data-quota-pace-tier="3"] .quota-ring-fill,
-    #badge-quota[data-quota-state="low"][data-quota-pace-tier="3"] .quota-ring-fill {
-      stroke: var(--ag-pace-3, #f59e0b);
-    }
-
+    #badge-quota[data-quota-state="low"][data-quota-pace-tier="3"] .quota-ring-fill,
     #badge-quota[data-quota-state="available"][data-quota-pace-tier="4"] .quota-ring-fill,
     #badge-quota[data-quota-state="low"][data-quota-pace-tier="4"] .quota-ring-fill {
-      stroke: var(--ag-pace-4, #ef4444);
+      stroke: var(--ag-pace-1, #22c55e);
     }
 
     :host([data-theme="light"]) #badge-quota,
     :host([data-panel-tone="light"]) #badge-quota {
       --ag-pace-1: #16a34a;
-      --ag-pace-2: #10b981;
-      --ag-pace-3: #d97706;
-      --ag-pace-4: #dc2626;
-    }
-
-    #badge-quota[data-quota-state="exhausted"] .quota-ring-fill {
-      stroke: #ef4444;
+      --ag-pace-2: #16a34a;
+      --ag-pace-3: #16a34a;
+      --ag-pace-4: #16a34a;
     }
 
     #badge-quota[data-quota-state="no_permission"] .quota-ring-fill {
@@ -1119,12 +1112,8 @@
     }
 
     #badge-quota[data-quota-state="stale"] .quota-ring-fill {
-      stroke: #eab308;
+      stroke: var(--ag-pace-1, #22c55e);
       opacity: 0.8;
-    }
-
-    #badge-quota[data-quota-state="error"] .quota-ring-fill {
-      stroke: #f97316;
     }
 
     #badge-quota[data-quota-state="unknown"] .quota-ring-fill {
@@ -2867,7 +2856,6 @@
 
     .quota-banner[hidden],
     .quota-cur-alert[hidden],
-    .quota-cur-est[hidden],
     .quota-bucket-est[hidden],
     #quota-plan-tier-pill[hidden],
     #btn-quota-banner-restart[hidden],
@@ -2935,13 +2923,6 @@
       white-space: nowrap
     }
 
-    .quota-cur-est {
-      font-size: 10.5px;
-      color: var(--ag-text-secondary);
-      margin-top: 3px;
-      font-variant-numeric: tabular-nums
-    }
-
     .quota-cur-alert {
       margin-top: 7px;
       padding: 6px 8px;
@@ -2965,17 +2946,17 @@
       flex-direction: column;
       gap: 4px;
       --ag-pace-1: #22c55e;
-      --ag-pace-2: #34d399;
-      --ag-pace-3: #f59e0b;
-      --ag-pace-4: #ef4444
+      --ag-pace-2: #22c55e;
+      --ag-pace-3: #22c55e;
+      --ag-pace-4: #22c55e
     }
 
     :host([data-theme="light"]) .quota-bucket-row,
     :host([data-panel-tone="light"]) .quota-bucket-row {
       --ag-pace-1: #16a34a;
-      --ag-pace-2: #10b981;
-      --ag-pace-3: #d97706;
-      --ag-pace-4: #dc2626
+      --ag-pace-2: #16a34a;
+      --ag-pace-3: #16a34a;
+      --ag-pace-4: #16a34a
     }
 
     .quota-bucket-meta {
@@ -3010,7 +2991,7 @@
     }
 
     .quota-mini-ring-fill {
-      stroke: #22c55e;
+      stroke: var(--ag-pace-1, #22c55e);
       transition: stroke-dashoffset .22s ease, stroke .18s ease
     }
 
@@ -3018,7 +2999,7 @@
       fill: #ffffff;
       stroke: rgba(15, 23, 42, 0.85);
       stroke-width: 0.75;
-      pointer-events: none
+      pointer-events: none;
     }
 
     .quota-mini-pace-dot[hidden] {
@@ -3070,7 +3051,7 @@
       width: 100%;
       height: 100%;
       border-radius: 3px;
-      background: #22c55e;
+      background: var(--ag-pace-1, #22c55e);
       transform-origin: left center;
       transform: scaleX(var(--quota-scale, 0));
       transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1), background-color .18s ease;
@@ -3083,11 +3064,11 @@
     }
 
     .quota-bar-fill[data-status="low"] {
-      background: #f59e0b
+      background: var(--ag-pace-1, #22c55e)
     }
 
     .quota-bar-fill[data-status="exhausted"] {
-      background: #ef4444
+      background: var(--ag-pace-1, #22c55e)
     }
 
     .quota-bar-fill[data-status="no_permission"] {
@@ -3125,16 +3106,16 @@
       height: 100%;
       width: 0%;
       border-radius: 2px;
-      background: var(--quota-seg-color, #22c55e);
+      background: var(--quota-seg-color, var(--ag-pace-1, #22c55e));
       transition: width .18s ease, opacity .18s ease, background-color .18s ease
     }
 
     .quota-bar-segments[data-status="low"] .quota-seg-fill {
-      --quota-seg-color: #f59e0b
+      --quota-seg-color: var(--ag-pace-1, #22c55e)
     }
 
     .quota-bar-segments[data-status="exhausted"] .quota-seg-fill {
-      --quota-seg-color: #ef4444
+      --quota-seg-color: var(--ag-pace-1, #22c55e)
     }
 
     .quota-bar-segments[data-status="no_permission"] .quota-seg-fill {
@@ -3218,24 +3199,15 @@
       }
     }
 
-    .quota-bar-charge-stage[data-status="low"] {
-      --quota-charge-bg: linear-gradient(90deg, rgba(245, 158, 11, 0.92) 0%, #fbbf24 62%, #fef08a 100%);
-    }
-
+    .quota-bar-charge-stage[data-status="low"],
     .quota-bar-charge-stage[data-status="exhausted"] {
-      --quota-charge-bg: linear-gradient(90deg, rgba(239, 68, 68, 0.92) 0%, #f87171 62%, #fecaca 100%);
+      --quota-charge-bg: linear-gradient(90deg, rgba(34, 197, 94, 0.92) 0%, #4ade80 62%, #bbf7d0 100%);
     }
 
-    :host([data-theme="light"]) .quota-bar-charge-stage {
-      --quota-charge-bg: linear-gradient(90deg, rgba(22, 163, 74, 0.94) 0%, #4ade80 68%, #dcfce7 100%);
-    }
-
-    :host([data-theme="light"]) .quota-bar-charge-stage[data-status="low"] {
-      --quota-charge-bg: linear-gradient(90deg, rgba(217, 119, 6, 0.94) 0%, #fbbf24 68%, #fef3c7 100%);
-    }
-
+    :host([data-theme="light"]) .quota-bar-charge-stage,
+    :host([data-theme="light"]) .quota-bar-charge-stage[data-status="low"],
     :host([data-theme="light"]) .quota-bar-charge-stage[data-status="exhausted"] {
-      --quota-charge-bg: linear-gradient(90deg, rgba(220, 38, 38, 0.94) 0%, #f87171 68%, #fee2e2 100%);
+      --quota-charge-bg: linear-gradient(90deg, rgba(22, 163, 74, 0.94) 0%, #4ade80 68%, #dcfce7 100%);
     }
 
     .quota-bar-charge-fill {
@@ -3402,17 +3374,17 @@
       gap: 4px;
       margin-top: 2px;
       --ag-pace-1: #22c55e;
-      --ag-pace-2: #34d399;
-      --ag-pace-3: #f59e0b;
-      --ag-pace-4: #ef4444
+      --ag-pace-2: #22c55e;
+      --ag-pace-3: #22c55e;
+      --ag-pace-4: #22c55e
     }
 
     :host([data-theme="light"]) .quota-pool-compact-list,
     :host([data-panel-tone="light"]) .quota-pool-compact-list {
       --ag-pace-1: #16a34a;
-      --ag-pace-2: #10b981;
-      --ag-pace-3: #d97706;
-      --ag-pace-4: #dc2626
+      --ag-pace-2: #16a34a;
+      --ag-pace-3: #16a34a;
+      --ag-pace-4: #16a34a
     }
 
     .quota-pool-compact-list[hidden] {
@@ -3448,7 +3420,7 @@
     .quota-compact-fill {
       height: 100%;
       border-radius: 999px;
-      background: #22c55e;
+      background: var(--ag-pace-1, #22c55e);
       transition: width .18s ease, background-color .18s ease
     }
 
@@ -3459,11 +3431,11 @@
     }
 
     .quota-compact-fill[data-status="low"] {
-      background: #f59e0b
+      background: var(--ag-pace-1, #22c55e)
     }
 
     .quota-compact-fill[data-status="exhausted"] {
-      background: #ef4444
+      background: var(--ag-pace-1, #22c55e)
     }
 
     .quota-compact-fill[data-status="no_permission"] {
@@ -9052,24 +9024,12 @@
       transition: stroke-dashoffset .22s ease, stroke .18s ease;
     }
 
-    .csb-quota-win[data-pace-tier="1"] .csb-quota-ring {
-      stroke: #22c55e;
-    }
-
-    .csb-quota-win[data-pace-tier="2"] .csb-quota-ring {
-      stroke: #34d399;
-    }
-
-    .csb-quota-win[data-pace-tier="3"] .csb-quota-ring {
-      stroke: #f59e0b;
-    }
-
-    .csb-quota-win[data-pace-tier="4"] .csb-quota-ring {
-      stroke: #ef4444;
-    }
-
+    .csb-quota-win[data-pace-tier="1"] .csb-quota-ring,
+    .csb-quota-win[data-pace-tier="2"] .csb-quota-ring,
+    .csb-quota-win[data-pace-tier="3"] .csb-quota-ring,
+    .csb-quota-win[data-pace-tier="4"] .csb-quota-ring,
     .csb-quota-win[data-quota-state="exhausted"] .csb-quota-ring {
-      stroke: #ef4444;
+      stroke: #22c55e;
     }
 
     .csb-quota-win[data-quota-state="no_permission"] .csb-quota-ring {
@@ -13256,7 +13216,6 @@
         <div style="min-width:0;flex:1">
           <div style="font-size:10.5px;color:var(--ag-text-muted)" data-i18n="quota.current.label">当前会话模型</div>
           <div id="quota-cur-model" class="quota-cur-model-name">—</div>
-          <div id="quota-cur-est" class="quota-cur-est" hidden></div>
         </div>
       </div>
       <div id="quota-cur-alert" class="quota-cur-alert" hidden></div>
@@ -17786,11 +17745,11 @@ applyTheme();
         }
         #composer-status-bar .csb-quota-track { stroke: rgba(148, 163, 184, 0.28) !important; }
         #composer-status-bar .csb-quota-ring { stroke: #22c55e !important; transition: stroke-dashoffset .22s ease, stroke .18s ease !important; }
-        #composer-status-bar .csb-quota-win[data-pace-tier="1"] .csb-quota-ring { stroke: #22c55e !important; }
-        #composer-status-bar .csb-quota-win[data-pace-tier="2"] .csb-quota-ring { stroke: #34d399 !important; }
-        #composer-status-bar .csb-quota-win[data-pace-tier="3"] .csb-quota-ring { stroke: #f59e0b !important; }
-        #composer-status-bar .csb-quota-win[data-pace-tier="4"] .csb-quota-ring { stroke: #ef4444 !important; }
-        #composer-status-bar .csb-quota-win[data-quota-state="exhausted"] .csb-quota-ring { stroke: #ef4444 !important; }
+        #composer-status-bar .csb-quota-win[data-pace-tier="1"] .csb-quota-ring,
+        #composer-status-bar .csb-quota-win[data-pace-tier="2"] .csb-quota-ring,
+        #composer-status-bar .csb-quota-win[data-pace-tier="3"] .csb-quota-ring,
+        #composer-status-bar .csb-quota-win[data-pace-tier="4"] .csb-quota-ring,
+        #composer-status-bar .csb-quota-win[data-quota-state="exhausted"] .csb-quota-ring { stroke: #22c55e !important; }
         #composer-status-bar .csb-quota-win[data-quota-state="no_permission"] .csb-quota-ring { stroke: #a855f7 !important; }
         #composer-status-bar .csb-quota-win[data-quota-state="unknown"] .csb-quota-ring { stroke: #94a3b8 !important; opacity: 0.65 !important; }
         #composer-status-bar .csb-quota-dot {
@@ -37310,7 +37269,6 @@ function createHostSettingsController(deps = {}) {
     };
 
     const curModelEl = el('quota-cur-model');
-    const curEstEl = el('quota-cur-est');
     const curAlertEl = el('quota-cur-alert');
     const curBucketsEl = el('quota-cur-buckets');
     const curModelsChipsEl = el('quota-cur-models-chips');
@@ -37320,18 +37278,6 @@ function createHostSettingsController(deps = {}) {
 
     if (curModelEl) {
       setQuotaTextIfChanged(curModelEl, view.currentModel?.productLabel || t('quota.current.unmatched'));
-    }
-    if (curEstEl) {
-      const curEstText = !view.currentModel?.noPermission && matchedPoolObj?.primaryBucket?.tokenEstimate
-        ? formatBucketTokenEstimateLine(matchedPoolObj.primaryBucket.tokenEstimate)
-        : '';
-      if (curEstText) {
-        setQuotaHiddenIfChanged(curEstEl, false);
-        setQuotaTextIfChanged(curEstEl, curEstText);
-      } else {
-        setQuotaHiddenIfChanged(curEstEl, true);
-        setQuotaTextIfChanged(curEstEl, '');
-      }
     }
     if (curAlertEl) {
       if (view.currentModel?.noPermission && view.currentModel?.unavailabilityReason) {
@@ -38228,7 +38174,7 @@ function createHostSettingsController(deps = {}) {
   }
 
   globalThis.__AGContextMeter = {
-    buildId: '42d899fc9cd0f52b',
+    buildId: 'f1ac7074f811db7f',
     version: METER_RENDERER_VERSION,
     ensureAlive: () => {
       if (state.disposed) return false;

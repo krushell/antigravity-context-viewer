@@ -1254,8 +1254,17 @@ test('实机回归保护：暗黑宿主切浅色不继承黑背景且过滤纯�
     userStatusRes,
     quotaSummaryRes
   }, nowMs);
-  assert.match(h.elements.get('quota-cur-est').textContent, /检测到未采集消耗或采样失真/);
-  assert.doesNotMatch(h.elements.get('quota-cur-est').textContent, /实耗差值校准/);
+  const getPrimaryBucketEstText = () => {
+    const rows = h.elements.get('quota-cur-buckets')?.children || [];
+    for (const row of rows) {
+      const est = (row.children || []).find(ch => ch.className === 'quota-bucket-est');
+      if (est && est.textContent) return est.textContent;
+    }
+    return '';
+  };
+  assert.equal(h.elements.get('quota-cur-est'), undefined, '已移除当前模型名下方重复的 #quota-cur-est 估算行');
+  assert.match(getPrimaryBucketEstText(), /检测到未采集消耗或采样失真/);
+  assert.doesNotMatch(getPrimaryBucketEstText(), /实耗差值校准/);
 
   // 场景 B: 预置先验有效 delta 校准，此时同周期大幅扣减 -> 渲染 stale_with_divergence 警告文案，绝不展示“实耗差值校准”
   h.sandbox.localStorage.setItem('ag_quota_token_cal_v2_acct_ui_guard2', JSON.stringify({
@@ -1279,8 +1288,8 @@ test('实机回归保护：暗黑宿主切浅色不继承黑背景且过滤纯�
     userStatusRes,
     quotaSummaryRes
   }, nowMs);
-  assert.match(h.elements.get('quota-cur-est').textContent, /^约剩余 451K Token$/);
-  assert.doesNotMatch(h.elements.get('quota-cur-est').textContent, /实耗差值校准/);
+  assert.match(getPrimaryBucketEstText(), /^约剩余 451K Token$/);
+  assert.doesNotMatch(getPrimaryBucketEstText(), /实耗差值校准/);
 
   api.dispose();
 });
@@ -2992,6 +3001,12 @@ test('额度消耗节奏 UI：双轨20格渲染、分层紧凑与展开、顶栏
   // 2. 分层展示做减法：当前池仅在 #quota-current-card 唯一呈现并自带模型芯片，#quota-pools-list 仅列其余池
   const tplSrc = fs.readFileSync(path.join(__dirname, 'src/renderer/template.html'), 'utf8');
   assert.equal(tplSrc.includes('id="quota-cur-pace-pill"'), false, '已精简移除 #quota-cur-pace-pill');
+  assert.equal(tplSrc.includes('id="quota-cur-est"'), false, '已移除当前会话模型名下方重复的 #quota-cur-est 估算行');
+  const cssSrc = fs.readFileSync(path.join(__dirname, 'src/renderer/styles.css'), 'utf8');
+  const badgeQuotaCssBlock = cssSrc.slice(cssSrc.indexOf('#badge-quota {'), cssSrc.indexOf('#badge-quota[data-quota-state="unknown"]'));
+  assert.equal(/#f59e0b|#d97706|#ef4444|#dc2626|#eab308|#f97316/i.test(badgeQuotaCssBlock), false, '顶栏额度圆环始终保持绿色，不因节奏/低额度切换橙红');
+  const bucketRowCssBlock = cssSrc.slice(cssSrc.indexOf('.quota-bucket-row {'), cssSrc.indexOf('.quota-bucket-meta {'));
+  assert.equal(/#f59e0b|#d97706|#ef4444|#dc2626/i.test(bucketRowCssBlock), false, '额度看板分段进度条与小圆环始终保持绿色，不切换橙红');
   const curChips = h.elements.get('quota-cur-models-chips');
   assert.equal(curChips.hidden, false);
   assert.ok(curChips.children.some(ch => String(ch.textContent || '').includes('Gemini 4 Hydrogen') || (ch.children || []).some(sub => String(sub.textContent || '').includes('Gemini 4 Hydrogen'))));

@@ -2839,11 +2839,11 @@
         }
         #composer-status-bar .csb-quota-track { stroke: rgba(148, 163, 184, 0.28) !important; }
         #composer-status-bar .csb-quota-ring { stroke: #22c55e !important; transition: stroke-dashoffset .22s ease, stroke .18s ease !important; }
-        #composer-status-bar .csb-quota-win[data-pace-tier="1"] .csb-quota-ring { stroke: #22c55e !important; }
-        #composer-status-bar .csb-quota-win[data-pace-tier="2"] .csb-quota-ring { stroke: #34d399 !important; }
-        #composer-status-bar .csb-quota-win[data-pace-tier="3"] .csb-quota-ring { stroke: #f59e0b !important; }
-        #composer-status-bar .csb-quota-win[data-pace-tier="4"] .csb-quota-ring { stroke: #ef4444 !important; }
-        #composer-status-bar .csb-quota-win[data-quota-state="exhausted"] .csb-quota-ring { stroke: #ef4444 !important; }
+        #composer-status-bar .csb-quota-win[data-pace-tier="1"] .csb-quota-ring,
+        #composer-status-bar .csb-quota-win[data-pace-tier="2"] .csb-quota-ring,
+        #composer-status-bar .csb-quota-win[data-pace-tier="3"] .csb-quota-ring,
+        #composer-status-bar .csb-quota-win[data-pace-tier="4"] .csb-quota-ring,
+        #composer-status-bar .csb-quota-win[data-quota-state="exhausted"] .csb-quota-ring { stroke: #22c55e !important; }
         #composer-status-bar .csb-quota-win[data-quota-state="no_permission"] .csb-quota-ring { stroke: #a855f7 !important; }
         #composer-status-bar .csb-quota-win[data-quota-state="unknown"] .csb-quota-ring { stroke: #94a3b8 !important; opacity: 0.65 !important; }
         #composer-status-bar .csb-quota-dot {
@@ -17299,7 +17299,6 @@
     };
 
     const curModelEl = el('quota-cur-model');
-    const curEstEl = el('quota-cur-est');
     const curAlertEl = el('quota-cur-alert');
     const curBucketsEl = el('quota-cur-buckets');
     const curModelsChipsEl = el('quota-cur-models-chips');
@@ -17309,18 +17308,6 @@
 
     if (curModelEl) {
       setQuotaTextIfChanged(curModelEl, view.currentModel?.productLabel || t('quota.current.unmatched'));
-    }
-    if (curEstEl) {
-      const curEstText = !view.currentModel?.noPermission && matchedPoolObj?.primaryBucket?.tokenEstimate
-        ? formatBucketTokenEstimateLine(matchedPoolObj.primaryBucket.tokenEstimate)
-        : '';
-      if (curEstText) {
-        setQuotaHiddenIfChanged(curEstEl, false);
-        setQuotaTextIfChanged(curEstEl, curEstText);
-      } else {
-        setQuotaHiddenIfChanged(curEstEl, true);
-        setQuotaTextIfChanged(curEstEl, '');
-      }
     }
     if (curAlertEl) {
       if (view.currentModel?.noPermission && view.currentModel?.unavailabilityReason) {
