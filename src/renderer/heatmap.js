@@ -119,8 +119,6 @@
       lbl.textContent = `${mm.month}月`;
       monthsBox.appendChild(lbl);
     });
-
-    updateSummaryBar('daily', list.map(x => x.key));
   }
 
   function renderHeatmapWeekly() {
@@ -224,32 +222,6 @@
 
       box.appendChild(col);
     });
-
-    const allWinDates = [];
-    for (let i = 0; i < win.totalDays; i++) allWinDates.push(formatLocalYmd(addDays(win.winStart, i)));
-    updateSummaryBar('weekly', allWinDates);
-  }
-
-  function updateSummaryBar(viewType, dateKeys = []) {
-    const sumTokensEl = el('h-sum-tokens');
-    const sumCostEl = el('h-sum-cost');
-    const sumTokensWrap = el('h-sum-tokens-wrap');
-    const sumCostWrap = el('h-sum-cost-wrap');
-    if (!sumTokensEl || !sumCostEl) return;
-
-    if (sumTokensWrap) sumTokensWrap.style.display = '';
-    if (sumCostWrap) sumCostWrap.style.display = '';
-
-    const win = computeTimelineWindow();
-    const todayStr = formatLocalYmd(win.today);
-    const costAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, dateKeys, activeCostModel, {
-      mode: activeCostMode,
-      todayStr
-    });
-
-    sumTokensEl.textContent = `${fmtYi(costAgg.totalTokens)} Tokens`;
-    sumCostEl.textContent = formatUsdMetricDisplay(costAgg.totalCostUSD);
-    sumCostEl.title = formatUsdMetricTooltip(costAgg.totalCostUSD);
   }
 
   function renderHeatmapMonthly() {
@@ -361,7 +333,6 @@
     }
 
     box.appendChild(grid);
-    updateSummaryBar('monthly', dateKeys);
   }
 
   // 初始化首次使用日与时间轴显示并触发后台完整历史同步

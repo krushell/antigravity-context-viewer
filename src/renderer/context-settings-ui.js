@@ -1213,19 +1213,6 @@ const {
           </div>
         </div>
       </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="settings.turnFooter.label">每轮回复尾部统计</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.turnFooter.desc">在助手回复操作栏末尾显示本轮模型、用量与耗时微标</div>
-        </div>
-        <div class="ag-ns-control">
-          <div class="ag-ns-switch-wrap">
-            <span class="ag-ns-switch-state" data-ag-ns-sw-status="showTurnFooter" aria-live="polite"></span>
-            <button type="button" id="ag-ns-sw-showTurnFooter" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="showTurnFooter"></button>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 

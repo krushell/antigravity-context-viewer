@@ -223,18 +223,14 @@ function harness(seedStorage = null) {
   return { sandbox, elements, tbMain, dashboardOpened, store };
 }
 
-test('回复底部单次请求遥测微标：默认开启、多步汇总自动升格、点击切换与零括号', () => {
+test('回复底部单次请求遥测微标：功能已移除，绝不向回复工具栏注入尾注徽标', () => {
   const h = harness();
   try {
     const api = h.sandbox.__AGContextMeter;
 
-    // 1. 验证默认开启与控件初始勾选
     const footerState = api.getTurnFooterStatsForTest();
-    assert.equal(footerState.enabled, true, 'showTurnFooterStats 默认必须为开启');
-    const chk = h.elements.get('chk-show-turn-footer-stats');
-    assert.equal(chk.checked, true, '设置面板控件初始状态必须同步为 checked');
+    assert.equal(footerState.enabled, false, 'showTurnFooterStats 已移除，必须始终关闭');
 
-    // 2. 模拟一轮多步工具交互：包含 Step 1 和 Step 2 两次调用
     const multiCalls = [
       {
         callId: 'call-step-1',
@@ -258,56 +254,21 @@ test('回复底部单次请求遥测微标：默认开启、多步汇总自动�
       }
     ];
 
+    api.setTurnFooterStatsEnabledForTest(true);
     api.setComposerStateForTest({
       sessionCalls: multiCalls,
       sessionStats: { usedTokens: 155000, limitTokens: 200000, turnCount: 1, stepCount: 2 }
     });
 
-    const badge = h.tbMain.row.children[0];
-    assert.ok(badge, '必须在工具栏生成 .ag-cm-turn-footer 徽标');
-    assert.equal(badge.getAttribute('data-ag-turn-footer'), '1');
-    assert.equal(badge.getAttribute('data-multi-call'), 'true');
+    assert.equal(h.tbMain.row.children.length, 0, '绝不得在回复工具栏生成 .ag-cm-turn-footer 徽标');
+    assert.equal(api.getTurnFooterStatsForTest().nodes.length, 0);
+    assert.equal(api.getTurnFooterStatsForTest().enabled, false);
 
-    // 3. 多步交互下，默认自动升格为「本轮汇总」
-    assert.equal(badge.getAttribute('data-scope'), 'turn', '多步调用默认展示本轮汇总');
-    assert.match(badge.textContent, /本轮汇总|Turn/, '徽标文本必须包含本轮汇总');
-    // 整轮 In = (50000+40000) + (79500+75500) = 90K + 155K = 245K
-    assert.match(badge.textContent, /In 245\.0K/, '本轮汇总必须累计所有子调用的输入');
-
-    // 4. 点击徽标：在「本轮汇总」和「本次请求」之间切换
-    badge.click();
-    assert.equal(badge.getAttribute('data-scope'), 'request', '点击后必须切换为本次请求');
-    assert.match(badge.textContent, /本次请求|Req/, '徽标文本必须切换为本次请求');
-    // 单步 In = 79500 + 75500 = 155.0K
-    assert.match(badge.textContent, /In 155\.0K/, '本次请求展示最后一次调用的输入');
-    assert.match(badge.textContent, /Out 1\.1K/, '本次请求展示最后一次调用的输出');
-    assert.match(badge.textContent, /124 tok\/s/, '本次请求展示最后一次调用的生成速度');
-
-    // 5. 再次点击徽标：切回「本轮汇总」
-    badge.click();
-    assert.equal(badge.getAttribute('data-scope'), 'turn', '再次点击切回本轮汇总');
-    assert.match(badge.textContent, /本轮汇总|Turn/);
-
-    // 6. 验证悬停提示文本严格零中英文括号
-    const title = badge.title;
-    assert.ok(title.length > 0, 'title 必须包含详细信息');
-    assert.doesNotMatch(title, /[（）()]/, 'title 提示文本严格零中英文括号');
-    assert.match(title, /点击在本次请求与本轮汇总之间切换 · 双击查看详细看板/);
-
-    // 7. 验证键盘无障碍回车触发展示切换
-    badge.trigger('keydown', { key: 'Enter' });
-    assert.equal(badge.getAttribute('data-scope'), 'request', '键盘 Enter 必须触发展示切换');
-
-    // 8. 验证单步调用时不产生多余的多步标记与切换
     api.setComposerStateForTest({
       sessionCalls: [multiCalls[1]],
       sessionStats: { usedTokens: 155000, limitTokens: 200000, turnCount: 1, stepCount: 1 }
     });
-    const singleBadge = h.tbMain.row.children[0];
-    assert.equal(singleBadge.getAttribute('data-scope'), 'request', '单步调用必须保持本次请求');
-    assert.equal(singleBadge.getAttribute('data-multi-call'), 'false');
-    assert.doesNotMatch(singleBadge.title, /[（）()]/, '单步 title 严格零括号');
-    assert.match(singleBadge.title, /点击查看详细看板/);
+    assert.equal(h.tbMain.row.children.length, 0, '单步调用同样绝不注入尾注徽标');
   } finally {
     h.sandbox.__AGContextMeter.dispose();
   }

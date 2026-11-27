@@ -257,7 +257,7 @@ test('v0.9.1 发布 / P1-1: widthRatio 经 normalizeCockpitLayout 往返后完�
     };
     const out = api.normalizeCockpitLayoutForTest(raw);
     const byId = new Map(out.widgets.map(w => [w.id, w]));
-    assert.equal(byId.get('overview-kpi').widthRatio, 1, '满宽 1 必须保留');
+    assert.equal(byId.get('overview-kpi'), undefined, '已移除的 overview-kpi 不应保留');
     assert.equal(byId.get('token-breakdown').widthRatio, 0.42, '非满宽 0.42 必须原样保留，不得退回 span 推导');
     assert.equal(byId.get('timing-speed').widthRatio, undefined, '>1 的非法比例必须丢弃');
     assert.equal(byId.get('trend-pulse'), undefined, '已移除的 trend-pulse 不应保留');

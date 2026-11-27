@@ -1005,8 +1005,8 @@ test('界面状态 5.1：缺少 checkUpdate 桥接时显示 (更新不可用)，
   // 移除 checkUpdate 桥接
   delete h.sandbox.window.contextMeterAPI.checkUpdate;
 
-  // 点击检查更新按钮
-  h.elements.get('btn-check-update').click();
+  // 触发手动检查更新
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
 
   const verEl = h.elements.get('up-pop-ver');
@@ -1026,7 +1026,7 @@ test('界面状态 5.2：checkUpdate 返回 null、ok:false 或抛出异常时�
 
   // 1. 测试返回 null
   h.sandbox.window.contextMeterAPI.checkUpdate = async () => null;
-  h.elements.get('btn-check-update').click();
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
   assert.match(h.elements.get('up-pop-ver').textContent, /检查失败/);
   assert.doesNotMatch(h.elements.get('up-pop-ver').textContent, /最新/);
@@ -1035,7 +1035,7 @@ test('界面状态 5.2：checkUpdate 返回 null、ok:false 或抛出异常时�
   // 2. 测试返回 ok: false（重置 popover 避免触发 toggle 关闭）
   h.elements.get('update-popover').style.display = 'none';
   h.sandbox.window.contextMeterAPI.checkUpdate = async () => ({ ok: false, error: '网络连接超时' });
-  h.elements.get('btn-check-update').click();
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
   assert.match(h.elements.get('up-pop-ver').textContent, /检查失败/);
   assert.match(h.elements.get('up-pop-body').textContent, /网络连接超时/);
@@ -1044,7 +1044,7 @@ test('界面状态 5.2：checkUpdate 返回 null、ok:false 或抛出异常时�
   // 3. 测试抛出异常
   h.elements.get('update-popover').style.display = 'none';
   h.sandbox.window.contextMeterAPI.checkUpdate = async () => { throw new Error('ERR_CONNECTION_REFUSED'); };
-  h.elements.get('btn-check-update').click();
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
   assert.match(h.elements.get('up-pop-ver').textContent, /检查失败/);
   assert.match(h.elements.get('up-pop-body').textContent, /ERR_CONNECTION_REFUSED/);
@@ -1062,7 +1062,7 @@ test('界面状态 5.3：有效检查结果确认最新时显示 (已是最新)'
     latestVersion: '0.8.0'
   });
 
-  h.elements.get('btn-check-update').click();
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
 
   const verEl = h.elements.get('up-pop-ver');
@@ -1084,7 +1084,7 @@ test('界面状态 5.4：有更新时展示版本对比与立即更新按钮', a
     releaseNotes: '支持新版宿主热更新'
   });
 
-  h.elements.get('btn-check-update').click();
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
 
   const verEl = h.elements.get('up-pop-ver');
@@ -1110,7 +1110,7 @@ test('界面状态 5.5：应用更新文案区分热注入即时生效与需重�
     return { ok: true, diskInstalled: true, liveInjected: false, version: '0.8.1' };
   };
 
-  h.elements.get('btn-check-update').click();
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
 
   // 点击更新按钮
@@ -1140,7 +1140,7 @@ test('界面状态 5.5：应用更新文案区分热注入即时生效与需重�
   h.sandbox.__AGContextMeter?.dispose();
 });
 
-test('界面状态 5.6：在线更新完成后再次检查更新呈现已是最新且红点与更新按钮自动消除', async () => {
+test('界面状态 5.6：在线更新完成后再次检查更新呈现已是最新且更新按钮自动消除', async () => {
   const h = setupRendererHarness();
   const currentVer = h.sandbox.__AGContextMeter.version;
   let checkCount = 0;
@@ -1173,7 +1173,7 @@ test('界面状态 5.6：在线更新完成后再次检查更新呈现已是最�
   });
 
   // 1. 首次检查并应用更新
-  h.elements.get('btn-check-update').click();
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
   h.elements.get('btn-apply-update').click();
   await h.flush();
@@ -1181,12 +1181,11 @@ test('界面状态 5.6：在线更新完成后再次检查更新呈现已是最�
   const titleEl = h.elements.get('up-pop-title');
   const verEl = h.elements.get('up-pop-ver');
   const applyBtn = h.elements.get('btn-apply-update');
-  const dot = h.elements.get('update-badge-dot');
   const pop = h.elements.get('update-popover');
 
   // 2. 前后端版本均已对齐后弹窗关闭，用户再次主动触发“检查更新”
   pop.style.display = 'none';
-  h.elements.get('btn-check-update').click();
+  await h.sandbox.__AGContextMeter.checkUpdate(true);
   await h.flush();
 
   const escapedVer = currentVer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1194,7 +1193,6 @@ test('界面状态 5.6：在线更新完成后再次检查更新呈现已是最�
   assert.match(verEl.textContent, new RegExp(`v?${escapedVer}.*已是最新`));
   assert.equal(applyBtn.style.display, 'none');
   assert.equal(applyBtn.disabled, true);
-  assert.equal(dot.style.display, 'none');
 
   h.sandbox.__AGContextMeter?.dispose();
 });
@@ -2052,7 +2050,7 @@ test('专项复核 17：更新浮层在应用内更新或 diskPendingRestart 时
     assert.equal(h.elements.get('btn-update-restart').hidden, true);
 
     // 2. 检查并应用更新后，重启按钮立即可见，弹窗不自动消失
-    h.elements.get('btn-check-update').click();
+    await h.sandbox.__AGContextMeter.checkUpdate(true);
     await h.flush();
     assert.equal(h.elements.get('btn-update-restart').hidden, true);
 

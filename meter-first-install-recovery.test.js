@@ -215,11 +215,12 @@ test('需求三-1: 首次全新安装可选增强默认全关且隔离目录不�
 
 test('需求三-2: template 可选开关复选框默认全部未勾选，面板固定为简体中文', async () => {
   const html = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
-  for (const id of ['chk-autohide-topbar-docked', 'chk-radial-topbar', 'chk-radial-bottombar', 'chk-show-composer-quota', 'chk-show-turn-footer-stats', 'check-auto-update']) {
+  for (const id of ['chk-autohide-topbar-docked', 'chk-radial-topbar', 'chk-radial-bottombar', 'chk-show-composer-quota', 'check-auto-update']) {
     const tagMatch = html.match(new RegExp(`<input[^>]*id=["']${id}["'][^>]*>`, 'i'));
     assert.ok(tagMatch, `template.html 缺少元素 #${id}`);
     assert.equal(/\bchecked\b/i.test(tagMatch[0]), false, `首次安装可选复选框 #${id} 不得带默认 checked 属性`);
   }
+  assert.equal(html.includes('id="chk-show-turn-footer-stats"'), false, '已移除每轮回复尾部统计开关 #chk-show-turn-footer-stats');
   assert.equal(html.includes('id="chk-radial-orb"'), false, '已移除悬浮球配置开关 #chk-radial-orb');
   assert.equal(html.includes('id="ctx-radial-orb"'), false, '已移除悬浮球节点 #ctx-radial-orb');
 

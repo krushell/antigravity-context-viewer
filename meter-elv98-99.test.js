@@ -512,7 +512,6 @@ test('ELV-98 + ELV-99: 时间线与请求日志排序、默认视图保存及模
     // 3. 修改保留的默认偏好字段并调用保存默认视图接口
     api1.switchHeatView('monthly');
     h1.ensureEl('model-period-30d').click();
-    h1.ensureEl('cost-btn-scope-all').click();
     h1.ensureEl('btn-timeline-delta-mode').click();
     await api1.saveCurrentViewAsDefaultForTest();
     await h1.flush();
@@ -521,7 +520,6 @@ test('ELV-98 + ELV-99: 时间线与请求日志排序、默认视图保存及模
     assert.ok(savedPayload, '保存默认偏好必须触发 saveSettings 保存 defaultViewPrefs');
     assert.equal(savedPayload.defaultViewPrefs.heatView, 'monthly');
     assert.equal(savedPayload.defaultViewPrefs.modelUsagePeriodDays, 30);
-    assert.equal(savedPayload.defaultViewPrefs.costScope, 'all');
     assert.equal(savedPayload.defaultViewPrefs.timelineDeltaOnly, true);
     assert.equal(savedPayload.defaultViewPrefs.timelineSortOrder, 'delta_desc');
     assert.equal(savedPayload.defaultViewPrefs.reqLogSortBy, 'speed_desc');
@@ -554,12 +552,10 @@ test('ELV-98 + ELV-99: 时间线与请求日志排序、默认视图保存及模
     const restored = api2.getDefaultViewPrefsStateForTest();
     assert.equal(restored.current.heatView, 'monthly');
     assert.equal(restored.current.modelUsagePeriodDays, 30);
-    assert.equal(restored.current.costScope, 'all');
     assert.equal(restored.current.timelineDeltaOnly, true);
     assert.equal(restored.current.timelineSortOrder, 'delta_desc');
     assert.equal(restored.current.reqLogSortBy, 'speed_desc');
     assert.equal(h2.ensureEl('model-period-30d').classList.contains('active'), true);
-    assert.equal(h2.ensureEl('cost-btn-scope-all').classList.contains('active'), true);
     assert.equal(h2.ensureEl('tl-sort-delta').classList.contains('active'), true);
     assert.equal(h2.ensureEl('req-sort-speed').classList.contains('active'), true);
   } finally {
@@ -588,7 +584,6 @@ test('ELV-99: 首次恢复完成后打开 Token 面板触发后台 syncTokenHist
     h.ensureEl('tl-sort-delta').click();
     h.ensureEl('btn-timeline-delta-mode').click();
     h.ensureEl('model-period-30d').click();
-    h.ensureEl('cost-btn-scope-all').click();
     h.ensureEl('req-sort-tokens').click();
 
     // 挂载计数器监控打开 Token 面板触发的二次后台恢复
@@ -606,7 +601,6 @@ test('ELV-99: 首次恢复完成后打开 Token 面板触发后台 syncTokenHist
     const cur = api.getDefaultViewPrefsStateForTest().current;
     assert.equal(cur.heatView, 'monthly');
     assert.equal(cur.modelUsagePeriodDays, 30);
-    assert.equal(cur.costScope, 'all');
     assert.equal(cur.timelineDeltaOnly, true);
     assert.equal(cur.timelineSortOrder, 'delta_desc');
     assert.equal(cur.reqLogSortBy, 'tokens_desc');

@@ -333,7 +333,7 @@ test('personal presets persist independently without truncation and retain card 
     assert.equal(layout.activeCustomId, 'custom-7');
     assert.equal(layout.customPresets.length, 8);
     for (const preset of layout.customPresets) {
-      assert.equal(preset.widgets.length, 3);
+      assert.equal(preset.widgets.length, 2);
       assert.equal(preset.widgets[0].id, 'token-breakdown');
       assert.equal(preset.widgets[0].widthRatio, 0.42);
       assert.equal(preset.widgets[0].customHeightPx, 215);
@@ -345,7 +345,7 @@ test('personal presets persist independently without truncation and retain card 
   }
 });
 
-test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height / 持久化与 4 档容器断点', async () => {
+test('v0.9.0 模块一: 固定双卡片布局清洗、持久化与 4 档容器断点', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-v090-cockpit-'));
   try {
     // 后端清洗与往返持久化
@@ -354,6 +354,7 @@ test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height 
       presetId: 'speed_cost',
       widgets: [
         { id: 'timing-speed', span: 9, height: 'expanded', visible: true, customHeightPx: 999, customWidth: true },
+        { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
         { id: 'invalid-widget', span: 99, height: 'bogus', visible: true }
       ]
     };
@@ -364,7 +365,8 @@ test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height 
     assert.equal(sanitized.widgets[0].customWidth, true);
     assert.equal(sanitized.widgets[0].customHeightPx, 680);
     assert.ok(!sanitized.widgets.some(w => w.id === 'invalid-widget'));
-    assert.equal(sanitized.widgets.length, 3, '自动补齐全部 3 个核心模块');
+    assert.ok(!sanitized.widgets.some(w => w.id === 'overview-kpi'));
+    assert.equal(sanitized.widgets.length, 2, '自动补齐全部 2 个核心模块');
 
     const saveRes = savePluginSettings({ sessionCockpitLayout: sanitized }, { agDir: tmpDir });
     assert.equal(saveRes.ok, true);
@@ -385,18 +387,20 @@ test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height 
     assert.equal(api.setPanelWidthForTest(640).tier, 'medium');
     assert.equal(api.setPanelWidthForTest(460).tier, 'narrow');
 
-    // 详细诊断折叠区已移除
+    // 详细诊断折叠区、工具栏与会话总览卡均已移除
     assert.equal(h.elements.has('ctx-timing-diag-fold'), false);
     assert.equal(h.elements.has('btn-ctx-timing-diag-toggle'), false);
 
-    // 切换 3 套预设并验证各预设差异
+    // 切换 3 套预设并验证各预设均保持双卡片可见
     for (const preset of ['minimal', 'speed_cost', 'cockpit']) {
       const pLayout = api.applyCockpitPresetForTest(preset, { persist: true });
       assert.equal(pLayout.presetId, preset);
+      assert.equal(pLayout.widgets.length, 2);
+      assert.ok(pLayout.widgets.every(w => w.visible === true));
     }
 
-    // 拖拽重排 + 跨列 + 高度调整 + 持久化重载恢复
-    api.reorderCockpitWidgetForTest('timing-speed', 'overview-kpi', false);
+    // 重排 + 跨列 + 高度调整 + 持久化重载恢复
+    api.reorderCockpitWidgetForTest('timing-speed', 'token-breakdown', false);
     api.setCockpitWidgetSpanForTest('timing-speed', 8);
     const afterH = api.setCockpitWidgetHeightForTest('timing-speed', 'expanded', 420);
     assert.equal(afterH.widgets[0].id, 'timing-speed');
@@ -654,265 +658,36 @@ test('v0.9.0 阶段 3 / 补充任务 A: 底栏四组按钮悬停浮卡居中(<=2
 });
 
 // ----------------------------------------------------------------------------
-// 8. 阶段 3 / 补充任务 B: 12 列驾驶舱 Pointer Events 拖拽换位、自由缩放吸格与果冻落位
+// 8. 固定卡片布局契约校验：移除拖拽手柄、缩放抓手、模块管理与预设工具栏
 // ----------------------------------------------------------------------------
-test('v0.9.0 阶段 3 / 补充任务 B: 12 列驾驶舱 Pointer Events 拖拽换位、自由缩放吸格与果冻落位', async () => {
-  const frames = new Map();
-  const observers = [];
-  let nextFrame = 0;
-  const h = createDomHarness({ scheduler: {
-    requestAnimationFrame: fn => { frames.set(++nextFrame, fn); return nextFrame; },
-    cancelAnimationFrame: id => frames.delete(id),
-    ResizeObserver: class {
-      constructor(callback) { this.callback = callback; this.targets = new Set(); observers.push(this); }
-      observe(target) { this.targets.add(target); }
-      disconnect() { this.targets.clear(); }
-    }
-  } });
-  const tickFrame = () => {
-    const batch = [...frames.values()];
-    frames.clear();
-    batch.forEach(fn => fn());
-  };
-  const api = h.sandbox.__AGContextMeter;
-  const grid = h.elements.get('ctx-bento-grid');
-  grid.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 1400 });
-  grid.clientWidth = 800;
-  h.elements.get('panel').setAttribute('data-ctx-width-tier', 'wide');
-  assert.ok(observers.some(o => o.targets.has(h.elements.get('ctx-w-token-breakdown'))));
-
-  // 1. 验证 DOM 手柄契约: 支持 .ag-widget-drag-handle 与 .ag-widget-resize-handle
-  const tpl = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
-  assert.match(tpl, /class="[^"]*ag-widget-drag-handle[^"]*"/, 'template.html 必须包含 ag-widget-drag-handle 类名');
-  assert.match(tpl, /class="[^"]*ag-widget-resize-handle[^"]*"/, 'template.html 必须包含 ag-widget-resize-handle 类名');
-
-  // 2. 模拟真实 Pointer Events 拖拽手柄移动 >4px 触发拖拽
-  const card1 = h.elements.get('ctx-widget-timing-speed');
-  const card2 = h.elements.get('ctx-w-token-breakdown');
-  card1.getBoundingClientRect = () => ({
-    left: 20, top: 100, width: parseFloat(card1.style.width) || (card1.getAttribute('data-span') === '12' ? 800 : 400),
-    height: parseFloat(card1.style.height) || 260, right: 420, bottom: 360
-  });
-  card2.getBoundingClientRect = () => ({ left: 20, top: 400, width: 400, height: 260, right: 420, bottom: 660 });
-
-  const fakeHeader = { closest: () => card1 };
-  const fakeHandle = {
-    closest: (sel) => {
-      if (sel === '.ctx-widget-hdr') return fakeHeader;
-      if (sel.includes('ag-widget-drag-handle') || sel.includes('ctx-widget-drag-handle')) return fakeHandle;
-      if (sel.includes('widget-id')) return card1;
-      return null;
-    },
-    setPointerCapture: () => {}
-  };
-
-  // 模拟 pointerdown -> pointermove (移动 8px > 4px)
-  grid.trigger('pointerdown', {
-    clientX: 30,
-    clientY: 110,
-    pointerId: 1,
-    target: fakeHandle
-  });
-
-  // 验证在手柄上移动超过 4px 激活拖拽态
-  const moveEv = { clientX: 30, clientY: 125, pointerId: 1 };
-  h.sandbox.window.trigger('pointermove', moveEv);
-  assert.equal(card1.classList.contains('is-dragging'), true);
-  h.sandbox.window.trigger('pointercancel', moveEv);
-  assert.equal(card1.classList.contains('is-dragging'), false);
-
-  // 3. 验证右下角缩放手柄拖拽与吸格角标 (文案零括号)
-  const fakeResizeHandle = {
-    closest: (sel) => {
-      if (sel.includes('ag-widget-resize-handle') || sel.includes('ctx-widget-resize-handle')) return fakeResizeHandle;
-      if (sel.includes('widget-id')) return card1;
-      return null;
-    },
-    setPointerCapture: () => {}
-  };
-
-  // 模拟缩放时的跟手宽高与右边缘角标
-  const resizeWidget = api.getCockpitLayoutForTest().widgets.find(widget => widget.id === 'timing-speed');
-  resizeWidget.widthRatio = 0.5;
-  api.applyCockpitLayoutForTest();
-  assert.equal(card1.getBoundingClientRect().width, 400);
-  const body = h.sandbox.document.createElement('div');
-  body.getBoundingClientRect = () => ({ height: 260 });
-  const queryCard = card1.querySelector.bind(card1);
-  card1.querySelector = selector => selector === '.ctx-widget-body' ? body : queryCard(selector);
-  grid.trigger('pointerdown', { target: fakeResizeHandle, clientX: 415, clientY: 355, pointerId: 2 });
-  const resizeMove = {
-    clientX: 495,
-    clientY: 420,
-    pointerId: 2
-  };
-  h.sandbox.window.trigger('pointermove', resizeMove);
-  tickFrame();
-  assert.equal(card1.style.height, '325px');
-  assert.equal(card1.style.width, '480px');
-  // v0.9.1：缩放全程不再渲染任何虚框/定位槽，卡片本体即时呈现最终尺寸
-  assert.equal(grid.children.some(child => child && typeof child.className === 'string' && /resize-snap-ghost|resize-slot|ctx-widget-placeholder/.test(child.className)), false,
-    '缩放与拖拽期间严禁再渲染虚框或占位槽');
-  h.sandbox.window.trigger('pointercancel', resizeMove);
-  assert.equal(card1.style.height, '');
+test('v0.9.0 阶段 3 / 补充任务 B: 会话面板双卡片改为固定展示，移除拖拽与缩放交互', async () => {
+  const h = createDomHarness();
   await h.flush();
-  assert.equal(h.savedSettingsCalls.filter(call => call.sessionCockpitLayout).length, 0);
-
-  const animations = [];
-  card1.animate = (frames, options) => {
-    animations.push({ frames, options });
-    return { cancel() {}, finished: Promise.resolve() };
-  };
-  grid.trigger('pointerdown', { target: fakeResizeHandle, clientX: 1100, clientY: 355, pointerId: 3 });
-  h.sandbox.window.trigger('pointermove', { clientX: 1410, clientY: 0, pointerId: 3 });
-  tickFrame();
-  // v0.9.1：最小高度下限收紧到 180px，宽度与高度全程逐像素跟手
-  assert.equal(card1.style.height, '180px');
-  const dragWidthPx = parseFloat(card1.style.width);
-  // 自由缩放：宽度逐像素跟手并夹紧在容器宽内，且不得吸附到 6 列或 12 列的整列宽
-  assert.ok(dragWidthPx > 600, `拖动期宽度必须跟手放大，实际 ${dragWidthPx}`);
-  assert.ok(dragWidthPx <= 715, `拖动期宽度不得超过容器宽度，实际 ${dragWidthPx}`);
-  const badge = h.shadow.children.find(child => child.className === 'ag-widget-resize-badge');
-  assert.ok(badge && parseFloat(badge.style.left) + 112 <= 1432);
-  assert.match(String(badge.textContent || ''), /^\d+ × \d+px$/, '尺寸胶囊只显示简洁中性像素，严禁括号');
-  h.sandbox.window.trigger('pointerup', { pointerId: 3 });
-  // v0.9.1：松手按 widthRatio 持久化并落地 2D 排版，宽度允许 1–8px 的容器换算误差，高度严格保留
-  assert.equal(card1.style.height, '180px');
-  const settledWidthPx = parseFloat(card1.style.width);
-  // 松手后自由宽度保留：绝不被吸回 6 列或 12 列整列宽，允许行尾贴齐带来的小幅增宽
-  assert.ok(settledWidthPx >= dragWidthPx - 8, `松手后宽度不得回缩，实际 ${settledWidthPx}`);
-  assert.ok(settledWidthPx <= 1000, `松手后宽度必须落在容器范围内，实际 ${settledWidthPx}`);
-  assert.ok(settledWidthPx > 0 && settledWidthPx <= 1000, '自由宽度必须落在容器范围内');
-  assert.equal(animations[0].options.duration, 190);
-  assert.equal(animations[0].options.easing, 'cubic-bezier(0.2, 1.08, 0.32, 1)');
-  assert.match(animations[0].frames[0].transform, /translate3d.*scale\(/);
-
-  // 4. 双击缩放手柄还原预设尺寸
-  grid.trigger('dblclick', {
-    target: fakeResizeHandle
-  });
-  assert.equal(card1.style.gridColumn, '');
-
-  // 5. CSS 动效契约验证: 必须包含 Squish & Pop 与 Jelly Settle 关键帧，仅动画 transform/opacity
-  const css = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'styles.css'), 'utf8');
-  assert.match(css, /@keyframes\s+agWidgetSquishPop/);
-  assert.match(css, /@keyframes\s+agWidgetJellySettle/);
-  // v0.9.1：松手落位收紧为 220ms 清脆回弹，回弹关键帧为 1.016/0.986 起手
-  assert.match(css, /scale\(1\.016,\s*0\.986\)/);
-  assert.match(css, /prefers-reduced-motion:\s*reduce/);
-
-  api.dispose();
-});
-
-test('模块管理折行到最左侧时保持 8px 边距，窗口变化后重新夹紧并按可用空间翻转', () => {
-  const h = createDomHarness();
+  const api = h.sandbox.__AGContextMeter;
   try {
-    const toolbar = h.elements.get('ctx-cockpit-toolbar');
-    const button = h.elements.get('btn-ctx-widget-mgr');
-    const panel = h.elements.get('panel');
-    const popover = h.elements.get('ctx-widget-mgr-popover');
-    const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
-    panel.getBoundingClientRect = () => rect(100, 40, 340, 400);
-    button.getBoundingClientRect = () => rect(117, 104, 72, 22);
-    popover.getBoundingClientRect = () => rect(parseFloat(popover.style.left), parseFloat(popover.style.top),
-      Math.min(268, parseFloat(popover.style.getPropertyValue('--ctx-widget-mgr-max-width'))),
-      Math.min(310, parseFloat(popover.style.getPropertyValue('--ctx-widget-mgr-max-height'))));
+    const tpl = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
+    assert.doesNotMatch(tpl, /ag-widget-drag-handle|ctx-widget-drag-handle/, '固定卡片不应包含拖拽手柄');
+    assert.doesNotMatch(tpl, /ag-widget-resize-handle|ctx-widget-resize-handle/, '固定卡片不应包含缩放抓手');
+    assert.doesNotMatch(tpl, /id="ctx-cockpit-toolbar"/, '应已移除预设工具栏与模块管理');
+    assert.doesNotMatch(tpl, /data-widget-id="overview-kpi"/, '应已移除会话总览与关键指标卡片');
+    assert.match(tpl, /data-widget-id="token-breakdown"/, '保留 Token 构成与费用卡片');
+    assert.match(tpl, /data-widget-id="timing-speed"/, '保留耗时与流式效率卡片');
 
-    toolbar.trigger('click', { target: button });
-    assert.equal(button.getAttribute('aria-expanded'), 'true');
-    assert.equal(popover.getBoundingClientRect().left, 117, '左侧按钮向右展开');
-    assert.ok(popover.getBoundingClientRect().right <= 432);
-
-    panel.getBoundingClientRect = () => rect(100, 40, 236, 400);
-    button.getBoundingClientRect = () => rect(254, 374, 72, 22);
-    h.sandbox.window.innerWidth = 322;
-    h.sandbox.window.trigger('resize');
-    const shrunk = popover.getBoundingClientRect();
-    assert.equal(shrunk.left, 108);
-    assert.equal(shrunk.right, 314, '同时夹紧到可见视口');
-    assert.ok(shrunk.bottom <= 368, '下方空间不足时向上展开');
-    assert.ok(shrunk.top >= 48);
-  } finally {
-    h.sandbox.__AGContextMeter.dispose();
-  }
-});
-
-test('模块管理 Pointer Events 浮起实体行，实时移动空槽并同步排序，Esc 恢复且控件免拖拽', async () => {
-  const h = createDomHarness();
-  try {
-    await h.flush();
-    let clearedSelection = 0;
-    h.sandbox.window.getSelection = () => ({ removeAllRanges: () => { clearedSelection += 1; } });
-    const toolbar = h.elements.get('ctx-cockpit-toolbar');
-    toolbar.trigger('click', { target: h.elements.get('btn-ctx-widget-mgr') });
-    const list = h.elements.get('ctx-widget-mgr-list');
-    const popover = h.elements.get('ctx-widget-mgr-popover');
     const grid = h.elements.get('ctx-bento-grid');
-    const orderOf = (parent, key) => Array.from(parent.children, child => child.getAttribute(key));
-    const before = orderOf(list, 'data-mgr-order-id');
-    const initial = Array.from(list.children);
-    const floating = () => popover.querySelector('.ctx-widget-mgr-float');
-    const slotIndex = () => list.children.findIndex(child => child.classList.contains('ctx-widget-mgr-slot'));
-    const press = (target, clientY) => list.trigger('pointerdown', { target, button: 0, pointerId: 1, clientX: 10, clientY });
-    const pointer = (type, clientY) => h.sandbox.window.trigger(type, { pointerId: 1, clientX: 10, clientY });
-    const animations = [];
-    assert.equal(before.length, 3);
-    const lastRowY = (before.length - 1) * 30 + 6;
-    list.getBoundingClientRect = () => ({ left: 0, top: 0, width: 268, height: 330, bottom: 330 });
-    initial.forEach((row, index) => {
-      Object.defineProperty(row, 'offsetTop', { get: () => Math.max(0, list.children.indexOf(row)) * 30 });
-      row.offsetHeight = 26;
-      row.getBoundingClientRect = () => ({ left: 0, top: list.children.includes(row) ? row.offsetTop : index * 30, width: 268, height: 26 });
-      row.animate = (frames, options) => { animations.push({ frames, options }); return { cancel() {} }; };
-    });
-
-    const [grip, label, arrows] = initial.at(-1).children;
-    for (const control of [label.children[0], ...arrows.children]) {
-      press(control, lastRowY);
-      pointer('pointermove', 2);
-      await h.flush();
-      assert.equal(floating(), null);
-      pointer('pointerup', 2);
-    }
-    assert.equal(clearedSelection, 0);
-
-    press(grip, lastRowY);
-    pointer('pointermove', lastRowY - 4);
-    assert.equal(floating().children[0], initial.at(-1), '手柄位移超过 3px 即浮起真实行');
-    pointer('pointermove', 2);
-    assert.equal(slotIndex(), 0);
-    h.sandbox.window.trigger('keydown', { key: 'Escape', stopImmediatePropagation() {} });
-    assert.equal(floating(), null);
-    assert.deepEqual(orderOf(list, 'data-mgr-order-id'), before);
-    assert.deepEqual(orderOf(grid, 'data-widget-id'), before);
-
-    press(label.children[1], lastRowY);
-    assert.equal(floating(), null, '点在文字上时先等待长按');
-    await new Promise(resolve => setTimeout(resolve, 15));
-    assert.equal(floating().children[0], initial.at(-1));
-    assert.equal(slotIndex(), before.length - 1);
-    pointer('pointermove', 2);
-    assert.equal(slotIndex(), 0, '跨越行中线时空槽已移动');
-    assert.match(floating().style.transform, /^translate3d/);
-    assert.ok(animations.some(animation => animation.options.duration === 220));
-    assert.equal(clearedSelection, 2);
-    pointer('pointerup', 2);
-    const expected = [before.at(-1), ...before.slice(0, -1)];
-    assert.equal(floating(), null);
-    assert.deepEqual(orderOf(list, 'data-mgr-order-id'), expected);
-    assert.deepEqual(orderOf(grid, 'data-widget-id'), expected);
-    assert.deepEqual(Array.from(h.getSettingsSnapshot().sessionCockpitLayout.widgets, item => item.id), expected);
+    api.applyCockpitLayoutForTest();
+    assert.equal(grid.getAttribute('data-layout-engine'), null, '固定布局不应进入 skyline 绝对定位');
+    assert.equal(grid.getAttribute('data-widget-gesture'), null);
+    assert.equal(api.getResizeBadgeNodeCountForTest(), 0);
   } finally {
-    h.sandbox.__AGContextMeter.dispose();
+    api.dispose();
   }
 });
 
-test('Phase 4B (图 4): 预设栏扁平混合轨迹、presetOrder 长按拖拽与最右 Sort 按键降级排序及后端持久往返', async () => {
+test('Phase 4B: 后端 sanitizeSessionCockpitLayout 保持 presetOrder 持久化兼容且前端已移除预设工具栏', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-preset-order-'));
   try {
-    // 1. 后端 sanitizeSessionCockpitLayout 与持久化往返保留混合 presetOrder
     const customPresets = [
-      { id: 'custom-alpha', name: 'Alpha Flow', presetId: 'cockpit', widgets: [{ id: 'overview-kpi', visible: true }] }
+      { id: 'custom-alpha', name: 'Alpha Flow', presetId: 'cockpit', widgets: [{ id: 'token-breakdown', visible: true }] }
     ];
     const desiredOrder = ['custom-alpha', 'speed_cost', 'cockpit', 'minimal'];
     const saved = savePluginSettings({
@@ -925,45 +700,10 @@ test('Phase 4B (图 4): 预设栏扁平混合轨迹、presetOrder 长按拖拽�
     }, { agDir: tmpDir });
     assert.equal(saved.ok, true);
     const loaded = getPluginSettings({ agDir: tmpDir }).sessionCockpitLayout;
-    assert.deepEqual(loaded.presetOrder, desiredOrder, '自定义与系统预设顺序必须完整保存与读取');
+    assert.deepEqual(loaded.presetOrder, desiredOrder, '自定义与系统预设顺序在后端清洗中保持兼容');
 
-    // 2. 前端验证扁平轨道 + 最右 Sort 按钮位置 + 按键排序 + 拖拽跨类重排 + 切换预设保持顺序
     const tpl = fs.readFileSync(path.join(__dirname, 'src/renderer/template.html'), 'utf8');
-    assert.match(tpl, /id="ctx-cockpit-presets-track"[\s\S]*id="btn-ctx-preset-sort"/, 'Sort 按钮必须位于预设轨道最右侧');
-
-    const h = createDomHarness();
-    await h.flush();
-    const api = h.sandbox.__AGContextMeter;
-    const savedCustom = api.createCustomCockpitPresetForTest('My Custom Layout');
-    const customId = savedCustom.activeCustomId;
-    assert.ok(customId);
-
-    // 模拟拖入系统预设之间（把自定义预设移到 speed_cost 之前）
-    api.reorderCockpitPresetsForTest(customId, 'speed_cost', false);
-    let trackState = api.getPresetTrackStateForTest();
-    assert.ok(trackState.presetOrder.indexOf(customId) < trackState.presetOrder.indexOf('speed_cost'), '长按拖拽应能将个人预设移到系统预设之前');
-
-    // 切换 Sort 模式并用 offset 移动（降级按钮入口）
-    assert.equal(api.togglePresetSortModeForTest(true), true);
-    api.moveCockpitPresetForTest('minimal', -1);
-    trackState = api.getPresetTrackStateForTest();
-    assert.equal(trackState.sortMode, true);
-    assert.equal(trackState.presetOrder[0], 'minimal');
-
-    // 切换不同预设时不得冲掉用户刚调整好的 presetOrder
-    const afterSwitch = api.applyCockpitPresetForTest('speed_cost', { persist: true });
-    assert.deepEqual(Array.from(afterSwitch.presetOrder), Array.from(trackState.presetOrder));
-
-    // 重载实例校验 presetOrder 复原
-    const snap = h.getSettingsSnapshot();
-    api.dispose();
-    const h2 = createDomHarness({ initialSettings: snap });
-    await h2.flush();
-    assert.deepEqual(
-      Array.from(h2.sandbox.__AGContextMeter.getPresetTrackStateForTest().presetOrder),
-      Array.from(trackState.presetOrder)
-    );
-    h2.sandbox.__AGContextMeter.dispose();
+    assert.doesNotMatch(tpl, /id="ctx-cockpit-presets-track"|id="btn-ctx-preset-sort"|id="btn-ctx-widget-mgr"/, '前端预设工具栏与模块管理入口已移除');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

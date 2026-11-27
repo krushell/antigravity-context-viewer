@@ -38,7 +38,7 @@ test('插件设置持久化、多轮同步防回退与连续保存以最新操�
       const polled = getPluginSettings({ agDir: tmpDir });
       assert.equal(polled.ok, true);
       assert.equal(polled.savedHeatView, 'monthly');
-      assert.equal(polled.showTurnFooterStats, true);
+      assert.equal(polled.showTurnFooterStats, false);
       assert.equal(polled.allowBetaUpdates, true);
     }
   } finally {

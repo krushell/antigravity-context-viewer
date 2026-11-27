@@ -236,7 +236,8 @@ test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 3 个分组（已移�
     TPL_SOURCE.indexOf('<div id="dock-fallback-note"')
   );
   const rowStarts = Array.from(prefsRegion.matchAll(/<div class="ctx-prefs-row[^"]*" id="([^"]+)">/g));
-  assert.ok(rowStarts.length >= 7, `设置行数量必须覆盖全部选项，实际 ${rowStarts.length}`);
+  assert.ok(rowStarts.length >= 6, `设置行数量必须覆盖全部保留选项，实际 ${rowStarts.length}`);
+  assert.equal(TPL_SOURCE.includes('id="row-turn-footer"'), false, '每轮回复尾部统计行必须已删除');
   for (let i = 0; i < rowStarts.length; i++) {
     const startIdx = rowStarts[i].index;
     const endIdx = i + 1 < rowStarts.length ? rowStarts[i + 1].index : prefsRegion.length;
@@ -272,11 +273,12 @@ test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 3 个分组（已移�
   assert.ok(TPL_SOURCE.includes('id="chk-hide-topbar"'), '旧顶栏隐藏复选框必须保留为兼容桥接节点');
 
   // 全部布尔项统一为正向滑动开关，禁止出现反向语义
-  const switchLabels = ['chk-autohide-topbar-docked', 'chk-radial-topbar', 'chk-radial-bottombar', 'chk-show-composer-quota', 'chk-show-turn-footer-stats'];
+  const switchLabels = ['chk-autohide-topbar-docked', 'chk-radial-topbar', 'chk-radial-bottombar', 'chk-show-composer-quota'];
   for (const id of switchLabels) {
     const block = TPL_SOURCE.match(new RegExp(`<label class="ctx-toggle"[^>]*>\\s*<input id="${id}"`, 'g')) || [];
     assert.equal(block.length, 1, `${id} 必须是正向滑动开关`);
   }
+  assert.equal(TPL_SOURCE.includes('id="chk-show-turn-footer-stats"'), false, '每轮回复尾部统计开关必须已删除');
   assert.match(STYLES_SOURCE, /\.ctx-toggle-input:checked\+\.ctx-toggle-track/, '滑动开关必须有明确的开启态样式');
   assert.match(STYLES_SOURCE, /\.ctx-prefs-row\s*\{[\s\S]*?display:\s*flex/, '设置行必须为左文右控弹性布局');
 });

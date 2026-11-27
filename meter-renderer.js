@@ -189,12 +189,7 @@
     return { ...DEFAULT_VIEW_PREFS_FALLBACK };
   }
   let defaultViewPrefs = readInitialDefaultViewPrefs();
-  let showTurnFooterStats = (() => {
-    try {
-      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_show_turn_footer_stats') : null;
-      return saved === 'false' ? false : true;
-    } catch { return true; }
-  })();
+  let showTurnFooterStats = false;
   let showComposerQuotaSummary = (() => {
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_show_composer_quota') : null;
@@ -3342,7 +3337,6 @@
       border: 1px solid var(--ag-border-subtle);
       border-radius: 8px;
       padding: 9px 10px;
-      cursor: pointer;
       transition: border-color .14s ease, background-color .14s ease;
     }
 
@@ -11742,7 +11736,7 @@
     }
 
     #pane-ctx-session .ctx-timing-kpi-bot {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     #pane-ctx-session .ctx-segmented {
@@ -12502,21 +12496,9 @@
           </path>
         </svg>
       </button>
-      <button id="btn-check-update" class="panel-icon-btn update-btn" type="button" aria-label="检查插件更新"
-        data-i18n-aria="header.update.aria" title="检查插件更新" data-i18n-title="header.update.aria"
-        style="position:relative">
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M14 8A6 6 0 1 1 8 2M14 2v6h-6"></path>
-        </svg>
-        <span id="update-badge-dot" class="update-badge-dot" style="display:none"></span>
-      </button>
       <button id="theme-toggle" class="panel-icon-btn" type="button" aria-label="切换浅色/深色主题"
         data-i18n-aria="header.theme.aria" title="当前：跟随IDE（点击切换：浅色 / 深色 / 自动）"
         data-i18n-title="header.theme.title">🌓</button>
-      <button id="btn-open-right-panel" class="panel-icon-btn" type="button" aria-label="在右侧打开当前会话"
-        data-i18n-aria="settings.dock.openRightAria" title="在右侧打开并定位当前会话"
-        data-i18n-title="settings.dock.openRightTitle">◫</button>
       <button id="btn-quick-settings" class="panel-icon-btn" type="button" aria-label="配置"
         data-i18n-aria="settings.quickSettings" title="配置与首选项" data-i18n-title="settings.quickSettings">⚙️</button>
       <button id="close" class="panel-icon-btn" type="button" aria-label="收起详情"
@@ -12538,138 +12520,15 @@
         </button>
       </div>
 
-      <!-- 驾驶舱顶部预设工具条与模块管理浮层 -->
-      <div id="ctx-cockpit-toolbar" class="ctx-cockpit-toolbar">
-        <div class="ctx-cockpit-presets-wrap">
-          <div id="ctx-cockpit-presets-track" class="ctx-cockpit-presets" role="group" aria-label="布局预设"
-            data-i18n-aria="session.preset.label">
-            <button id="btn-preset-cockpit" class="ctx-preset-btn active" type="button" data-cockpit-preset="cockpit"
-              aria-pressed="true" data-i18n="session.preset.cockpit">会话总览</button>
-            <button id="btn-preset-minimal" class="ctx-preset-btn" type="button" data-cockpit-preset="minimal"
-              aria-pressed="false" data-i18n="session.preset.minimal">极简遥测</button>
-            <button id="btn-preset-speed-cost" class="ctx-preset-btn" type="button" data-cockpit-preset="speed_cost"
-              aria-pressed="false" data-i18n="session.preset.speedCost">速度与成本</button>
-          </div>
-          <div id="ctx-custom-presets" class="ctx-custom-presets" hidden aria-hidden="true"></div>
-          <button id="btn-ctx-preset-sort" class="ctx-action-pill ctx-preset-sort-toggle" type="button"
-            aria-pressed="false" title="长按预设标签拖拽排序或点击进入按键重排" data-i18n-title="session.preset.sortTitle"
-            data-i18n="session.preset.sort">排序</button>
-        </div>
-        <div class="ctx-cockpit-toolbar-right" id="ctx-widget-mgr-wrap">
-          <div class="ctx-custom-preset-controls">
-            <button class="ctx-action-pill" type="button" data-custom-preset-action="save"
-              data-i18n="session.preset.saveNew">+ 保存为预设</button>
-            <div id="ctx-custom-preset-actions" class="ctx-custom-preset-actions" hidden>
-              <button class="ctx-mini-link-btn" type="button" data-custom-preset-action="overwrite"
-                data-i18n="session.preset.overwrite">覆盖保存</button>
-              <button class="ctx-mini-link-btn" type="button" data-custom-preset-action="rename"
-                data-i18n="session.preset.rename">重命名</button>
-              <button class="ctx-mini-link-btn" type="button" data-custom-preset-action="delete"
-                data-i18n="session.preset.delete">删除预设</button>
-            </div>
-          </div>
-          <form id="ctx-custom-preset-editor" class="ctx-preset-editor" hidden>
-            <input id="ctx-custom-preset-name" type="text" maxlength="60" placeholder="预设名称"
-              data-i18n-placeholder="session.preset.name" />
-            <button class="ctx-action-pill" type="submit" data-i18n="session.preset.submit">保存</button>
-            <button class="ctx-mini-link-btn" type="button" data-custom-preset-action="cancel"
-              data-i18n="session.preset.cancel">取消</button>
-          </form>
-          <button id="btn-ctx-widget-mgr" class="ctx-action-pill" type="button" aria-expanded="false" title="显示或调整模块顺序"
-            data-i18n-title="session.preset.mgrTitle">
-            <span data-i18n="session.preset.mgrBtn">模块管理</span>
-          </button>
-          <div id="ctx-widget-mgr-popover" class="ctx-widget-mgr-popover" hidden>
-            <div class="ctx-widget-mgr-hdr">
-              <span data-i18n="session.preset.mgrTitle">显示或调整模块顺序</span>
-              <button id="btn-ctx-preset-reset" class="ctx-mini-link-btn" type="button"
-                data-i18n="session.preset.reset">重置当前预设</button>
-            </div>
-            <div id="ctx-widget-mgr-list" class="ctx-widget-mgr-list"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 12 列等高可拖拽 Widget 网格 -->
+      <!-- 固定布局卡片网格 -->
       <div id="ctx-bento-grid" class="ctx-bento-grid ctx-cockpit-grid">
 
-        <!-- Widget 1: 会话总览与关键指标 + 双轨结构 (#overview-kpi) -->
-        <section class="ctx-widget-card ctx-bento-card" data-widget-id="overview-kpi" data-span="12"
-          data-height-mode="standard">
-          <header class="ctx-widget-hdr">
-            <div class="ctx-widget-hdr-left">
-              <button class="ctx-widget-drag-handle ag-widget-drag-handle" type="button" aria-label="拖拽调整模块位置"
-                data-i18n-aria="session.widget.dragAria" title="拖拽或方向键调整顺序"
-                data-i18n-title="session.widget.dragTitle">⋮⋮</button>
-              <span class="ctx-widget-title" data-i18n="session.widget.overviewKpi">会话总览与关键指标</span>
-            </div>
-            <div class="ctx-widget-hdr-actions">
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-span" title="切换卡片跨列宽度"
-                data-i18n-title="session.widget.spanTitle">12列</button>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-height" title="切换卡片高度预设"
-                data-i18n-title="session.widget.heightTitle">标准</button>
-            </div>
-          </header>
-          <div class="ctx-widget-body ctx-cockpit-unified-card">
-            <section id="ctx-session-overview-card" class="ctx-ov-section ctx-bento-r1">
-              <div class="ctx-ov-header">
-                <div class="ctx-ov-title-group">
-                  <span id="ctx-ov-title" class="ctx-ov-title" data-i18n="session.ov.noTitle">未命名会话</span>
-                  <span id="key-badge" class="key-pill pill-muted" data-i18n="session.badge.reading">读取中</span>
-                  <span id="key-scope-chip" class="key-scope-chip" hidden></span>
-                </div>
-                <div class="ctx-ov-actions">
-                  <button id="btn-ctx-return-latest" class="ctx-action-pill is-accent" type="button" hidden
-                    data-i18n="session.ov.returnLatest">返回最新</button>
-                  <button id="btn-ctx-session-refresh" class="ctx-action-pill ctx-refresh-btn" type="button"
-                    data-refresh-state="idle" data-i18n-aria="session.ov.refresh" aria-label="刷新">
-                    <span class="ctx-refresh-icon" aria-hidden="true">
-                      <svg class="ctx-refresh-svg" viewBox="0 0 16 16" width="13" height="13" fill="none"
-                        stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M13.2 8a5.2 5.2 0 1 1-1.62-3.78" />
-                        <path d="M13.45 2.55v3.2h-3.2" />
-                      </svg>
-                      <svg class="ctx-refresh-check" viewBox="0 0 16 16" width="13" height="13" fill="none"
-                        stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M3.1 8.6l3.2 3.2 6.6-7" />
-                      </svg>
-                    </span>
-                    <span class="ctx-refresh-text" data-i18n="session.ov.refresh">刷新</span>
-                  </button>
-                </div>
-              </div>
-              <div class="ctx-ov-meta-row">
-                <span id="ctx-ov-model" class="ctx-ov-model-badge">—</span>
-              </div>
-              <div id="ctx-ov-pinned-banner" class="ctx-ov-pinned-banner" hidden></div>
-
-              <div class="ctx-ov-hero-row">
-                <div class="ctx-ov-hero-main">
-                  <span id="key-used" class="ctx-ov-hero-used">—</span>
-                  <span class="ctx-ov-hero-slash">/</span>
-                  <span id="key-limit" class="ctx-ov-hero-limit">—</span>
-                </div>
-              </div>
-            </section>
-          </div>
-          <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
-        </section>
-
-        <!-- Widget 2: Token 构成与费用 (#token-breakdown) -->
+        <!-- Widget 1: Token 构成与费用 (#token-breakdown) -->
         <section class="ctx-widget-card ctx-bento-card" data-widget-id="token-breakdown" data-span="6"
           data-height-mode="standard">
           <header class="ctx-widget-hdr">
             <div class="ctx-widget-hdr-left">
-              <button class="ctx-widget-drag-handle ag-widget-drag-handle" type="button" aria-label="拖拽调整模块位置"
-                data-i18n-aria="session.widget.dragAria" title="拖拽或方向键调整顺序"
-                data-i18n-title="session.widget.dragTitle">⋮⋮</button>
               <span class="ctx-widget-title" data-i18n="session.widget.tokenBreakdown">Token 构成与费用</span>
-            </div>
-            <div class="ctx-widget-hdr-actions">
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-span" title="切换卡片跨列宽度"
-                data-i18n-title="session.widget.spanTitle">6列</button>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-height" title="切换卡片高度预设"
-                data-i18n-title="session.widget.heightTitle">标准</button>
             </div>
           </header>
           <div id="ctx-token-breakdown-card" class="ctx-widget-body ctx-token-breakdown-body">
@@ -12680,17 +12539,13 @@
             </div>
             <div id="ctx-token-cache-cost-strip" class="ctx-token-cache-cost-strip"></div>
           </div>
-          <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
 
-        <!-- Widget 3: 耗时与流式效率 (#timing-speed) -->
+        <!-- Widget 2: 耗时与流式效率 (#timing-speed) -->
         <section class="ctx-widget-card ctx-bento-card" data-widget-id="timing-speed" data-span="6"
           data-height-mode="standard">
           <header class="ctx-widget-hdr">
             <div class="ctx-widget-hdr-left">
-              <button class="ctx-widget-drag-handle ag-widget-drag-handle" type="button" aria-label="拖拽调整模块位置"
-                data-i18n-aria="session.widget.dragAria" title="拖拽或方向键调整顺序"
-                data-i18n-title="session.widget.dragTitle">⋮⋮</button>
               <span class="ctx-widget-title">
                 <span id="speed-summary-bolt" class="speed-bolt-icon" aria-hidden="true">⚡</span>
                 <span data-i18n="session.timing.title">耗时与流式效率</span>
@@ -12719,13 +12574,8 @@
                 <div class="key-stat-label" data-i18n="session.speed.ttft">首字延迟</div>
                 <div id="speed-ttft" class="key-stat-val">—</div>
               </div>
-              <div class="key-stat">
-                <div class="key-stat-label" data-i18n="session.speed.tokens">本次输出</div>
-                <div id="speed-tokens" class="key-stat-val">—</div>
-              </div>
             </div>
           </section>
-          <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
 
       </div>
@@ -12895,21 +12745,6 @@
                 <div class="ctx-prefs-row-ctl">
                   <label class="ctx-toggle" for="chk-show-composer-quota">
                     <input id="chk-show-composer-quota" class="ctx-toggle-input" type="checkbox">
-                    <span class="ctx-toggle-track" aria-hidden="true"><span class="ctx-toggle-knob"></span></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="ctx-prefs-row" id="row-turn-footer">
-                <label class="ctx-prefs-row-main ctx-prefs-row-label" id="lbl-turn-footer"
-                  for="chk-show-turn-footer-stats">
-                  <span class="ctx-prefs-row-title" data-i18n="settings.turnFooter.label">每轮回复尾部统计</span>
-                  <span class="ctx-prefs-row-sub" data-i18n="settings.turnFooter.desc">
-                    在助手回复操作栏末尾显示本轮模型、用量与耗时微标.</span>
-                </label>
-                <div class="ctx-prefs-row-ctl">
-                  <label class="ctx-toggle" for="chk-show-turn-footer-stats">
-                    <input id="chk-show-turn-footer-stats" class="ctx-toggle-input" type="checkbox">
                     <span class="ctx-toggle-track" aria-hidden="true"><span class="ctx-toggle-knob"></span></span>
                   </label>
                 </div>
@@ -13098,147 +12933,8 @@
         <button id="tok-view-tokens" class="switch-pill-btn active" type="button" data-i18n="tokens.view.tokens">Token
           统计</button>
         <button id="tok-view-models" class="switch-pill-btn" type="button" data-i18n="tokens.view.models">按模型</button>
-        <button id="tok-view-cost" class="switch-pill-btn" type="button" data-i18n="tokens.view.cost">API 参考金额</button>
         <button id="tok-view-requests" class="switch-pill-btn" type="button"
           data-i18n="tokens.view.requests">实时请求</button>
-      </div>
-    </div>
-
-    <!-- API 费用估算卡片（整个费用面板默认收为小摘要，展开后才显示详情） -->
-    <div id="cost-estimate-card"
-      style="display:none;background:var(--ag-bg-card);border:1px solid var(--ag-border-card);border-radius:8px;padding:12px;margin-bottom:10px">
-      <!-- 紧凑小摘要区（默认常驻展示） -->
-      <div id="cost-compact-summary">
-        <!-- 1. 标题与范围标签 -->
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-          <span id="cost-card-title" style="font-size:12.5px;font-weight:600;color:var(--ag-text-primary)"
-            data-i18n="cost.title">💰 本期 API 参考金额</span>
-          <span id="cost-period-tag" class="key-pill pill-muted" style="font-size:10px"
-            data-i18n="cost.periodTag">本月自然月</span>
-        </div>
-        <!-- 2. 来源与时间短行 -->
-        <div id="cost-scope-desc" style="font-size:11px;color:var(--ag-text-muted);margin-bottom:6px">—</div>
-        <!-- 3. 主要参考金额及常驻“非实付”标识 -->
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
-          <div id="cost-grand-val"
-            style="font-size:22px;font-weight:700;color:var(--ag-text-primary);letter-spacing:-0.5px">$0.00</div>
-          <span id="cost-non-paid-badge" class="key-pill pill-muted" style="font-size:10px;padding:1px 6px"
-            data-i18n="cost.nonPaidBadge">API折算 · 非实付</span>
-        </div>
-        <!-- 4. 一行参考模型/情景假设 -->
-        <div id="cost-grand-sub"
-          style="font-size:11px;color:var(--ag-text-secondary);margin-bottom:6px;line-height:1.35">—</div>
-        <!-- 6. 展开详情入口 -->
-        <div id="cost-expand-bar" style="display:flex;justify-content:flex-end">
-          <button id="btn-cost-details-toggle" class="switch-pill-btn" type="button"
-            style="padding:2px 10px;font-size:10.5px" data-i18n="cost.btnExpand">展开详情 ▼</button>
-        </div>
-      </div>
-
-      <!-- 详细选项与分析区（展开后完整呈现，默认收起） -->
-      <div id="cost-details-pane"
-        style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--ag-border-subcard)">
-        <!-- 高级控制条：范围与覆盖率 -->
-        <div
-          style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
-          <span style="font-size:11px;color:var(--ag-text-muted)" data-i18n="cost.scopeLabel">统计范围:</span>
-          <div style="display:flex;align-items:center;gap:4px">
-            <button id="cost-btn-scope-period" class="switch-pill-btn active" type="button"
-              style="padding:1px 6px;font-size:10.5px" data-i18n="cost.scopePeriod">本期</button>
-            <button id="cost-btn-scope-all" class="switch-pill-btn" type="button"
-              style="padding:1px 6px;font-size:10.5px" data-i18n="cost.scopeAll">全量历史</button>
-            <span id="cost-coverage-pill" class="key-pill pill-muted" style="font-size:10.5px">100%</span>
-          </div>
-        </div>
-        <!-- 估值模式快捷切换（中性“参考模型估算”） -->
-        <div
-          style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--ag-border-subcard)">
-          <span style="font-size:10.5px;color:var(--ag-text-muted)" data-i18n="cost.modeLabel">估值模式:</span>
-          <div class="source-switch-bar">
-            <button id="cost-btn-mode-ref" class="switch-pill-btn active" type="button"
-              style="padding:1px 6px;font-size:10px" data-i18n="cost.modeRef">参考模型估算</button>
-            <button id="cost-btn-mode-hybrid" class="switch-pill-btn" type="button"
-              style="padding:1px 6px;font-size:10px" data-i18n="cost.modeHybrid">混合模式</button>
-            <button id="cost-btn-mode-identified" class="switch-pill-btn" type="button"
-              style="padding:1px 6px;font-size:10px" data-i18n="cost.modeIdentified">仅已识别模型</button>
-          </div>
-        </div>
-
-        <!-- 用量与参考差额指标条（注明包含缓存读取） -->
-        <div
-          style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 8px;background:var(--ag-bg-subcard);border-radius:6px;margin-bottom:8px">
-          <span id="cost-usage-summary" style="font-size:11px;font-weight:600;color:var(--ag-text-primary)">—</span>
-        </div>
-
-        <!-- 分类单价与公式明细卡片（输入、缓存读取、输出） -->
-        <div id="ref-cost-breakdown-cards"
-          style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px">
-          <div class="t-card ref-cost-card" style="padding:6px">
-            <div style="font-size:10px;color:var(--ag-text-muted)"><span data-i18n="cost.card.input">输入 Token</span>
-              ($0.75/M)</div>
-            <div id="ref-cost-input-val" style="font-size:12px;font-weight:600;color:var(--ag-text-primary)">$0.00</div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-              <span id="ref-cost-input-tok" style="font-size:9.5px;color:var(--ag-text-muted)">0 tok</span>
-              <span id="ref-cost-input-share" class="ref-cost-share-lbl">0%</span>
-            </div>
-            <div class="ref-cost-share-track">
-              <div id="ref-cost-input-bar" class="ref-cost-share-fill ref-cost-fill-input" style="width:0%"></div>
-            </div>
-          </div>
-          <div class="t-card ref-cost-card" style="padding:6px">
-            <div style="font-size:10px;color:var(--ag-text-muted)"><span data-i18n="cost.card.cache">缓存读取 (优惠)</span>
-              ($0.075/M)</div>
-            <div id="ref-cost-cache-val" style="font-size:12px;font-weight:600;color:var(--ag-text-primary)">$0.00</div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-              <span id="ref-cost-cache-tok" style="font-size:9.5px;color:var(--ag-text-muted)">0 tok</span>
-              <span id="ref-cost-cache-share" class="ref-cost-share-lbl">0%</span>
-            </div>
-            <div class="ref-cost-share-track">
-              <div id="ref-cost-cache-bar" class="ref-cost-share-fill ref-cost-fill-cache" style="width:0%"></div>
-            </div>
-          </div>
-          <div class="t-card ref-cost-card" style="padding:6px">
-            <div style="font-size:10px;color:var(--ag-text-muted)"><span data-i18n="cost.card.output">输出 Token</span>
-              ($3.75/M)</div>
-            <div id="ref-cost-output-val" style="font-size:12px;font-weight:600;color:var(--ag-text-primary)">$0.00
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-              <span id="ref-cost-output-tok" style="font-size:9.5px;color:var(--ag-text-muted)">0 tok</span>
-              <span id="ref-cost-output-share" class="ref-cost-share-lbl">0%</span>
-            </div>
-            <div class="ref-cost-share-track">
-              <div id="ref-cost-output-bar" class="ref-cost-share-fill ref-cost-fill-output" style="width:0%"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 详细分析与未计价原因 -->
-        <div id="cost-breakdown-info"
-          style="font-size:10.5px;color:var(--ag-text-secondary);line-height:1.4;padding-top:6px;border-top:1px solid var(--ag-border-subcard)"
-          data-i18n="cost.analyzing">
-          正在分析请求模型与计价覆盖率…
-        </div>
-
-        <div style="font-size:10px;color:var(--ag-text-muted);line-height:1.4;margin-top:8px"
-          data-i18n="cost.disclaimer">
-          注：此折算反映按内置公开 API 零售价调用同等资源的参考费用，并非实际支付账单；缓存读取按 10%
-          优惠计价；不含缓存存储费与搜索落地费用。缓存可在多次请求中重复读取相同上下文，该总量不代表独立文本量或用户输入字数。
-        </div>
-
-        <!-- 底部收起详情按钮 -->
-        <div style="display:flex;justify-content:center;margin-top:10px">
-          <button id="btn-cost-details-collapse" class="switch-pill-btn" type="button"
-            style="padding:2px 14px;font-size:10.5px" data-i18n="cost.btnCollapse">收起详情 ▴</button>
-        </div>
-      </div>
-
-      <!-- 隐藏辅助兼容层 -->
-      <div id="ref-cost-drawer-body" style="display:none">
-        <span id="ref-cost-grand-val">$0.00</span>
-        <span id="ref-cost-mode-label" data-i18n="cost.modeRef">参考模型估算</span>
-        <button id="btn-toggle-ref-cost-drawer" type="button" style="display:none"></button>
-        <button id="btn-ref-mode-all" type="button" style="display:none"></button>
-        <button id="btn-ref-mode-hybrid" type="button" style="display:none"></button>
       </div>
     </div>
 
@@ -13375,7 +13071,7 @@
       </div>
     </div>
 
-    <!-- 专属 Token 统计页（包含卡片统计、热力图与调色抽屉，费用模式下完全不渲染） -->
+    <!-- 专属 Token 统计页（包含卡片统计、热力图） -->
     <div id="tokens-main-view">
       <div class="token-stat-cards" id="token-stat-cards">
         <div class="t-card">
@@ -13385,23 +13081,19 @@
             data-i18n="tokens.card.includeCache">含缓存读取</div>
           <div class="t-card-val" id="t-total-val">--</div>
           <div class="t-card-sub" id="t-total-sub" data-i18n="common.loading">读取中...</div>
-          <div class="t-card-cost" id="t-total-cost" data-i18n="tokens.card.costPlaceholder">≈ $0.00 (¥0.00) · 日均 $0.00
-          </div>
+          <div class="t-card-cost" id="t-total-cost">≈ $0.00</div>
         </div>
         <div class="t-card">
           <div class="t-card-lbl"><span data-i18n="tokens.card.today">今日使用</span><span
               style="color:var(--ag-custom-token-accent,#0284c7)">Today</span></div>
           <div class="t-card-val" id="t-today-val">--</div>
-          <div class="t-card-sub" id="t-today-sub" data-i18n="common.loading">读取中...</div>
-          <div class="t-card-cost" id="t-today-cost">≈ $0.00 (¥0.00)</div>
         </div>
         <div class="t-card">
           <div class="t-card-lbl"><span data-i18n="tokens.card.month">本月使用</span><span
               style="color:var(--ag-custom-token-accent,var(--ag-token-accent-default))">Month</span></div>
           <div class="t-card-val" id="t-month-val">--</div>
           <div class="t-card-sub" id="t-month-sub" data-i18n="common.loading">读取中...</div>
-          <div class="t-card-cost" id="t-month-cost" data-i18n="tokens.card.costPlaceholder">≈ $0.00 (¥0.00) · 日均 $0.00
-          </div>
+          <div class="t-card-cost" id="t-month-cost">≈ $0.00</div>
         </div>
       </div>
 
@@ -13462,16 +13154,6 @@
           </div>
           <div id="h-weekly-box" style="display:none"></div>
           <div id="h-monthly-box" style="display:none"></div>
-        </div>
-        <div id="h-summary-bar" class="heat-summary-bar">
-          <div id="h-sum-tokens-wrap" class="heat-sum-item">
-            <span class="heat-sum-label" data-i18n="tokens.heat.sumTokens">区间合计:</span>
-            <span id="h-sum-tokens" class="heat-sum-val">-- Tokens</span>
-          </div>
-          <div id="h-sum-cost-wrap" class="heat-sum-item">
-            <span class="heat-sum-label" data-i18n="tokens.heat.sumCost">预估费用:</span>
-            <span id="h-sum-cost" class="heat-sum-val" data-i18n="tokens.heat.costPlaceholder">≈ $0.00 (¥0.00)</span>
-          </div>
         </div>
         <div
           style="display:flex;justify-content:flex-end;align-items:center;margin-top:10px;font-size:11px;color:var(--ag-text-muted);flex-wrap:wrap;gap:6px">
@@ -13582,12 +13264,10 @@
       <div id="quota-cur-models-chips" class="quota-models-chips" hidden></div>
     </div>
 
-    <!-- 共享额度池清单（主池仅显示上方唯一双轨，此处展示其余共享额度池并支持点击展开） -->
+    <!-- 共享额度池清单（主池仅显示上方唯一双轨，此处展示其余共享额度池） -->
     <div class="quota-pools-header">
       <span id="quota-pools-heading" style="font-size:11.5px;font-weight:600;color:var(--ag-text-secondary)"
         data-i18n="quota.pools.othersHeading">其他共享额度池</span>
-      <span id="quota-pools-browse-hint" style="font-size:10.5px;color:var(--ag-text-muted)"
-        data-i18n="quota.pools.browseHint">点击可查看详情（不切换当前会话模型）</span>
     </div>
     <div id="quota-pools-list" class="quota-pools-list"></div>
   </div>
@@ -18076,50 +17756,6 @@ applyTheme();
         #composer-status-bar .tfl-runtime-note[data-level="error"] { background: rgba(248, 113, 113, 0.12) !important; color: #f87171 !important; }
         #composer-status-bar .tfl-actions { display: flex !important; justify-content: flex-end !important; }
         #composer-status-bar .tfl-action-link { border: 0 !important; background: none !important; padding: 0 !important; font-size: 10px !important; color: #38bdf8 !important; cursor: pointer !important; }
-        .ag-cm-turn-footer {
-          display: inline-flex !important;
-          align-items: center !important;
-          gap: 3px !important;
-          font-size: 11px !important;
-          line-height: 1.2 !important;
-          padding: 1px 4px !important;
-          margin-right: 8px !important;
-          border-radius: 4px !important;
-          border: 0 !important;
-          color: var(--muted-foreground, #94a3b8) !important;
-          background: transparent !important;
-          box-shadow: none !important;
-          opacity: 0.82 !important;
-          font-variant-numeric: tabular-nums !important;
-          user-select: none !important;
-          vertical-align: middle !important;
-          min-width: 0 !important;
-          max-width: min(100%, 560px) !important;
-          flex: 0 1 auto !important;
-          overflow: hidden !important;
-          text-overflow: ellipsis !important;
-          white-space: nowrap !important;
-          cursor: pointer !important;
-          transition: opacity .12s ease, color .12s ease, background-color .12s ease, transform .1s ease !important;
-        }
-        .ag-cm-turn-footer:hover,
-        .ag-cm-turn-footer:focus-visible {
-          opacity: 1 !important;
-          outline: none !important;
-          color: var(--foreground, #ececef) !important;
-          background: rgba(255, 255, 255, 0.06) !important;
-        }
-        .ag-cm-turn-footer:active {
-          transform: scale(0.98) !important;
-        }
-        .ag-cm-turn-footer:focus-visible {
-          text-decoration: underline dotted currentColor !important;
-          text-underline-offset: 2px !important;
-        }
-        .ag-cm-turn-footer ~ button,
-        .ag-cm-turn-footer ~ [role="button"] {
-          flex-shrink: 0 !important;
-        }
         #composer-status-bar .csb-quota-pill {
           gap: 6px !important;
           min-width: 0 !important;
@@ -20171,9 +19807,6 @@ applyTheme();
   el('btn-dock-open-right')?.addEventListener('click', () => {
     void openDashboardInRightPanel();
   });
-  el('btn-open-right-panel')?.addEventListener('click', () => {
-    void openDashboardInRightPanel();
-  });
   function setToggleFeedbackUi(statusId, tone, text) {
     const node = el(statusId);
     if (!node) return;
@@ -20271,22 +19904,6 @@ applyTheme();
     syncHostSettingsUi();
     return { ok: true, enabled: targetVal };
   }
-  const onShowTurnFooterToggle = (e) => {
-    const chk = el('chk-show-turn-footer-stats');
-    const prev = showTurnFooterStats;
-    const next = e?.target ? Boolean(e.target.checked) : (chk ? Boolean(chk.checked) : prev);
-    void persistBooleanPreferenceToggle({
-      payloadKey: 'showTurnFooterStats',
-      next,
-      prev,
-      checkboxEl: chk,
-      statusId: 'status-turn-footer',
-      localStorageKey: 'ag_show_turn_footer_stats',
-      onApplyState: (val) => { showTurnFooterStats = val; },
-      onUiSync: () => { renderTurnFooterStats(); }
-    });
-  };
-  el('chk-show-turn-footer-stats')?.addEventListener('change', onShowTurnFooterToggle);
   const onShowComposerQuotaToggle = (e) => {
     const chk = el('chk-show-composer-quota');
     const prev = showComposerQuotaSummary;
@@ -20438,7 +20055,6 @@ applyTheme();
       const mBySrc = ANTIGRAVITY_TOKEN_DATA.dailyModelMapBySource || {};
       ANTIGRAVITY_TOKEN_DATA.dailyModelMap = mBySrc[nextSrc] || mBySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyModelMap || {};
       renderActiveHeatView(true);
-      renderActiveCostEstimateView();
       renderModelUsageView();
     }
     if (activeTokenView === 'requests') {
@@ -20448,43 +20064,10 @@ applyTheme();
   el('src-tab-all')?.addEventListener('click', () => switchTokenSource('all'));
   el('src-tab-desktop')?.addEventListener('click', () => switchTokenSource('desktop'));
 
-  // 视图切换（Token 统计 / API 等值估算）
+  // 视图切换（Token 统计 / 按模型 / 实时请求）
   activeTokenView = 'tokens';
-
-  // 费用面板紧凑摘要与展开详情切换
-  let costDetailsExpanded = false;
-  function toggleCostDetails(expand) {
-    if (expand === undefined) costDetailsExpanded = !costDetailsExpanded;
-    else costDetailsExpanded = Boolean(expand);
-
-    const pane = el('cost-details-pane');
-    const btn = el('btn-cost-details-toggle');
-    const pTokens = el('panel-tokens');
-
-    if (pane) {
-      pane.style.display = costDetailsExpanded ? 'block' : 'none';
-      if (costDetailsExpanded) pane.style.animation = 'agFadeIn .2s cubic-bezier(0.16,1,0.3,1)';
-    }
-    if (btn) btn.textContent = costDetailsExpanded ? t('cost.btnCollapse') : t('cost.btnExpand');
-    if (pTokens) {
-      const isCompact = activeTokenView === 'cost' && !costDetailsExpanded;
-      pTokens.classList?.toggle?.('cost-compact-view', isCompact);
-      const curCls = pTokens.getAttribute?.('class') || '';
-      if (isCompact) {
-        if (!curCls.includes('cost-compact-view')) pTokens.setAttribute?.('class', (curCls + ' cost-compact-view').trim());
-      } else {
-        pTokens.setAttribute?.('class', curCls.replace(/\bcost-compact-view\b/g, '').trim());
-      }
-    }
-    positionFloatingPanels();
-  }
-  el('cost-details-pane');
-  el('cost-non-paid-badge');
-  el('cost-scope-desc');
   el('tokens-main-view');
-  el('btn-cost-details-toggle')?.addEventListener('click', () => toggleCostDetails());
-  el('btn-cost-details-collapse')?.addEventListener('click', () => toggleCostDetails(false));
-  toggleCostDetails(false);
+  positionFloatingPanels();
 
   // 按模型 Token 统计状态与视图渲染
   let modelUsagePeriodDays = defaultViewPrefs.modelUsagePeriodDays;
@@ -22030,247 +21613,19 @@ applyTheme();
   function renderTurnFooterStats() {
     try {
       if (typeof document?.querySelectorAll !== 'function') return;
-      const existing = document.querySelectorAll('.ag-cm-turn-footer');
-      const rawCalls = Array.isArray(state.sessionCalls) ? state.sessionCalls : [];
-      if (!showTurnFooterStats || rawCalls.length === 0) {
-        existing.forEach(n => n.remove?.());
-        return;
-      }
-      const rawToolbars = Array.from(document.querySelectorAll('[data-testid="cascade-system-message-toolbar"], [data-testid="side-question-tab-conversation"] [data-testid="cascade-system-message-toolbar"]'));
-      const seenTb = new Set();
-      const mainToolbars = [];
-      const sideToolbars = [];
-      for (const tb of rawToolbars) {
-        if (!tb || seenTb.has(tb)) continue;
-        seenTb.add(tb);
-        const isSide = Boolean(
-          tb.closest?.('[data-testid="side-question-tab-conversation"], [data-side-question], .side-question-container')
-          || tb.getAttribute?.('data-side-question') === 'true'
-        );
-        if (isSide) sideToolbars.push(tb);
-        else mainToolbars.push(tb);
-      }
-      if (mainToolbars.length === 0 && sideToolbars.length === 0) {
-        existing.forEach(n => n.remove?.());
-        return;
-      }
-
-      const { source, turns } = buildAuthoritativeMainTurns();
-      // 若主区回复条数多于已分段轮次数（或尚无时间线），后台静默拉取时间线做精确归属，绝不把 turns[0] 复制到每条回复
-      if (mainToolbars.length > turns.length && source !== 'timeline' && state.route && !state.timelineLoading && !state.timelineError && typeof fetchSessionTimeline === 'function') {
-        void fetchSessionTimeline(state.route, { force: false });
-      }
-
-      const cacheFn = typeof computeCacheHitSummary === 'function' ? computeCacheHitSummary : core?.computeCacheHitSummary;
-      const boundTurnKeys = new Set();
-      // 读写分离：在修改任何 DOM 节点前一次性批量读取工具栏宽度，消除 M 轮历史回复上的强制同步回流 (Layout Thrashing)
-      const toolbarWidths = new Map();
-      for (let i = 0; i < mainToolbars.length; i++) {
-        const tb = mainToolbars[i];
-        const row = tb.firstElementChild || tb;
-        toolbarWidths.set(tb, Number(row.clientWidth || tb.clientWidth || 0));
-      }
-      for (let s = 0; s < sideToolbars.length; s++) {
-        const tb = sideToolbars[s];
-        const row = tb.firstElementChild || tb;
-        toolbarWidths.set(tb, Number(row.clientWidth || tb.clientWidth || 0));
-      }
-      const applyFooterToToolbar = (tb, turnObj, forceFallbackScope = false) => {
-        const row = tb.firstElementChild || tb;
-        const removeOld = () => {
-          const old = row.querySelector?.('.ag-cm-turn-footer') || tb.querySelector?.('.ag-cm-turn-footer');
-          if (old) old.remove?.();
-        };
-        if (!turnObj || !Array.isArray(turnObj.calls) || turnObj.calls.length === 0) {
-          removeOld();
-          return;
-        }
-        const turnCalls = turnObj.calls;
-        const lastCall = turnCalls[turnCalls.length - 1];
-        if (!lastCall) {
-          removeOld();
-          return;
-        }
-        const turnKey = String(turnObj.turnKey || '');
-        const isMultiCall = !forceFallbackScope && turnCalls.length > 1;
-        const requestedScope = isMultiCall ? (turnFooterScopeState.get(turnKey) || 'turn') : 'request';
-        const isTurnAggregate = requestedScope === 'turn';
-        const activeCalls = isTurnAggregate ? turnCalls : [lastCall];
-        const cs = cacheFn
-          ? cacheFn(activeCalls)
-          : (() => {
-            const inp = activeCalls.reduce((a, c) => a + Math.max(0, Number(c?.inputTokens || 0)) + Math.max(0, Number(c?.cacheCreationInputTokens ?? 0)), 0);
-            const cr = activeCalls.reduce((a, c) => a + Math.max(0, Number(c?.cacheReadTokens ?? c?.cacheTokens ?? 0)), 0);
-            const outp = activeCalls.reduce((a, c) => a + Math.max(0, Number(c?.outputTokens || 0)), 0);
-            const ti = inp + cr;
-            return {
-              hasRealUsageData: ti > 0 || outp > 0,
-              uncachedInput: inp,
-              cacheRead: cr,
-              totalInput: ti,
-              output: outp,
-              cacheHitPct: ti > 0 ? Math.round((cr / ti) * 100) : null
-            };
-          })();
-
-        const hasCalcUsage = Boolean(cs.hasConfirmedUsage || cs.hasRealUsageData);
-        const rawHitPct = cs.hitPct ?? cs.cacheHitPct ?? null;
-        const scopeLabel = isTurnAggregate ? t('turnFooter.scopeTurn') : t('turnFooter.scopeReq');
-        const hitStr = rawHitPct !== null ? `${rawHitPct}%` : '—';
-        const mName = lastCall.attributedModelLabel || lastCall.modelLabel || lastCall.model || '';
-        const tpsNum = lastCall.streamingTps ?? lastCall.tps;
-        const tpsStr = (tpsNum != null && Number.isFinite(Number(tpsNum)) && Number(tpsNum) > 0) ? `${Number(tpsNum).toFixed(0)} tok/s` : '';
-        const inCompact = hasCalcUsage ? `In ${formatReqCompactTokens(cs.totalInput)}` : 'In —';
-        const outCompact = hasCalcUsage ? `Out ${formatReqCompactTokens(cs.output)}` : 'Out —';
-        const cacheCompact = `${t('turnFooter.cache')} ${hitStr}`;
-
-        const rowW = toolbarWidths.has(tb) ? toolbarWidths.get(tb) : Number(row.clientWidth || tb.clientWidth || 0);
-        let footerParts;
-        if (rowW <= 0 || rowW >= 460) {
-          footerParts = [scopeLabel, mName, inCompact, outCompact, cacheCompact, tpsStr];
-        } else if (rowW >= 320) {
-          footerParts = [scopeLabel, inCompact, outCompact, cacheCompact, tpsStr];
-        } else if (rowW >= 245) {
-          footerParts = [inCompact, outCompact, cacheCompact, tpsStr];
-        } else if (rowW >= 205) {
-          footerParts = [inCompact, cacheCompact, tpsStr];
-        } else if (rowW >= 150) {
-          footerParts = [inCompact, hitStr, tpsStr];
-        } else {
-          footerParts = tpsStr ? [inCompact, tpsStr] : [inCompact, hitStr];
-        }
-        const text = footerParts.filter(Boolean).join(' · ');
-
-        let badge = row.querySelector?.('.ag-cm-turn-footer') || null;
-        if (!badge) {
-          badge = document.createElement('span');
-          badge.className = 'ag-cm-turn-footer';
-          badge.setAttribute('data-ag-turn-footer', '1');
-          badge.setAttribute('role', 'button');
-          badge.tabIndex = 0;
-          row.prepend ? row.prepend(badge) : row.appendChild?.(badge);
-        }
-        badge.__turnObj = turnObj;
-        badge.__forceFallback = forceFallbackScope;
-        badge.__tb = tb;
-        if (!badge.__agClickBound) {
-          badge.__agClickBound = true;
-          badge.addEventListener('click', (ev) => {
-            ev.stopPropagation?.();
-            const curObj = badge.__turnObj;
-            if (!curObj || !Array.isArray(curObj.calls)) return;
-            if (curObj.calls.length > 1) {
-              const curScope = badge.getAttribute('data-scope') || 'turn';
-              const nextScope = curScope === 'turn' ? 'request' : 'turn';
-              const k = String(curObj.turnKey || '');
-              if (k) turnFooterScopeState.set(k, nextScope);
-              applyFooterToToolbar(badge.__tb || tb, curObj, badge.__forceFallback);
-            } else {
-              if (typeof openDashboardInRightPanel === 'function') void openDashboardInRightPanel();
-            }
-          });
-          badge.addEventListener('dblclick', (ev) => {
-            ev.stopPropagation?.();
-            if (typeof openDashboardInRightPanel === 'function') void openDashboardInRightPanel();
-          });
-          badge.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Enter' || ev.key === ' ') {
-              ev.preventDefault?.();
-              ev.stopPropagation?.();
-              badge.click();
-            }
-          });
-        }
-        // 脏检查幂等写入：数值不变时不重复改写 textContent 与 aria-label，避免唤醒 MutationObserver
-        if (badge.textContent !== text) badge.textContent = text;
-        const nextScope = isTurnAggregate ? 'turn' : 'request';
-        if (badge.getAttribute('data-scope') !== nextScope) badge.setAttribute('data-scope', nextScope);
-        if (badge.getAttribute('data-turn-key') !== turnKey) badge.setAttribute('data-turn-key', turnKey);
-        const nextCallId = String(lastCall.callId || '');
-        if (badge.getAttribute('data-call-id') !== nextCallId) badge.setAttribute('data-call-id', nextCallId);
-        if (badge.getAttribute('data-multi-call') !== (isMultiCall ? 'true' : 'false')) {
-          badge.setAttribute('data-multi-call', isMultiCall ? 'true' : 'false');
-        }
-
-        const tp = lastCall.timestamp ? formatReqTimeParts(lastCall) : null;
-        const reqTimeStr = tp?.tooltip || tp?.text || (lastCall.date || '—');
-        const safeCallId = desensitizeTurnCallId(lastCall.callId);
-        const tipAction = isMultiCall ? t('turnFooter.tipMulti') : t('turnFooter.tipSingle');
-        const titleLines = [
-          `${scopeLabel}${isTurnAggregate ? ` · ${turnCalls.length} 次请求` : ''} · 模型: ${mName || '未知'}`,
-          `请求 ID: ${safeCallId} · 时间: ${reqTimeStr}`,
-          `未缓存输入: ${cs.uncachedInput.toLocaleString()} · 缓存读取: ${cs.cacheRead.toLocaleString()} · 总输入: ${cs.totalInput.toLocaleString()} · 命中 ${hitStr}`,
-          `输出: ${cs.output.toLocaleString()}${tpsStr ? ` · 速度: ${tpsStr}` : ''}`,
-          tipAction
-        ];
-        const nextTitle = titleLines.join('\n');
-        if (badge.title !== nextTitle) badge.title = nextTitle;
-        const nextAria = `${text}。${titleLines.slice(1).join('；')}`;
-        if (badge.getAttribute('aria-label') !== nextAria) badge.setAttribute('aria-label', nextAria);
-      };
-
-      const M = mainToolbars.length;
-      const T = turns.length;
-      if (M > 0) {
-        if (M <= T) {
-          // DOM 仅挂载末尾 M 条已生成回复时，从时间线尾部一对一精确对齐
-          const offset = T - M;
-          for (let i = 0; i < M; i++) {
-            const tr = turns[offset + i];
-            const k = tr?.turnKey;
-            if (!tr || (k && boundTurnKeys.has(k))) {
-              applyFooterToToolbar(mainToolbars[i], null);
-              continue;
-            }
-            if (k) boundTurnKeys.add(k);
-            applyFooterToToolbar(mainToolbars[i], tr);
-          }
-        } else {
-          // 缺历史轮次边界时仅匹配最后 T 条，前置未匹配条目绝不复用 turns[0]
-          const startToolbarIdx = M - T;
-          for (let i = 0; i < M; i++) {
-            if (i < startToolbarIdx) {
-              applyFooterToToolbar(mainToolbars[i], null);
-              continue;
-            }
-            const tr = turns[i - startToolbarIdx];
-            const k = tr?.turnKey;
-            if (!tr || (k && boundTurnKeys.has(k))) {
-              applyFooterToToolbar(mainToolbars[i], null);
-              continue;
-            }
-            if (k) boundTurnKeys.add(k);
-            applyFooterToToolbar(mainToolbars[i], tr);
-          }
-        }
-      }
-
-      if (sideToolbars.length > 0) {
-        const latestCall = rawCalls[rawCalls.length - 1] || null;
-        for (let s = 0; s < sideToolbars.length; s++) {
-          if (s === sideToolbars.length - 1 && latestCall) {
-            applyFooterToToolbar(sideToolbars[s], {
-              turnKey: `side-${latestCall.callId || 'latest'}`,
-              calls: [latestCall]
-            }, true);
-          } else {
-            applyFooterToToolbar(sideToolbars[s], null);
-          }
-        }
-      }
+      document.querySelectorAll('.ag-cm-turn-footer').forEach(n => n.remove?.());
     } catch { }
   }
 
 
   function switchTokenView(v) {
-    activeTokenView = v;
+    const safeView = (v === 'models' || v === 'requests') ? v : 'tokens';
+    activeTokenView = safeView;
     if (typeof hidePopover === 'function') hidePopover();
 
-    setPillActive(el('tok-view-tokens'), v === 'tokens');
-    setPillActive(el('tok-view-models'), v === 'models');
-    setPillActive(el('tok-view-cost'), v === 'cost');
-    setPillActive(el('tok-view-requests'), v === 'requests');
-    const costCard = el('cost-estimate-card');
+    setPillActive(el('tok-view-tokens'), safeView === 'tokens');
+    setPillActive(el('tok-view-models'), safeView === 'models');
+    setPillActive(el('tok-view-requests'), safeView === 'requests');
     const modelView = el('model-usage-view');
     const reqView = el('requests-live-view');
     const tokensMain = el('tokens-main-view');
@@ -22278,20 +21633,16 @@ applyTheme();
     const titleTokens = el('panel-tokens-title');
     const pTokens = el('panel-tokens');
 
-    if (costCard) {
-      costCard.style.display = v === 'cost' ? 'block' : 'none';
-      if (v === 'cost') costCard.style.animation = 'agFadeIn .18s cubic-bezier(0.16,1,0.3,1)';
-    }
     if (modelView) {
-      modelView.style.display = v === 'models' ? 'block' : 'none';
-      if (v === 'models') {
+      modelView.style.display = safeView === 'models' ? 'block' : 'none';
+      if (safeView === 'models') {
         modelView.style.animation = 'agFadeIn .18s cubic-bezier(0.16,1,0.3,1)';
         renderModelUsageView();
       }
     }
     if (reqView) {
-      reqView.style.display = v === 'requests' ? 'flex' : 'none';
-      if (v === 'requests') {
+      reqView.style.display = safeView === 'requests' ? 'flex' : 'none';
+      if (safeView === 'requests') {
         reqView.style.animation = 'agFadeIn .18s cubic-bezier(0.16,1,0.3,1)';
         renderRequestsLiveView({ force: true });
         if (!lastHistorySync || (Date.now() - lastHistorySync) > 5000) {
@@ -22301,34 +21652,26 @@ applyTheme();
       }
     }
     if (tokensMain) {
-      tokensMain.style.display = v === 'tokens' ? 'block' : 'none';
-      if (v === 'tokens') {
+      tokensMain.style.display = safeView === 'tokens' ? 'block' : 'none';
+      if (safeView === 'tokens') {
         tokensMain.style.animation = 'agFadeIn .18s cubic-bezier(0.16,1,0.3,1)';
         renderActiveHeatView();
       }
     }
-    if (statCards) statCards.style.display = v === 'tokens' ? 'grid' : 'none';
+    if (statCards) statCards.style.display = safeView === 'tokens' ? 'grid' : 'none';
     if (titleTokens) {
-      titleTokens.textContent = v === 'cost'
-        ? t('tokens.titleCost')
-        : v === 'models'
-          ? t('tokens.titleModels')
-          : v === 'requests'
-            ? t('tokens.titleRequests')
-            : t('tokens.title');
+      titleTokens.textContent = safeView === 'models'
+        ? t('tokens.titleModels')
+        : safeView === 'requests'
+          ? t('tokens.titleRequests')
+          : t('tokens.title');
     }
 
     if (pTokens) {
-      const isCompact = v === 'cost' && !costDetailsExpanded;
-      const isWideRequests = v === 'requests';
-      pTokens.classList?.toggle?.('cost-compact-view', isCompact);
+      const isWideRequests = safeView === 'requests';
+      pTokens.classList?.toggle?.('cost-compact-view', false);
       pTokens.classList?.toggle?.('requests-wide-view', isWideRequests);
-      let curCls = pTokens.getAttribute?.('class') || '';
-      if (isCompact) {
-        if (!curCls.includes('cost-compact-view')) curCls = (curCls + ' cost-compact-view').trim();
-      } else {
-        curCls = curCls.replace(/\bcost-compact-view\b/g, '').trim();
-      }
+      let curCls = (pTokens.getAttribute?.('class') || '').replace(/\bcost-compact-view\b/g, '').trim();
       if (isWideRequests) {
         if (!curCls.includes('requests-wide-view')) curCls = (curCls + ' requests-wide-view').trim();
       } else {
@@ -22341,7 +21684,6 @@ applyTheme();
   }
   el('tok-view-tokens')?.addEventListener('click', () => switchTokenView('tokens'));
   el('tok-view-models')?.addEventListener('click', () => switchTokenView('models'));
-  el('tok-view-cost')?.addEventListener('click', () => switchTokenView('cost'));
   el('tok-view-requests')?.addEventListener('click', () => switchTokenView('requests'));
   el('req-filter-all')?.addEventListener('click', () => { reqLogStatusFilter = 'all'; reqLogPageLimit = 50; renderRequestsLiveView({ force: true }); });
   el('req-filter-success')?.addEventListener('click', () => { reqLogStatusFilter = 'success'; reqLogPageLimit = 50; renderRequestsLiveView({ force: true }); });
@@ -25120,280 +24462,6 @@ applyTheme();
 
   function switchCostScope(scope) {
     activeCostScope = scope;
-    setPillActive(el('cost-btn-scope-period'), scope === 'period');
-    setPillActive(el('cost-btn-scope-all'), scope === 'all');
-    renderActiveCostEstimateView();
-  }
-  el('cost-btn-scope-period')?.addEventListener('click', () => switchCostScope('period'));
-  el('cost-btn-scope-all')?.addEventListener('click', () => switchCostScope('all'));
-
-  function switchCostModelMode(mode) {
-    costModelMode = mode;
-    setPillActive(el('cost-btn-mode-ref'), mode === 'ref');
-    setPillActive(el('cost-btn-mode-hybrid'), mode === 'hybrid');
-    setPillActive(el('cost-btn-mode-identified'), mode === 'identified');
-    renderActiveCostEstimateView();
-  }
-  el('cost-btn-mode-ref')?.addEventListener('click', () => switchCostModelMode('ref'));
-  el('cost-btn-mode-hybrid')?.addEventListener('click', () => switchCostModelMode('hybrid'));
-  el('cost-btn-mode-identified')?.addEventListener('click', () => switchCostModelMode('identified'));
-
-  function toggleRefCostDrawer(forceOpen) {
-    const body = el('ref-cost-drawer-body');
-    const btn = el('btn-toggle-ref-cost-drawer');
-    if (!body) return;
-    const curHidden = body.style.display === 'none' || !body.style.display;
-    const next = typeof forceOpen === 'boolean' ? forceOpen : curHidden;
-    body.style.display = next ? 'block' : 'none';
-    if (btn) btn.textContent = next ? t('cost.btnCollapse') : t('cost.btnExpand');
-  }
-  el('btn-toggle-ref-cost-drawer')?.addEventListener('click', () => toggleRefCostDrawer());
-
-  function switchRefMode(mode) {
-    activeRefMode = mode;
-    costModelMode = mode === 'hybrid' ? 'hybrid' : 'ref';
-    setPillActive(el('btn-ref-mode-all'), mode === 'all');
-    setPillActive(el('btn-ref-mode-hybrid'), mode === 'hybrid');
-    renderActiveCostEstimateView();
-  }
-  el('btn-ref-mode-all')?.addEventListener('click', () => switchRefMode('all'));
-  el('btn-ref-mode-hybrid')?.addEventListener('click', () => switchRefMode('hybrid'));
-
-  function renderActiveCostEstimateView() {
-    const isPeriod = activeCostScope === 'period';
-    const titleEl = el('cost-card-title');
-    const periodTag = el('cost-period-tag');
-    const grandVal = el('cost-grand-val');
-    const grandSub = el('cost-grand-sub');
-    const covPill = el('cost-coverage-pill');
-    const usageSummary = el('cost-usage-summary');
-    const breakdown = el('cost-breakdown-info');
-
-    // 分类卡片 DOM
-    const inVal = el('ref-cost-input-val');
-    const inTok = el('ref-cost-input-tok');
-    const caVal = el('ref-cost-cache-val');
-    const caTok = el('ref-cost-cache-tok');
-    const outVal = el('ref-cost-output-val');
-    const outTok = el('ref-cost-output-tok');
-
-    if (titleEl) titleEl.textContent = isPeriod ? t('cost.title') : t('cost.titleAll');
-    if (periodTag) {
-      const pKey = formatPeriodCalendarLabel(ANTIGRAVITY_TOKEN_DATA.currentPeriod);
-      periodTag.textContent = isPeriod ? pKey : t('cost.allHistory');
-    }
-
-    // 1. 提取当前范围真实用量与折算数据
-    const curIn = isPeriod
-      ? Number(ANTIGRAVITY_TOKEN_DATA.summary?.currentMonthInput || 0)
-      : Number(ANTIGRAVITY_TOKEN_DATA.summary?.totalInputTokens || 0);
-    const curCa = isPeriod
-      ? Number(ANTIGRAVITY_TOKEN_DATA.summary?.currentMonthCache || 0)
-      : Number(ANTIGRAVITY_TOKEN_DATA.summary?.totalCacheTokens || 0);
-    const curOut = isPeriod
-      ? Number(ANTIGRAVITY_TOKEN_DATA.summary?.currentMonthOutput || 0)
-      : Number(ANTIGRAVITY_TOKEN_DATA.summary?.totalOutputTokens || 0);
-    const curTotal = isPeriod
-      ? Number(ANTIGRAVITY_TOKEN_DATA.summary?.monthTokens || (curIn + curCa + curOut))
-      : Number(ANTIGRAVITY_TOKEN_DATA.summary?.grandTotalTokens || (curIn + curCa + curOut));
-
-    const refAll = ANTIGRAVITY_TOKEN_DATA.referenceCost?.all || {};
-    const refMonth = ANTIGRAVITY_TOKEN_DATA.referenceCost?.currentMonth || {};
-    const refHybridAll = ANTIGRAVITY_TOKEN_DATA.referenceCost?.hybrid || {};
-    const refHybridMonth = ANTIGRAVITY_TOKEN_DATA.referenceCost?.currentMonthHybrid || refHybridAll;
-
-    const curRef = isPeriod ? refMonth : refAll;
-    const curHybrid = isPeriod ? refHybridMonth : refHybridAll;
-
-    const ceSourceMap = ANTIGRAVITY_TOKEN_DATA.costEstimateBySource || {};
-    const ceAll = ceSourceMap[activeTokenSource] || ceSourceMap.all || ANTIGRAVITY_TOKEN_DATA.costEstimate || {};
-    const cePeriod = ANTIGRAVITY_TOKEN_DATA.costEstimateCurrentMonth || ceAll;
-    const curIdentified = isPeriod ? cePeriod : ceAll;
-
-    let apiCost = 0;
-    let pillText = t('cost.covFull');
-    let pillClass = 'key-pill pill-good';
-
-    const inShare = el('ref-cost-input-share');
-    const inBar = el('ref-cost-input-bar');
-    const caShare = el('ref-cost-cache-share');
-    const caBar = el('ref-cost-cache-bar');
-    const outShare = el('ref-cost-output-share');
-    const outBar = el('ref-cost-output-bar');
-    let cInUSD = 0, cCaUSD = 0, cOutUSD = 0;
-
-    // 2. 估值模式计算
-    let effectiveRef = curRef;
-    if ((effectiveRef.totalCostUSD === undefined || effectiveRef.totalCostUSD === null) && curTotal > 0) {
-      const core = typeof __AGContextMeterCore !== 'undefined' ? __AGContextMeterCore : null;
-      if (core && core.calculateReferenceModelCost) {
-        effectiveRef = core.calculateReferenceModelCost({
-          inputTokens: curIn,
-          outputTokens: curOut,
-          cacheTokens: curCa,
-          totalTokens: curTotal
-        }, 'gemini-3.8-flash', { pricingDate: '2026-11-09', mode: 'all' });
-      }
-    }
-
-    const rateIn = Number(effectiveRef.matchedTier?.inputPerMillion ?? 0.75);
-    const rateCa = Number(effectiveRef.matchedTier?.cacheReadPerMillion ?? 0.075);
-    const rateOut = Number(effectiveRef.matchedTier?.outputPerMillion ?? 3.75);
-
-    // 更新小摘要来源与时间描述行及非实付常驻标识
-    const scopeDescEl = el('cost-scope-desc');
-    if (scopeDescEl) {
-      const srcName = activeTokenSource === 'desktop' ? t('tokens.srcDesktopLabel') : activeTokenSource === 'cli' ? 'CLI' : t('tokens.srcAllLabel');
-      const pLabel = isPeriod ? formatPeriodCalendarLabel(ANTIGRAVITY_TOKEN_DATA.currentPeriod) : t('cost.allHistory');
-      scopeDescEl.textContent = `${srcName} · ${pLabel}`;
-    }
-    const nonPaidBadge = el('cost-non-paid-badge');
-    if (nonPaidBadge) nonPaidBadge.textContent = t('cost.nonPaidBadge');
-
-    if (costModelMode === 'ref') {
-      apiCost = Number(effectiveRef.totalCostUSD || 0);
-      if (grandVal) {
-        if (apiCost > 0) {
-          grandVal.textContent = t('cost.approx', { val: apiCost.toFixed(2) });
-          grandVal.title = formatUsdMetricTooltip(apiCost);
-        } else if (curTotal > 0 && curIn === 0 && curCa === 0 && curOut === 0) {
-          grandVal.textContent = t('cost.notReady');
-          grandVal.title = t('cost.notReady');
-        } else {
-          grandVal.textContent = '$0.00';
-          grandVal.title = t('cost.noRecords');
-        }
-      }
-      if (grandSub) {
-        grandSub.textContent = t('cost.refSub', {
-          model: effectiveRef.modelDisplayName || 'Gemini 3.8 Flash',
-          in: rateIn.toFixed(2),
-          ca: rateCa.toFixed(3),
-          out: rateOut.toFixed(2)
-        });
-      }
-      pillText = t('cost.modeRef');
-      pillClass = 'key-pill pill-muted';
-
-      cInUSD = Number(effectiveRef.inputCostUSD || (curIn * rateIn / 1e6));
-      cCaUSD = Number(effectiveRef.cacheCostUSD || (curCa * rateCa / 1e6));
-      cOutUSD = Number(effectiveRef.outputCostUSD || (curOut * rateOut / 1e6));
-      if (inVal) inVal.textContent = `$${cInUSD.toFixed(2)}`;
-      if (inTok) inTok.textContent = `${fmtYi(curIn)} tok`;
-      if (caVal) caVal.textContent = `$${cCaUSD.toFixed(2)}`;
-      if (caTok) caTok.textContent = t('cost.tokCacheDiscount', { tok: fmtYi(curCa) });
-      if (outVal) outVal.textContent = `$${cOutUSD.toFixed(2)}`;
-      if (outTok) outTok.textContent = `${fmtYi(curOut)} tok`;
-    } else if (costModelMode === 'hybrid') {
-      const h = curHybrid.hybrid || {};
-      apiCost = Number(h.combinedTotalUSD || effectiveRef.totalCostUSD || 0);
-      if (grandVal) {
-        grandVal.textContent = t('cost.approx', { val: apiCost.toFixed(2) });
-        grandVal.title = `${t('cost.hybridSub', { known: Number(h.knownCostUSD || 0).toFixed(2), res: Number(h.unpricedResidualCostUSD || 0).toFixed(2) })} | ${formatUsdMetricTooltip(apiCost)}`;
-      }
-      if (grandSub) {
-        grandSub.textContent = t('cost.hybridSub', {
-          known: Number(h.knownCostUSD || 0).toFixed(2),
-          res: Number(h.unpricedResidualCostUSD || 0).toFixed(2)
-        });
-      }
-      pillText = t('cost.hybridBadge');
-      pillClass = 'key-pill pill-muted';
-
-      const rb = h.residualTokensBreakdown || {};
-      cInUSD = Number(rb.inputCostUSD || (Number(rb.input || 0) * rateIn / 1e6));
-      cCaUSD = Number(rb.cacheCostUSD || (Number(rb.cache || 0) * rateCa / 1e6));
-      cOutUSD = Number(rb.outputCostUSD || (Number(rb.output || 0) * rateOut / 1e6));
-      if (inVal) inVal.textContent = `$${cInUSD.toFixed(2)}`;
-      if (inTok) inTok.textContent = t('cost.tokResidual', { tok: fmtYi(rb.input || 0) });
-      if (caVal) caVal.textContent = `$${cCaUSD.toFixed(2)}`;
-      if (caTok) caTok.textContent = t('cost.tokResidual', { tok: fmtYi(rb.cache || 0) });
-      if (outVal) outVal.textContent = `$${cOutUSD.toFixed(2)}`;
-      if (outTok) outTok.textContent = t('cost.tokResidual', { tok: fmtYi(rb.output || 0) });
-    } else {
-      // 仅已识别真实模型
-      const pricedCount = Number(curIdentified.pricedRequestsCount || 0);
-      const unpricedCount = Number(curIdentified.unpricedRequestsCount || 0);
-      const totalCount = pricedCount + unpricedCount;
-      apiCost = Number(curIdentified.pricedCostUSD || 0);
-
-      if (grandVal) {
-        if (totalCount === 0) {
-          grandVal.textContent = t('cost.noRecords');
-        } else if (pricedCount === 0) {
-          grandVal.textContent = t('cost.unpriced');
-          grandVal.title = t('cost.identSubNone');
-        } else if (apiCost < 0.01 && apiCost > 0) {
-          grandVal.textContent = '<$0.01';
-          grandVal.title = `$${apiCost.toFixed(6)}`;
-        } else {
-          grandVal.textContent = `$${apiCost.toFixed(2)}`;
-          grandVal.title = formatUsdMetricTooltip(apiCost);
-        }
-      }
-      if (grandSub) {
-        grandSub.textContent = pricedCount > 0
-          ? t('cost.identSub', { n: pricedCount })
-          : t('cost.identSubNone');
-      }
-      if (pricedCount === 0) {
-        pillText = t('cost.covPct', { pct: 0 });
-        pillClass = 'key-pill pill-warn';
-      } else {
-        const pct = curIdentified.coveragePercent != null ? curIdentified.coveragePercent : 0;
-        pillText = t('cost.covPct', { pct });
-        pillClass = `key-pill ${pct >= 100 ? 'pill-good' : 'pill-warn'}`;
-      }
-
-      cInUSD = (curIdentified.byCategory?.inputTokens || 0) * rateIn / 1e6;
-      cCaUSD = (curIdentified.byCategory?.cacheTokens || 0) * rateCa / 1e6;
-      cOutUSD = (curIdentified.byCategory?.outputTokens || 0) * rateOut / 1e6;
-      if (inVal) inVal.textContent = `$${cInUSD.toFixed(2)}`;
-      if (inTok) inTok.textContent = `${fmtYi(curIdentified.byCategory?.inputTokens || 0)} tok`;
-      if (caVal) caVal.textContent = `$${cCaUSD.toFixed(2)}`;
-      if (caTok) caTok.textContent = `${fmtYi(curIdentified.byCategory?.cacheTokens || 0)} tok`;
-      if (outVal) outVal.textContent = `$${cOutUSD.toFixed(2)}`;
-      if (outTok) outTok.textContent = `${fmtYi(curIdentified.byCategory?.outputTokens || 0)} tok`;
-    }
-
-    const cSumUSD = cInUSD + cCaUSD + cOutUSD;
-    const pctIn = cSumUSD > 0 ? Math.max(0, Math.min(100, (cInUSD / cSumUSD) * 100)) : 0;
-    const pctCa = cSumUSD > 0 ? Math.max(0, Math.min(100, (cCaUSD / cSumUSD) * 100)) : 0;
-    const pctOut = cSumUSD > 0 ? Math.max(0, Math.min(100, (cOutUSD / cSumUSD) * 100)) : 0;
-    if (inShare) inShare.textContent = `${pctIn.toFixed(1)}%`;
-    if (inBar) inBar.style.width = `${pctIn.toFixed(1)}%`;
-    if (caShare) caShare.textContent = `${pctCa.toFixed(1)}%`;
-    if (caBar) caBar.style.width = `${pctCa.toFixed(1)}%`;
-    if (outShare) outShare.textContent = `${pctOut.toFixed(1)}%`;
-    if (outBar) outBar.style.width = `${pctOut.toFixed(1)}%`;
-
-    if (covPill) {
-      covPill.textContent = pillText;
-      covPill.className = pillClass;
-      covPill.setAttribute?.('class', pillClass);
-    }
-
-    // 3. 用量摘要条（注明累计处理 Token，含缓存读取）
-    if (usageSummary) {
-      usageSummary.textContent = t('cost.usageSummary', { total: fmtYi(curTotal), cache: fmtYi(curCa) });
-    }
-
-    // 5. 详细未计价原因说明
-    if (breakdown) {
-      const modelKeys = Object.keys(curIdentified.byModel || {});
-      const modelDetails = modelKeys.map(k => `${k}: $${curIdentified.byModel[k].costUSD} (${fmt(curIdentified.byModel[k].tokens)} tok)`).join('; ');
-      breakdown.textContent = t('cost.breakdownPrefix', {
-        details: modelDetails || t('cost.breakdownNone'),
-        note: ''
-      });
-    }
-
-    // 6. 兼容性辅助隐藏层同步
-    const refGrand = el('ref-cost-grand-val');
-    if (refGrand) {
-      const refNum = Number(curRef.totalCostUSD || 0);
-      refGrand.textContent = t('cost.refApprox', { val: refNum.toFixed(2) });
-    }
   }
 
   const heatPop = el('heat-pop');
@@ -25996,14 +25064,12 @@ applyTheme();
     const tTotalVal = el('t-total-val');
     const tTotalSub = el('t-total-sub');
     const tTodayVal = el('t-today-val');
-    const tTodaySub = el('t-today-sub');
     const tMonthVal = el('t-month-val');
     const tMonthSub = el('t-month-sub');
 
     if (tTotalVal) tTotalVal.textContent = fmtCardM(totalTokens);
     if (tTotalSub) tTotalSub.textContent = `${totalTokens.toLocaleString('en-US')} Tokens`;
     if (tTodayVal) tTodayVal.textContent = fmtCardM(shownToday);
-    if (tTodaySub) tTodaySub.textContent = t('tokens.card.todaySub', { n: convCount });
     if (tMonthVal) tMonthVal.textContent = fmtCardM(monthTokens);
     if (tMonthSub) tMonthSub.textContent = t('tokens.card.monthSub', { val: fmtCardM(avgMonth) });
 
@@ -26041,12 +25107,10 @@ applyTheme();
       tcbRatioFill.style.width = `${pctNum.toFixed(1)}%`;
     }
 
-    // 聚合全周期各区间预估费用
+    // 聚合全周期各区间预估费用（仅显示美元）
     const allDateKeys = Object.keys(ANTIGRAVITY_TOKEN_DATA.dailyMap || {});
     const nowYmd = todayStr;
     const thisMonthPrefix = nowYmd.slice(0, 7);
-
-    const todayCostInfo = getDailyModelCost(ANTIGRAVITY_TOKEN_DATA.dailyMap[nowYmd], nowYmd, activeCostModel, { mode: activeCostMode });
 
     const totalCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, allDateKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
 
@@ -26054,24 +25118,21 @@ applyTheme();
     const monthCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, monthKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
 
     const tTotalCost = el('t-total-cost');
-    const tTodayCost = el('t-today-cost');
     const tMonthCost = el('t-month-cost');
+    const formatUsdOnly = (usd) => {
+      const n = Number(usd);
+      return `≈ $${(Number.isFinite(n) ? n : 0).toFixed(2)}`;
+    };
 
     if (tTotalCost) {
-      tTotalCost.textContent = `${formatUsdMetricDisplay(totalCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: totalCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tTotalCost.title = formatUsdMetricTooltip(totalCostAgg.totalCostUSD);
-    }
-    if (tTodayCost) {
-      tTodayCost.textContent = formatUsdMetricDisplay(todayCostInfo.costUSD);
-      tTodayCost.title = formatUsdMetricTooltip(todayCostInfo.costUSD);
+      tTotalCost.textContent = formatUsdOnly(totalCostAgg.totalCostUSD);
+      tTotalCost.title = formatUsdOnly(totalCostAgg.totalCostUSD);
     }
     if (tMonthCost) {
-      tMonthCost.textContent = `${formatUsdMetricDisplay(monthCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: monthCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tMonthCost.title = formatUsdMetricTooltip(monthCostAgg.totalCostUSD);
+      tMonthCost.textContent = formatUsdOnly(monthCostAgg.totalCostUSD);
+      tMonthCost.title = formatUsdOnly(monthCostAgg.totalCostUSD);
     }
 
-    // 规范化已完整保留输入/缓存/输出分类，执行费用视图渲染
-    renderActiveCostEstimateView();
     const tokenPanelVisible = renderTokenSubview || !el('panel-tokens')?.hidden;
     if (tokenPanelVisible && activeTokenView === 'models') renderModelUsageView();
 
@@ -26374,14 +25435,8 @@ applyTheme();
           }
         } catch { }
         syncQuickMenuStyleUi();
-        const savedTurnFooter = settingsRes.showTurnFooterStats ?? settingsRes.uiPreferences?.showTurnFooterStats;
-        if (savedTurnFooter !== undefined) {
-          showTurnFooterStats = savedTurnFooter !== false;
-          const chkTurnFooter = el('chk-show-turn-footer-stats');
-          if (chkTurnFooter) chkTurnFooter.checked = showTurnFooterStats;
-          setToggleFeedbackUi('status-turn-footer', 'idle', showTurnFooterStats ? t('prefs.stateOn') : t('prefs.stateOff'));
-          renderTurnFooterStats();
-        }
+        showTurnFooterStats = false;
+        renderTurnFooterStats();
         const savedComposerQuota = settingsRes.showComposerQuotaSummary ?? settingsRes.uiPreferences?.showComposerQuotaSummary;
         if (savedComposerQuota !== undefined) {
           showComposerQuotaSummary = savedComposerQuota !== false;
@@ -26969,22 +26024,6 @@ applyTheme();
 
   el('btn-github-repo')?.addEventListener('click', () => openGithubRepo());
   el('btn-github-repo-ctx')?.addEventListener('click', () => openGithubRepo());
-  el('btn-check-update')?.addEventListener('click', () => {
-    const pop = el('update-popover');
-    if (pop && pop.style.display === 'block' && currentUpdateTrigger === 'tokens') {
-      pop.style.display = 'none';
-    } else {
-      void checkAppUpdate(true, 'tokens');
-    }
-  });
-  el('btn-check-update-ctx')?.addEventListener('click', () => {
-    const pop = el('update-popover');
-    if (pop && pop.style.display === 'block' && currentUpdateTrigger === 'ctx') {
-      pop.style.display = 'none';
-    } else {
-      void checkAppUpdate(true, 'ctx');
-    }
-  });
   el('btn-close-update-pop')?.addEventListener('click', () => {
     const pop = el('update-popover');
     if (pop) pop.style.display = 'none';
@@ -27151,8 +26190,6 @@ function renderHeatmapGrid(forceRebuild = false) {
       lbl.textContent = `${mm.month}月`;
       monthsBox.appendChild(lbl);
     });
-
-    updateSummaryBar('daily', list.map(x => x.key));
   }
 
   function renderHeatmapWeekly() {
@@ -27256,32 +26293,6 @@ function renderHeatmapGrid(forceRebuild = false) {
 
       box.appendChild(col);
     });
-
-    const allWinDates = [];
-    for (let i = 0; i < win.totalDays; i++) allWinDates.push(formatLocalYmd(addDays(win.winStart, i)));
-    updateSummaryBar('weekly', allWinDates);
-  }
-
-  function updateSummaryBar(viewType, dateKeys = []) {
-    const sumTokensEl = el('h-sum-tokens');
-    const sumCostEl = el('h-sum-cost');
-    const sumTokensWrap = el('h-sum-tokens-wrap');
-    const sumCostWrap = el('h-sum-cost-wrap');
-    if (!sumTokensEl || !sumCostEl) return;
-
-    if (sumTokensWrap) sumTokensWrap.style.display = '';
-    if (sumCostWrap) sumCostWrap.style.display = '';
-
-    const win = computeTimelineWindow();
-    const todayStr = formatLocalYmd(win.today);
-    const costAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, dateKeys, activeCostModel, {
-      mode: activeCostMode,
-      todayStr
-    });
-
-    sumTokensEl.textContent = `${fmtYi(costAgg.totalTokens)} Tokens`;
-    sumCostEl.textContent = formatUsdMetricDisplay(costAgg.totalCostUSD);
-    sumCostEl.title = formatUsdMetricTooltip(costAgg.totalCostUSD);
   }
 
   function renderHeatmapMonthly() {
@@ -27393,7 +26404,6 @@ function renderHeatmapGrid(forceRebuild = false) {
     }
 
     box.appendChild(grid);
-    updateSummaryBar('monthly', dateKeys);
   }
 
   // 初始化首次使用日与时间轴显示并触发后台完整历史同步
@@ -27582,7 +26592,6 @@ function renderHeatmapGrid(forceRebuild = false) {
 const SESSION_COCKPIT_STORAGE_KEY = 'ag_session_cockpit_layout_v1';
 
 const COCKPIT_WIDGET_DEFS = Object.freeze([
-  { id: 'overview-kpi', titleKey: 'session.widget.overviewKpi', defaultSpan: 12, defaultHeight: 'standard', fixedCompact: false },
   { id: 'token-breakdown', titleKey: 'session.widget.tokenBreakdown', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
   { id: 'timing-speed', titleKey: 'session.widget.timingSpeed', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false }
 ]);
@@ -27692,7 +26701,6 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     id: 'cockpit',
     labelKey: 'session.preset.cockpit',
     items: [
-      { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
       { id: 'token-breakdown', span: 6, height: 'standard', visible: true },
       { id: 'timing-speed', span: 6, height: 'standard', visible: true }
     ]
@@ -27701,9 +26709,8 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     id: 'minimal',
     labelKey: 'session.preset.minimal',
     items: [
-      { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
       { id: 'timing-speed', span: 6, height: 'standard', visible: true },
-      { id: 'token-breakdown', span: 6, height: 'standard', visible: false }
+      { id: 'token-breakdown', span: 6, height: 'standard', visible: true }
     ]
   },
   speed_cost: {
@@ -27711,8 +26718,7 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     labelKey: 'session.preset.speedCost',
     items: [
       { id: 'timing-speed', span: 6, height: 'expanded', visible: true },
-      { id: 'token-breakdown', span: 6, height: 'expanded', visible: true },
-      { id: 'overview-kpi', span: 12, height: 'standard', visible: true }
+      { id: 'token-breakdown', span: 6, height: 'expanded', visible: true }
     ]
   }
 });
@@ -28244,65 +27250,44 @@ function aabbOverlaps(a, b, gap = 0) {
 function applyCockpitLayoutToDom({ renderManager = true } = {}) {
   const layout = getCockpitLayout();
   const grid = el('ctx-bento-grid');
-  const toolbar = el('ctx-cockpit-toolbar');
-
-  if (toolbar) {
-    renderCustomCockpitPresets(layout);
-    toolbar.querySelectorAll?.('[data-cockpit-preset]')?.forEach(btn => {
-      const pId = btn.getAttribute('data-cockpit-preset');
-      const isAct = pId === (layout.activeCustomId || layout.presetId);
-      btn.classList?.toggle?.('active', isAct);
-      btn.setAttribute?.('aria-pressed', isAct ? 'true' : 'false');
-    });
-  }
-
   if (!grid) return layout;
-  if (grid.getAttribute?.('data-widget-gesture') === 'reorder'
-      && grid.getAttribute?.('data-layout-engine') === 'skyline') return layout;
 
-  const metrics = measureCockpitGrid(grid);
+  grid.removeAttribute?.('data-layout-engine');
+  grid.removeAttribute?.('data-widget-gesture');
+  if (grid.style) grid.style.height = '';
+
   const cardsById = new Map();
   Array.from(grid.children || []).forEach(node => {
     const wId = node.getAttribute?.('data-widget-id');
     if (wId) cardsById.set(wId, node);
   });
 
-  // 按最新排序重排网格子卡片 DOM 顺序并同步列宽、高度模式与显隐
-  const packItems = [];
-  for (let i = 0; i < layout.widgets.length; i++) {
-    const cfg = layout.widgets[i];
-    const card = cardsById.get(cfg.id);
+  // 固定顺序与静态 CSS Grid 排版：两个卡片始终展示，不启用拖拽/缩放/绝对定位
+  for (let i = 0; i < COCKPIT_WIDGET_DEFS.length; i++) {
+    const def = COCKPIT_WIDGET_DEFS[i];
+    const card = cardsById.get(def.id);
     if (!card) continue;
 
-    if (!grid.hasAttribute?.('data-widget-gesture') && grid.children?.[i] !== card) {
+    if (grid.children?.[i] !== card) {
       if (typeof grid.insertBefore === 'function') grid.insertBefore(card, grid.children?.[i] || null);
       else grid.appendChild?.(card);
     }
 
-    card.hidden = !cfg.visible;
-    card.style.display = cfg.visible ? '' : 'none';
-    card.setAttribute?.('data-span', String(cfg.span));
-    card.setAttribute?.('data-height-mode', cfg.height);
-    card.classList?.remove?.('is-height-compact', 'is-height-standard', 'is-height-expanded');
-    card.classList?.add?.(`is-height-${cfg.height}`);
-
-    const fixedHeight = cfg.heightPx != null ? cfg.heightPx : cfg.customHeightPx;
-    card.classList?.toggle?.('is-custom-height', fixedHeight != null);
-    if (!card.classList?.contains?.('is-resizing')) {
-      card.style.height = fixedHeight != null ? `${fixedHeight}px` : '';
-    }
-
-    const heightBtn = card.querySelector?.('[data-widget-action="cycle-height"]');
-    if (heightBtn) {
-      heightBtn.textContent = t(`session.widget.height.${cfg.height}`);
-      heightBtn.title = t('session.widget.heightTitle');
-    }
-    if (cfg.visible) packItems.push({ cfg, card, fixedHeight });
+    card.hidden = false;
+    card.style.display = '';
+    card.style.position = '';
+    card.style.left = '';
+    card.style.top = '';
+    card.style.width = '';
+    card.style.height = '';
+    card.style.gridColumn = '';
+    card.style.justifySelf = '';
+    card.setAttribute?.('data-span', String(def.defaultSpan));
+    card.setAttribute?.('data-height-mode', def.defaultHeight || 'standard');
+    card.classList?.remove?.('is-height-compact', 'is-height-standard', 'is-height-expanded', 'is-custom-height', 'is-resizing', 'is-dragging', 'is-settling');
+    card.classList?.add?.(`is-height-${def.defaultHeight || 'standard'}`);
   }
 
-  applySkylineLayout(grid, packItems, metrics);
-
-  if (renderManager) renderCockpitWidgetManagerPopover();
   return layout;
 }
 
@@ -28497,8 +27482,8 @@ function toggleCockpitWidgetVisibility(widgetId, forceVisible = null) {
     return { ...w, visible: nextVis };
   });
   if (!nextWidgets.some(w => w.visible)) {
-    const ov = nextWidgets.find(w => w.id === 'overview-kpi') || nextWidgets[0];
-    if (ov) ov.visible = true;
+    const first = nextWidgets[0];
+    if (first) first.visible = true;
   }
   const saved = persistCockpitLayout({ ...cur, widgets: nextWidgets });
   applyCockpitLayoutToDom();
@@ -28966,1068 +27951,7 @@ function bindCockpitManagerReorder(list) {
 }
 
 function initSessionCockpitGrid() {
-  const toolbar = el('ctx-cockpit-toolbar');
-  const grid = el('ctx-bento-grid');
-  if (!toolbar && !grid) return;
-  bindCockpitManagerReorder(el('ctx-widget-mgr-list'));
-
-  if (toolbar && !toolbar._cockpitBound) {
-    toolbar._cockpitBound = true;
-    const editor = el('ctx-custom-preset-editor');
-    const nameInput = el('ctx-custom-preset-name');
-    let editAction = 'save';
-    editor?.addEventListener('submit', event => {
-      event.preventDefault();
-      const name = String(nameInput?.value || '').replace(/[（）()]/g, ' ').trim();
-      if (!name) {
-        nameInput?.focus();
-        return;
-      }
-      updateCustomCockpitPreset(editAction, name);
-      editor.hidden = true;
-    });
-    toolbar.addEventListener('click', (e) => {
-      const target = e?.target;
-      const action = target?.closest?.('[data-custom-preset-action]')?.getAttribute('data-custom-preset-action');
-      if (action) {
-        if (action === 'save' || action === 'rename') {
-          editAction = action;
-          const layout = getCockpitLayout();
-          const active = layout.customPresets?.find(preset => preset.id === layout.activeCustomId);
-          nameInput.value = action === 'rename' ? (active?.name || '') : '';
-          editor.hidden = false;
-          nameInput.focus();
-        } else {
-          editor.hidden = true;
-          if (action !== 'cancel') updateCustomCockpitPreset(action);
-        }
-        return;
-      }
-      const moveBtn = target?.closest?.('[data-preset-move]');
-      if (moveBtn) {
-        const moveId = moveBtn.getAttribute('data-preset-move-id');
-        const delta = Number(moveBtn.getAttribute('data-preset-move') || 0);
-        if (moveId && delta) moveCockpitPresetByOffset(moveId, delta, { persist: true });
-        return;
-      }
-      if (target?.closest?.('#btn-ctx-preset-sort')) {
-        presetSortMode = !presetSortMode;
-        renderCockpitPresetsTrack(getCockpitLayout());
-        return;
-      }
-      const presetBtn = target?.closest?.('[data-cockpit-preset]');
-      if (presetBtn) {
-        if (toolbar._suppressPresetClick) {
-          toolbar._suppressPresetClick = false;
-          return;
-        }
-        const pid = presetBtn.getAttribute('data-cockpit-preset');
-        applyCockpitPreset(pid, { persist: true });
-        return;
-      }
-      if (target?.closest?.('#btn-ctx-widget-mgr')) {
-        cockpitManagerOpen = !cockpitManagerOpen;
-        renderCockpitWidgetManagerPopover();
-        return;
-      }
-      if (target?.closest?.('#btn-ctx-preset-reset')) {
-        const layout = getCockpitLayout();
-        const curPreset = layout.activeCustomId || layout.presetId || 'cockpit';
-        applyCockpitPreset(curPreset, { persist: true });
-        closeCockpitWidgetManager();
-      }
-    });
-
-    // 预设条长按指针拖拽重排 + 键盘左右方向键辅助排序
-    const presetTrack = el('ctx-cockpit-presets-track') || toolbar.querySelector?.('.ctx-cockpit-presets');
-    if (presetTrack && !presetTrack._presetDragBound) {
-      presetTrack._presetDragBound = true;
-      let pDrag = null;
-      const clearPDrag = () => {
-        if (!pDrag) return;
-        if (pDrag.pressTimer) clearTimeout(pDrag.pressTimer);
-        if (pDrag.chipEl) pDrag.chipEl.classList?.remove?.('is-dragging');
-        window.removeEventListener?.('pointermove', onPMove);
-        window.removeEventListener?.('pointerup', onPUp);
-        window.removeEventListener?.('pointercancel', clearPDrag);
-        window.removeEventListener?.('keydown', onPEsc, true);
-        pDrag = null;
-      };
-      const onPEsc = (ev) => {
-        if (ev.key === 'Escape' && pDrag) {
-          ev.preventDefault?.();
-          clearPDrag();
-        }
-      };
-      const onPMove = (ev) => {
-        if (!pDrag) return;
-        const dx = Math.abs((ev.clientX || 0) - pDrag.startX);
-        const dy = Math.abs((ev.clientY || 0) - pDrag.startY);
-        if (!pDrag.active && (dx > 6 || dy > 6)) {
-          if (!pDrag.armed) { clearPDrag(); return; }
-          pDrag.active = true;
-          pDrag.chipEl?.classList?.add?.('is-dragging');
-        }
-        if (!pDrag.active) return;
-        const btns = Array.from(presetTrack.querySelectorAll?.('[data-cockpit-preset]') || []);
-        for (const cand of btns) {
-          const cid = cand.getAttribute?.('data-cockpit-preset');
-          if (!cid || cid === pDrag.presetId || typeof cand.getBoundingClientRect !== 'function') continue;
-          const r = cand.getBoundingClientRect();
-          if ((ev.clientX || 0) >= r.left && (ev.clientX || 0) <= r.right) {
-            pDrag.targetId = cid;
-            pDrag.insertAfter = (ev.clientX || 0) >= (r.left + r.width / 2);
-            break;
-          }
-        }
-      };
-      const onPUp = () => {
-        if (!pDrag) return;
-        const { active, presetId, targetId, insertAfter } = pDrag;
-        clearPDrag();
-        if (active) {
-          toolbar._suppressPresetClick = true;
-          setTimeout(() => { toolbar._suppressPresetClick = false; }, 120);
-          if (targetId && targetId !== presetId) {
-            reorderCockpitPresets(presetId, targetId, insertAfter, { persist: true });
-          }
-        }
-      };
-      presetTrack.addEventListener?.('pointerdown', (ev) => {
-        if (ev.isPrimary === false || (ev.button != null && ev.button !== 0)) return;
-        if (ev.target?.closest?.('.ctx-preset-sort-step')) return;
-        const btn = ev.target?.closest?.('[data-cockpit-preset]');
-        const pid = btn?.getAttribute?.('data-cockpit-preset');
-        if (!pid) return;
-        clearPDrag();
-        pDrag = {
-          presetId: pid,
-          chipEl: btn.closest?.('.ctx-preset-chip-group') || btn,
-          startX: ev.clientX || 0,
-          startY: ev.clientY || 0,
-          armed: false,
-          active: false,
-          targetId: null,
-          insertAfter: false,
-          pressTimer: setTimeout(() => {
-            if (!pDrag || pDrag.presetId !== pid) return;
-            pDrag.armed = true;
-            pDrag.active = true;
-            pDrag.chipEl?.classList?.add?.('is-dragging');
-          }, 180)
-        };
-        window.addEventListener?.('pointermove', onPMove);
-        window.addEventListener?.('pointerup', onPUp);
-        window.addEventListener?.('pointercancel', clearPDrag);
-        window.addEventListener?.('keydown', onPEsc, true);
-      });
-      presetTrack.addEventListener?.('keydown', (ev) => {
-        if (!presetSortMode) return;
-        const btn = ev.target?.closest?.('[data-cockpit-preset]');
-        const pid = btn?.getAttribute?.('data-cockpit-preset');
-        if (!pid) return;
-        if (ev.key === 'ArrowLeft') {
-          ev.preventDefault?.();
-          moveCockpitPresetByOffset(pid, -1, { persist: true });
-        } else if (ev.key === 'ArrowRight') {
-          ev.preventDefault?.();
-          moveCockpitPresetByOffset(pid, 1, { persist: true });
-        }
-      });
-      activeDisposers.add(clearPDrag);
-    }
-  }
-
-  if (typeof shadow !== 'undefined' && shadow && typeof shadow.addEventListener === 'function' && !shadow._cockpitOutsideBound) {
-    shadow._cockpitOutsideBound = true;
-    shadow.addEventListener('click', (e) => {
-      if (!cockpitManagerOpen) return;
-      const inMgr = e?.target?.closest?.('#ctx-widget-mgr-wrap');
-      if (!inMgr) closeCockpitWidgetManager();
-    });
-  }
-
-  if (grid && !grid._cockpitBound) {
-    grid._cockpitBound = true;
-    for (const card of Array.from(grid.children || [])) {
-      if (!card.querySelector?.('.ag-widget-resize-handle')) continue;
-      for (const side of ['left', 'right']) {
-        const grip = document.createElement('div');
-        grip.className = 'ctx-widget-resize-handle ag-widget-resize-handle';
-        grip.setAttribute('data-resize-vertical', 'top');
-        grip.setAttribute('data-resize-edge', side);
-        grip.setAttribute('aria-hidden', 'true');
-        card.appendChild(grip);
-      }
-    }
-
-    grid.addEventListener('click', (e) => {
-      const actBtn = e?.target?.closest?.('[data-widget-action]');
-      if (!actBtn) return;
-      const card = actBtn.closest?.('[data-widget-id]');
-      const wId = card?.getAttribute?.('data-widget-id');
-      if (!wId) return;
-      e.stopPropagation();
-      const action = actBtn.getAttribute('data-widget-action');
-      if (action === 'cycle-span') setCockpitWidgetSpan(wId);
-      else if (action === 'cycle-height') setCockpitWidgetHeight(wId);
-      else if (action === 'move-up') moveCockpitWidgetStep(wId, -1);
-      else if (action === 'move-down') moveCockpitWidgetStep(wId, 1);
-    });
-
-    grid.addEventListener('keydown', (e) => {
-      const handle = e?.target?.closest?.('.ctx-widget-drag-handle');
-      if (!handle) return;
-      const card = handle.closest?.('[data-widget-id]');
-      const wId = card?.getAttribute?.('data-widget-id');
-      if (!wId) return;
-      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        moveCockpitWidgetStep(wId, -1);
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        moveCockpitWidgetStep(wId, 1);
-      }
-    });
-
-    // Pointer gestures for card ordering and resizing.
-    let pressTimer = null;
-    let activeDrag = null;
-    let resizeBadgeEl = null;
-    const magnetLines = new Map();
-    let resizeFrame = null;
-    let scrollFrame = null;
-    let geometryFrame = null;
-    let suppressReleaseClick = null;
-    const flipAnimations = new Map();
-    const hostPanel = el('panel');
-    const sessionPane = el('pane-ctx-session');
-    const isSkyline = () => grid.getAttribute?.('data-layout-engine') === 'skyline';
-    const gridIsVisible = () => grid.isConnected !== false && grid.offsetWidth !== 0;
-    const motionReduced = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-    const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
-    const visibleCards = () => Array.from(grid.children || []).filter(card =>
-      !card.hidden && card.getAttribute?.('data-widget-id'));
-    const readMagnetNeighbors = (card, gridRect) => visibleCards()
-      .filter(other => other !== card)
-      .map(other => {
-        const box = other.getBoundingClientRect();
-        return { x: Math.round(box.left - gridRect.left), y: Math.round(box.top - gridRect.top),
-          w: Math.round(box.width), h: Math.round(box.height) };
-      })
-      .filter(box => [box.x, box.y, box.w, box.h].every(Number.isFinite) && box.w > 0 && box.h > 0);
-    const readSideFitGuides = (drag, gridRect) => {
-      if (!drag.neighbors || drag.singleColumn) return [];
-      const layout = getCockpitLayout();
-      const cards = visibleCards();
-      const index = cards.indexOf(drag.card);
-      const configs = new Map(layout.widgets.map(widget => [widget.id, widget]));
-      const boxes = cards.map((card, i) => {
-        const rect = card.getBoundingClientRect();
-        const id = card.getAttribute('data-widget-id');
-        return {
-          x: Math.round(rect.left - gridRect.left),
-          y: Math.round(rect.top - gridRect.top),
-          w: resolveSkylineCardWidth(configs.get(id), drag.gridW, COCKPIT_SKYLINE_GAP),
-          h: Math.ceil(card.offsetHeight || rect.height),
-          alignBelow: null
-        };
-      });
-      return cockpitSideFitGuides(drag, boxes, index);
-    };
-    const drawMagnet = (axis, guide) => {
-      let line = magnetLines.get(axis);
-      if (!guide) {
-        line?.remove();
-        magnetLines.delete(axis);
-        return;
-      }
-      if (!line) {
-        line = document.createElement('div');
-        line.className = 'ctx-card-magnet';
-        line.setAttribute('data-axis', axis);
-        line.setAttribute('aria-hidden', 'true');
-        line.appendChild(document.createElement('span'));
-        grid.appendChild(line);
-        magnetLines.set(axis, line);
-      }
-      line.style.setProperty('--magnet-at', `${guide.at}px`);
-      line.style.setProperty('--magnet-label-y', `${guide.labelY || 0}px`);
-      line.setAttribute('data-snapped', String(guide.snapped));
-      if (line.firstElementChild) line.firstElementChild.textContent = guide.pair ? t('session.widget.magnetFit') : '';
-    };
-    const requestFrame = (callback) => typeof requestAnimationFrame === 'function'
-      ? requestAnimationFrame(callback)
-      : setTimeout(() => callback(Date.now()), 16);
-    const cancelFrame = (frame) => {
-      if (frame == null) return;
-      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
-      else clearTimeout(frame);
-    };
-    const redrawCardCharts = () => {
-      if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
-      if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
-    };
-    if (typeof ResizeObserver === 'function') {
-      const sizes = new WeakMap();
-      let gridWidth = null;
-      let repackFrame = null;
-      const observer = new ResizeObserver(entries => {
-        let changed = false;
-        let needsRepack = false;
-        for (const { target, contentRect } of entries) {
-          const { width, height } = contentRect;
-          if (target === grid) {
-            // 宽度从 0 变为 >0（面板首次展开）时必须立刻装箱，不能只等短时 rAF 轮询
-            const engineEngaged = grid.getAttribute?.('data-layout-engine') === 'skyline';
-            if (width > 0 && (width !== gridWidth || !engineEngaged)) {
-              gridWidth = width;
-              needsRepack = true;
-            }
-            continue;
-          }
-          if (!width || !height || target.classList?.contains?.('is-resizing')) continue;
-          const stamp = `${Math.round(width)}:${Math.round(height)}`;
-          if (sizes.get(target) !== stamp) {
-            sizes.set(target, stamp);
-            changed = true;
-            // 卡片自身拿到真实尺寸就说明面板已展开，必须让 Skyline 立刻接管
-            needsRepack = true;
-          }
-          if (grid.getAttribute?.('data-layout-engine') !== 'skyline') needsRepack = true;
-        }
-        if (needsRepack && activeDrag == null && repackFrame == null) {
-          repackFrame = requestFrame(() => {
-            repackFrame = null;
-            if (state.disposed || activeDrag) return;
-            const reflow = () => { applyCockpitLayoutToDom({ renderManager: false }); };
-            try {
-              if (isSkyline()) reflow();
-              else flipLayout(visibleCards(), reflow);
-            } catch { reflow(); }
-          });
-        }
-        if (!changed || geometryFrame != null) return;
-        geometryFrame = requestFrame(() => {
-          geometryFrame = null;
-          if (!el('panel')?.hidden) redrawCardCharts();
-        });
-      });
-      for (const card of Array.from(grid.children || [])) {
-        if (card.getAttribute?.('data-widget-id')) observer.observe(card);
-      }
-      observer.observe(grid);
-      if (typeof activeDisposers !== 'undefined') {
-        activeDisposers.add(() => {
-          observer.disconnect();
-          if (repackFrame != null) cancelFrame(repackFrame);
-        });
-      }
-    }
-
-    const clearSelectionSafe = () => {
-      try {
-        if (typeof window !== 'undefined' && window.getSelection) {
-          window.getSelection()?.removeAllRanges?.();
-        }
-      } catch { }
-    };
-
-    const cleanupDrag = ({ repack = true } = {}) => {
-      const drag = activeDrag;
-      if (!drag) return;
-      cancelFrame(resizeFrame);
-      resizeFrame = null;
-      stopAutoScroll();
-      if (pressTimer) {
-        clearTimeout(pressTimer);
-        pressTimer = null;
-      }
-      if (cockpitDragCleanup) {
-        cockpitDragCleanup();
-        cockpitDragCleanup = null;
-      }
-      if (drag.captureTarget?.hasPointerCapture?.(drag.pointerId)) {
-        drag.captureTarget.releasePointerCapture?.(drag.pointerId);
-      }
-      if (resizeBadgeEl) {
-        resizeBadgeEl.remove?.();
-        resizeBadgeEl = null;
-      }
-      for (const line of magnetLines.values()) line.remove();
-      magnetLines.clear();
-      grid.removeAttribute?.('data-gesture-height-locked');
-      if (drag.mode === 'resize') {
-        const { card, originalHeight } = drag;
-        card.classList.remove('is-resizing');
-        card.removeAttribute?.('data-resizing');
-        card.style.height = originalHeight;
-      }
-      if (drag.mode === 'reorder') {
-        const c = drag.card;
-        c.classList?.remove?.('is-dragging');
-        c.classList?.remove?.('is-squish-pop');
-        if (c.style.position === 'fixed') {
-          for (const property of ['position', 'width', 'height', 'left', 'top']) c.style.removeProperty?.(property);
-        }
-        c.style.removeProperty?.('z-index');
-        c.style.removeProperty?.('pointer-events');
-        c.style.removeProperty?.('transition');
-        c.style.removeProperty?.('will-change');
-        c.style.removeProperty?.('transform');
-        c.style.removeProperty?.('translate');
-        grid.style.removeProperty?.('user-select');
-        grid.style.removeProperty?.('touch-action');
-      }
-      grid.classList?.remove?.('is-reordering');
-      grid.removeAttribute?.('data-widget-gesture');
-      activeDrag = null;
-      clearSelectionSafe();
-      // Repack after gesture-owned styles and flags have been cleared.
-      try {
-        if (repack && (drag.mode === 'resize' || drag.mode === 'reorder')) {
-          applyCockpitLayoutToDom({ renderManager: false });
-        }
-      } catch { }
-    };
-
-    if (typeof activeDisposers !== 'undefined') activeDisposers.add(() => {
-      cleanupDrag();
-      suppressReleaseClick?.();
-      cancelFrame(geometryFrame);
-      for (const animation of flipAnimations.values()) animation.cancel();
-      flipAnimations.clear();
-    });
-
-    const flipLayout = (cards, mutator, resizedCard = null) => {
-      const reduce = motionReduced();
-      const first = reduce ? [] : cards.map(card => card.getBoundingClientRect?.());
-      for (const card of cards) flipAnimations.get(card)?.cancel();
-      mutator();
-      if (reduce) return;
-      const last = cards.map(card => card.getBoundingClientRect?.());
-      cards.forEach((card, index) => {
-        const from = first[index];
-        const to = last[index];
-        if (!from?.width || !to?.width || !from.height || !to.height || typeof card.animate !== 'function') return;
-        const dx = from.left - to.left;
-        const dy = from.top - to.top;
-        const resize = card === resizedCard;
-        if (!resize && Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-        const scale = resize ? ` scale(${from.width / to.width}, ${from.height / to.height})` : '';
-        const animation = card.animate([
-          { transform: `translate3d(${dx}px, ${dy}px, 0)${scale}`, transformOrigin: 'top left' },
-          { transform: 'translate3d(0, 0, 0) scale(1, 1)', transformOrigin: 'top left' }
-        ], { duration: 190, easing: COCKPIT_FLIP_EASING });
-        flipAnimations.set(card, animation);
-        animation.finished.then(() => {
-          if (flipAnimations.get(card) !== animation) return;
-          flipAnimations.delete(card);
-          if (resize && activeDrag?.card !== card) {
-            card.classList.add('is-settling');
-            card.addEventListener('animationend', () => card.classList.remove('is-settling'), { once: true });
-          }
-        }, () => {
-          if (flipAnimations.get(card) === animation) flipAnimations.delete(card);
-        });
-      });
-    };
-
-    const startReorderSession = (card, wId, pointerEv) => {
-      flipAnimations.get(card)?.cancel();
-      card.classList.remove('is-settling');
-      clearSelectionSafe();
-      try {
-        grid.style.userSelect = 'none';
-        grid.style.touchAction = 'none';
-      } catch { }
-
-      const rect = card.getBoundingClientRect?.() || { left: 0, top: 0, width: 300, height: 200 };
-      const startX = pointerEv?.clientX || rect.left;
-      const startY = pointerEv?.clientY || rect.top;
-      const offsetX = startX - rect.left;
-      const offsetY = startY - rect.top;
-      const gridRect = grid.getBoundingClientRect();
-
-      activeDrag = {
-        mode: 'reorder',
-        pointerId: pointerEv.pointerId,
-        captureTarget: activeDrag?.captureTarget,
-        scroller: grid.closest?.('.ag-panel-body, #panel, .ctx-bento-grid-scroll') || grid.parentElement,
-        scrolling: 0,
-        card,
-        widgetId: wId,
-        targetId: wId,
-        insertAfter: false,
-        startX,
-        startY,
-        offsetX,
-        offsetY,
-        originLeft: rect.left,
-        originTop: rect.top,
-        neighbors: isSkyline() ? readMagnetNeighbors(card, gridRect) : null,
-        cardW: rect.width,
-        cardH: rect.height,
-        lastMoveX: startX,
-        lastMoveY: startY,
-        lastMoveTime: Date.now(),
-        vx: 0,
-        vy: 0
-      };
-
-      // Squish & Pop 微动效
-      card.classList?.add?.('is-squish-pop');
-      card.classList?.add?.('is-dragging');
-      grid.classList?.add?.('is-reordering');
-      grid.setAttribute?.('data-widget-gesture', 'reorder');
-
-      // 脱离文档流跟手浮起
-      const skylineEngine = grid.getAttribute?.('data-layout-engine') === 'skyline';
-      if (skylineEngine) {
-        // P0：Skyline 下卡片本身就是 position:absolute，抓起时严禁切成 fixed。
-        // 切 fixed 会让坐标系突变（含 transform/contain 祖先时更严重），直接导致卡片飞出视口。
-        card.style.position = 'absolute';
-        card.style.zIndex = '100';
-        card.style.pointerEvents = 'none';
-        card.style.transition = 'none';
-        card.style.willChange = 'translate';
-      } else {
-        card.style.position = 'fixed';
-        card.style.zIndex = '2147482000';
-        card.style.pointerEvents = 'none';
-        card.style.width = `${Math.round(rect.width)}px`;
-        card.style.height = `${Math.round(rect.height)}px`;
-        card.style.left = `${Math.round(rect.left)}px`;
-        card.style.top = `${Math.round(rect.top)}px`;
-        // A transformed ancestor can establish a containing block for fixed positioning.
-        const afterRect = card.getBoundingClientRect?.();
-        if (afterRect) {
-          const dx = rect.left - afterRect.left;
-          const dy = rect.top - afterRect.top;
-          if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-            card.style.left = `${Math.round(rect.left + dx)}px`;
-            card.style.top = `${Math.round(rect.top + dy)}px`;
-          }
-        }
-        if (!grid.style.height) grid.style.height = `${Math.round(grid.getBoundingClientRect?.().height || 0)}px`;
-        grid.setAttribute?.('data-gesture-height-locked', 'true');
-      }
-    };
-
-    const positionResizeBadge = (x, y) => {
-      const viewportWidth = window.innerWidth;
-      const viewportHeight = window.innerHeight;
-      const width = resizeBadgeEl.offsetWidth || 112;
-      const height = resizeBadgeEl.offsetHeight || 24;
-      const left = x + 12 + width <= viewportWidth - 8 ? x + 12 : x - width - 12;
-      resizeBadgeEl.style.left = `${clamp(left, 8, viewportWidth - width - 8)}px`;
-      resizeBadgeEl.style.top = `${clamp(y - height - 12, 8, viewportHeight - height - 8)}px`;
-    };
-
-    const updateResizePreview = () => {
-      resizeFrame = null;
-      if (activeDrag?.mode !== 'resize' || !activeDrag.pointer) return;
-      if (!gridIsVisible()) {
-        cleanupDrag();
-        return;
-      }
-      const drag = activeDrag;
-      const { x, y } = drag.pointer;
-      const { startX, startY, startW, startH, gridW, gridLeft, gridTop, fromLeft, fromTop } = drag;
-      const scrollAccum = drag.scrollAccum || 0;
-      // Narrow boards stay single-column during the gesture as well as on commit.
-      const horizontalDelta = fromLeft ? startX - x : x - startX;
-      let width = drag.singleColumn ? gridW
-        : clamp(startW + horizontalDelta, Math.min(COCKPIT_MIN_WIDTH, gridW), gridW);
-      const deltaY = y - startY + scrollAccum;
-      let height = clamp(Math.round(startH + (fromTop ? -deltaY : deltaY)), COCKPIT_MIN_HEIGHT, COCKPIT_MAX_HEIGHT);
-      const leftForWidth = value => fromLeft
-        ? clamp(gridLeft + startW - value, 0, Math.max(0, gridW - value))
-        : Math.min(gridLeft, Math.max(0, gridW - value));
-      const topForHeight = value => fromTop ? Math.max(0, gridTop + startH - value) : gridTop;
-      if (drag.neighbors) {
-        const guides = cockpitResizeMagnets(drag, width, height, leftForWidth(width), topForHeight(height));
-        if (guides.x?.snapped) width = guides.x.size;
-        if (guides.y?.snapped) height = guides.y.size;
-        drawMagnet('x', guides.x);
-        drawMagnet('y', guides.y);
-      }
-      const anchorLeft = leftForWidth(width);
-
-      if (!resizeBadgeEl) {
-        resizeBadgeEl = document.createElement('div');
-        resizeBadgeEl.className = 'ag-widget-resize-badge';
-        resizeBadgeEl.setAttribute('aria-hidden', 'true');
-        shadow.appendChild(resizeBadgeEl);
-        drag.card.classList.add('is-resizing');
-        drag.card.setAttribute('data-resizing', 'true');
-        grid.setAttribute?.('data-widget-gesture', 'resize');
-      }
-
-      drag.finalW = width;
-      drag.finalH = height;
-      resizeBadgeEl.textContent = `${Math.round(width)} × ${height}px`;
-      positionResizeBadge(x, y);
-      drag.card.style.left = `${anchorLeft}px`;
-      drag.card.style.top = `${topForHeight(height)}px`;
-      drag.card.style.width = `${width}px`;
-      drag.card.style.height = `${height}px`;
-      if (drag.singleColumn) applyCockpitLayoutToDom({ renderManager: false });
-    };
-
-    const updateReorderTarget = (px, py) => {
-      let chosen = null;
-      let insertAfter = false;
-      let bestDist = Infinity;
-      let bestCenterDist = Infinity;
-      const cards = visibleCards().filter(card => card !== activeDrag.card);
-      for (const card of cards) {
-        const rect = card.getBoundingClientRect?.();
-        if (!rect || rect.width <= 0) continue;
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.top + rect.height / 2;
-        const dist = Math.hypot(px - clamp(px, rect.left, rect.right), py - clamp(py, rect.top, rect.bottom));
-        const centerDist = Math.hypot(px - cx, py - cy);
-        if (dist < bestDist || (dist === bestDist && centerDist < bestCenterDist)) {
-          bestDist = dist;
-          bestCenterDist = centerDist;
-          chosen = card;
-          insertAfter = py > cy || (Math.abs(py - cy) < rect.height * 0.25 && px > cx);
-        }
-      }
-      activeDrag.targetId = chosen?.getAttribute('data-widget-id') || null;
-      activeDrag.insertAfter = insertAfter;
-    };
-
-    const updateReorderScroll = (frameTime) => {
-      scrollFrame = null;
-      if (activeDrag?.mode !== 'reorder') return;
-      const { scroller, lastMoveX, lastMoveY, scrolling } = activeDrag;
-      if (!scroller || !scrolling) return;
-      const elapsed = clamp(frameTime - (activeDrag.scrollTime ?? frameTime - 16), 0, 32);
-      activeDrag.scrollTime = frameTime;
-      const previous = scroller.scrollTop;
-      const distance = Math.max(1, elapsed * 0.48);
-      scroller.scrollTop += scrolling * distance;
-      if (scroller.scrollTop !== previous) {
-        const offset = scroller.scrollTop - previous;
-        if (isSkyline()) {
-          activeDrag.originTop -= offset;
-          activeDrag.card.style.translate = `${Math.round(lastMoveX - activeDrag.offsetX - activeDrag.originLeft)}px ${Math.round(lastMoveY - activeDrag.offsetY - activeDrag.originTop)}px`;
-        }
-        updateReorderTarget(lastMoveX, lastMoveY);
-        scrollFrame = requestFrame(updateReorderScroll);
-      }
-    };
-
-    /**
-     * 缩放拖拽的边缘自动滚动：独立 rAF 循环持续驱动，鼠标停在边缘不动也持续平滑滚动；
-     * 移出边缘、松手、失焦或 Esc 立即停止
-     */
-    const updateResizeScroll = (frameTime) => {
-      scrollFrame = null;
-      if (activeDrag?.mode !== 'resize') return;
-      const { scroller, scrolling } = activeDrag;
-      if (!scroller || !scrolling) return;
-      const elapsed = clamp(frameTime - (activeDrag.scrollTime ?? frameTime - 16), 0, 32);
-      activeDrag.scrollTime = frameTime;
-      const previous = scroller.scrollTop;
-      const distance = Math.max(1, elapsed * 0.48);
-      const maxScroll = Math.max(0, Number(scroller.scrollHeight || 0) - Number(scroller.clientHeight || 0));
-      const target = clamp(previous + scrolling * distance, 0, maxScroll);
-      scroller.scrollTop = target;
-      const applied = Number(scroller.scrollTop || 0) - previous;
-      if (!applied) return;
-      // 容器滚动量折算进卡片高度，指针停在边缘不动时卡片持续顺畅长高
-      activeDrag.scrollAccum = (activeDrag.scrollAccum || 0) + applied;
-      if (resizeFrame == null) resizeFrame = requestFrame(updateResizePreview);
-      scrollFrame = requestFrame(updateResizeScroll);
-    };
-
-    const stopAutoScroll = () => {
-      if (scrollFrame != null) {
-        cancelFrame(scrollFrame);
-        scrollFrame = null;
-      }
-      if (activeDrag) {
-        activeDrag.scrolling = 0;
-        activeDrag.scrollTime = null;
-      }
-    };
-
-    const resolveEdgeScrolling = (pointerY) => {
-      if (!activeDrag) return 0;
-      const scroller = activeDrag.scroller;
-      if (!scroller) return 0;
-      const bounds = scroller.getBoundingClientRect?.();
-      if (!bounds) return 0;
-      if (pointerY < bounds.top + 48) return -1;
-      if (pointerY > bounds.bottom - 48) return 1;
-      return 0;
-    };
-
-    const onPointerMoveDoc = (ev) => {
-      if (!activeDrag || ev.pointerId !== activeDrag.pointerId) return;
-      // P0：面板已关闭/隐藏（网格脱离文档或零宽）或主键已松开时，立即中止手势，
-      // 绝不允许在面板消失后继续更新尺寸角标与宽高
-      const buttonsReleased = ev.pointerType !== 'touch' && ev.buttons === 0;
-      if (!gridIsVisible() || buttonsReleased) {
-        cleanupDrag();
-        return;
-      }
-      clearSelectionSafe();
-
-      // 手柄移动超 3px 立即跟手浮起（零延迟）
-      if (activeDrag.mode === 'pending-handle') {
-        const dist = Math.hypot((ev.clientX || 0) - activeDrag.startX, (ev.clientY || 0) - activeDrag.startY);
-        if (dist > 3) {
-          if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-          startReorderSession(activeDrag.card, activeDrag.widgetId, ev);
-        }
-        return;
-      }
-
-      // 标题栏长按检查（超 6px 则取消判定）
-      if (activeDrag.mode === 'pending-longpress') {
-        const dist = Math.hypot((ev.clientX || 0) - activeDrag.startX, (ev.clientY || 0) - activeDrag.startY);
-        if (dist > 6) {
-          cleanupDrag();
-        }
-        return;
-      }
-
-      if (activeDrag.mode === 'resize') {
-        if (ev.clientX === activeDrag.startX && ev.clientY === activeDrag.startY && !activeDrag.pointer) return;
-        activeDrag.pointer = { x: ev.clientX, y: ev.clientY };
-        // 拖拽接近滚动容器上下边缘 48px 内启动独立 rAF 自动滚动，鼠标停在边缘不动也持续平滑滚动
-        const scrolling = resolveEdgeScrolling(ev.clientY || 0);
-        if (scrolling !== activeDrag.scrolling) {
-          activeDrag.scrollTime = null;
-          activeDrag.scrolling = scrolling;
-          if (scrolling && scrollFrame == null) scrollFrame = requestFrame(updateResizeScroll);
-          else if (!scrolling && scrollFrame != null) {
-            cancelFrame(scrollFrame);
-            scrollFrame = null;
-          }
-        }
-        if (resizeFrame == null) resizeFrame = requestFrame(updateResizePreview);
-        return;
-      }
-
-      // 拖拽重排
-      if (activeDrag.mode === 'reorder') {
-        const px = ev.clientX || 0;
-        const py = ev.clientY || 0;
-        const targetX = px - activeDrag.offsetX;
-        const targetY = py - activeDrag.offsetY;
-
-        // 惯性形变计算
-        const now = Date.now();
-        const dt = Math.max(1, now - activeDrag.lastMoveTime);
-        const instVx = ((px - activeDrag.lastMoveX) / dt) * 10;
-        const instVy = ((py - activeDrag.lastMoveY) / dt) * 10;
-        activeDrag.vx = activeDrag.vx * 0.7 + instVx * 0.3;
-        activeDrag.vy = activeDrag.vy * 0.7 + instVy * 0.3;
-        activeDrag.lastMoveX = px;
-        activeDrag.lastMoveY = py;
-        activeDrag.lastMoveTime = now;
-
-        const tiltDeg = Math.max(-2.5, Math.min(2.5, activeDrag.vx * 0.4));
-        const scaleX = Math.max(0.965, Math.min(1.035, 1 + activeDrag.vy * 0.002));
-        const scaleY = Math.max(0.965, Math.min(1.035, 1 - activeDrag.vy * 0.002));
-
-        if (activeDrag.card) {
-          let dx = targetX - activeDrag.originLeft;
-          let dy = targetY - activeDrag.originTop;
-          if (activeDrag.neighbors) {
-            const rect = grid.getBoundingClientRect();
-            const left = targetX - rect.left;
-            const top = targetY - rect.top;
-            const right = left + activeDrag.cardW;
-            const bottom = top + activeDrag.cardH;
-            const pairEdges = (a, b, start, end) => [a, b].flatMap(edge => [start, end].map(at => ({ at, delta: at - edge })));
-            const x = pairEdges(left, right, 0, rect.width);
-            const y = [{ at: 0, delta: -top }];
-            for (const other of activeDrag.neighbors) {
-              x.push(...pairEdges(left, right, other.x, other.x + other.w));
-              y.push(...pairEdges(top, bottom, other.y, other.y + other.h));
-            }
-            const xGuide = nearestCockpitGuide(x);
-            const yGuide = nearestCockpitGuide(y);
-            dx += xGuide?.delta || 0;
-            dy += yGuide?.delta || 0;
-            drawMagnet('x', xGuide);
-            drawMagnet('y', yGuide);
-          }
-          activeDrag.card.style.translate = `${Math.round(dx)}px ${Math.round(dy)}px`;
-          activeDrag.card.style.transform = `rotate(${tiltDeg.toFixed(2)}deg) scale(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;
-        }
-
-        const scroller = activeDrag.scroller;
-        const bounds = scroller?.getBoundingClientRect?.();
-        const scrolling = bounds && py >= bounds.top - 48 && py <= bounds.bottom + 48
-          ? (py < bounds.top + 48 ? -1 : py > bounds.bottom - 48 ? 1 : 0)
-          : 0;
-        if (scrolling !== activeDrag.scrolling) activeDrag.scrollTime = null;
-        activeDrag.scrolling = scrolling;
-        if (scrolling && scrollFrame == null) scrollFrame = requestFrame(updateReorderScroll);
-        else if (!scrolling && scrollFrame != null) {
-          cancelFrame(scrollFrame);
-          scrollFrame = null;
-        }
-        updateReorderTarget(px, py);
-      }
-    };
-
-    const suppressClickFromGesture = pointerEvent => {
-      if (!pointerEvent || !Number.isFinite(pointerEvent.clientX)) return;
-      suppressReleaseClick?.();
-      const onClick = event => {
-        if (!event.detail || Math.abs(event.clientX - pointerEvent.clientX) > 2 ||
-          Math.abs(event.clientY - pointerEvent.clientY) > 2) return;
-        suppressReleaseClick?.();
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      };
-      const timer = setTimeout(() => suppressReleaseClick?.(), 180);
-      suppressReleaseClick = () => {
-        window.removeEventListener('click', onClick, true);
-        clearTimeout(timer);
-        suppressReleaseClick = null;
-      };
-      window.addEventListener('click', onClick, true);
-    };
-
-    const onPointerUpDoc = (event) => {
-      if (!activeDrag || event.pointerId !== activeDrag.pointerId) return;
-      if (!gridIsVisible()) {
-        cleanupDrag();
-        return;
-      }
-      clearSelectionSafe();
-
-      if (activeDrag.mode === 'resize') {
-        if (resizeFrame != null) {
-          cancelFrame(resizeFrame);
-          resizeFrame = null;
-        }
-        stopAutoScroll();
-        if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
-            && (activeDrag.pointer || event.clientX !== activeDrag.startX || event.clientY !== activeDrag.startY)) {
-          activeDrag.pointer = { x: event.clientX, y: event.clientY };
-        }
-        updateResizePreview();
-        const { card, widgetId, finalW, finalH, gridW, singleColumn } = activeDrag;
-        if (finalH == null) {
-          cleanupDrag();
-          return;
-        }
-        suppressClickFromGesture(event);
-        const commitResize = () => {
-          cleanupDrag({ repack: false });
-          const layout = getCockpitLayout();
-          const widget = layout.widgets.find(item => item.id === widgetId);
-          if (widget) {
-            if (!singleColumn) {
-              const ratio = clamp(finalW / gridW, 0.08, 1);
-              widget.widthRatio = Math.round(ratio * 10000) / 10000;
-              widget.span = Math.max(1, Math.min(12, Math.round(ratio * 12)));
-              widget.customWidth = ratio < 0.999;
-            }
-            widget.height = 'expanded';
-            widget.heightPx = Math.round(finalH);
-            widget.customHeightPx = Math.round(finalH);
-            persistCockpitLayout(layout);
-          }
-          applyCockpitLayoutToDom();
-        };
-        if (isSkyline() && singleColumn) commitResize();
-        else flipLayout(visibleCards(), commitResize, card);
-        return;
-      }
-
-      if (activeDrag.mode === 'reorder') {
-        suppressClickFromGesture(event);
-        if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
-          updateReorderTarget(event.clientX, event.clientY);
-        }
-        const { card, scroller, widgetId, targetId, insertAfter } = activeDrag;
-        const before = getCockpitLayout();
-        cleanupDrag({ repack: false });
-        if (reorderCockpitWidget(widgetId, targetId, insertAfter) === before) {
-          applyCockpitLayoutToDom({ renderManager: false });
-        } else {
-          const rect = card.getBoundingClientRect();
-          const viewport = scroller?.getBoundingClientRect?.();
-          if (viewport) {
-            const header = hostPanel?.querySelector?.('.panel-header-bar')?.getBoundingClientRect?.();
-            const visibleTop = Math.max(viewport.top, header?.bottom ?? viewport.top);
-            if (rect.top < visibleTop) {
-              scroller.scrollTop += rect.top - visibleTop;
-            } else if (rect.bottom > viewport.bottom && rect.height <= viewport.bottom - visibleTop) {
-              scroller.scrollTop += rect.bottom - viewport.bottom;
-            }
-          }
-        }
-        return;
-      }
-
-      cleanupDrag();
-    };
-
-    const onDragKeyDown = (event) => {
-      if (event.key === 'Escape') cleanupDrag();
-    };
-    const onPointerInterrupted = (event) => {
-      if (activeDrag?.pointerId === event.pointerId) cleanupDrag();
-    };
-    const onDocumentHidden = () => {
-      if (document.hidden) cleanupDrag();
-    };
-    const watchDrag = () => {
-      if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
-      let visibilityObserver;
-      if (typeof MutationObserver === 'function') {
-        visibilityObserver = new MutationObserver(() => {
-          if (hostPanel?.hidden || sessionPane?.hidden) cleanupDrag();
-        });
-        for (const node of [hostPanel, sessionPane]) {
-          if (node) visibilityObserver.observe(node, { attributes: true, attributeFilter: ['hidden'] });
-        }
-      }
-      window.addEventListener('pointermove', onPointerMoveDoc);
-      window.addEventListener('pointerup', onPointerUpDoc);
-      window.addEventListener('pointercancel', onPointerInterrupted);
-      window.addEventListener('lostpointercapture', onPointerInterrupted);
-      window.addEventListener('blur', cleanupDrag);
-      document.addEventListener?.('visibilitychange', onDocumentHidden);
-      window.addEventListener('keydown', onDragKeyDown, true);
-      cockpitDragCleanup = () => {
-        visibilityObserver?.disconnect();
-        window.removeEventListener?.('pointermove', onPointerMoveDoc);
-        window.removeEventListener?.('pointerup', onPointerUpDoc);
-        window.removeEventListener?.('pointercancel', onPointerInterrupted);
-        window.removeEventListener?.('lostpointercapture', onPointerInterrupted);
-        window.removeEventListener?.('blur', cleanupDrag);
-        document.removeEventListener?.('visibilitychange', onDocumentHidden);
-        window.removeEventListener?.('keydown', onDragKeyDown, true);
-      };
-    };
-
-    // 绑定指针事件
-    grid.addEventListener('pointerdown', (e) => {
-      if (activeDrag || e.isPrimary === false) return;
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-
-      const resizeHandle = e?.target?.closest?.('.ag-widget-resize-handle, .ctx-widget-resize-handle');
-      if (resizeHandle) {
-        const card = resizeHandle.closest?.('[data-widget-id]');
-        const wId = card?.getAttribute?.('data-widget-id');
-        const bodyEl = card?.querySelector?.('.ctx-widget-body');
-        if (!wId || !bodyEl) return;
-        e.preventDefault?.();
-        clearSelectionSafe();
-        flipAnimations.get(card)?.cancel();
-        card.classList.remove('is-settling');
-        const cardRect = card.getBoundingClientRect();
-        const gridRect = grid.getBoundingClientRect();
-        const gridW = Math.floor(measureCockpitGrid(grid).width);
-        if (!gridW || !cardRect.width) return;
-        try { resizeHandle.setPointerCapture?.(e.pointerId); } catch { }
-        activeDrag = {
-          mode: 'resize',
-          pointerId: e.pointerId,
-          captureTarget: resizeHandle,
-          card,
-          widgetId: wId,
-          startX: e.clientX ?? 0,
-          startY: e.clientY ?? 0,
-          startW: cardRect.width,
-          startH: cardRect.height,
-          originalHeight: card.style.height || '',
-          gridW,
-          singleColumn: isSkylineSingleColumn(gridW),
-          gridLeft: Math.max(0, cardRect.left - gridRect.left),
-          gridTop: Math.max(0, cardRect.top - gridRect.top),
-          fromLeft: resizeHandle.getAttribute?.('data-resize-edge') === 'left',
-          fromTop: resizeHandle.getAttribute?.('data-resize-vertical') === 'top',
-          neighbors: isSkyline() && grid.offsetWidth > 0 ? readMagnetNeighbors(card, gridRect) : null,
-          finalH: null,
-          scroller: grid.closest?.('.ag-panel-body, #panel, .ctx-bento-grid-scroll') || grid.parentElement,
-          scrolling: 0,
-          scrollTime: null,
-          scrollAccum: 0
-        };
-        activeDrag.fitGuides = readSideFitGuides(activeDrag, gridRect);
-
-        watchDrag();
-        return;
-      }
-
-      const hdr = e?.target?.closest?.('.ctx-widget-hdr');
-      if (!hdr) return;
-      if (e?.target?.closest?.('button, input, select, a, [data-widget-action]')) {
-        // 如果点击的是左上手柄自身，仍然允许触发
-        if (!e?.target?.closest?.('.ag-widget-drag-handle, .ctx-widget-drag-handle')) {
-          return;
-        }
-      }
-      const card = hdr.closest?.('[data-widget-id]');
-      const wId = card?.getAttribute?.('data-widget-id');
-      if (!wId) return;
-
-      const isDirectHandle = Boolean(e?.target?.closest?.('.ag-widget-drag-handle, .ctx-widget-drag-handle'));
-      watchDrag();
-
-      if (isDirectHandle) {
-        e.preventDefault?.();
-        clearSelectionSafe();
-        try { e.target.setPointerCapture?.(e.pointerId); } catch { }
-        // 6 点手柄：按下即待命，移动超 3px 零延迟浮起，短按不误触
-        activeDrag = {
-          mode: 'pending-handle',
-          pointerId: e.pointerId,
-          captureTarget: e.target,
-          card,
-          widgetId: wId,
-          startX: e.clientX || 0,
-          startY: e.clientY || 0
-        };
-      } else {
-        activeDrag = {
-          mode: 'pending-longpress',
-          pointerId: e.pointerId,
-          card,
-          widgetId: wId,
-          startX: e.clientX || 0,
-          startY: e.clientY || 0
-        };
-        // 标题栏空白区长按阈值收紧到 160ms，短按不误触
-        pressTimer = setTimeout(() => {
-          if (activeDrag && activeDrag.mode === 'pending-longpress' && activeDrag.widgetId === wId) {
-            startReorderSession(card, wId, e);
-          }
-        }, 160);
-      }
-    });
-
-    // 双击缩放手柄还原预设
-    grid.addEventListener('dblclick', (e) => {
-      const resizeHandle = e?.target?.closest?.('.ag-widget-resize-handle, .ctx-widget-resize-handle');
-      if (resizeHandle) {
-        const card = resizeHandle.closest?.('[data-widget-id]');
-        const wId = card?.getAttribute?.('data-widget-id');
-        if (!wId) return;
-        const def = COCKPIT_WIDGET_DEFS.find(d => d.id === wId);
-        if (def) {
-          setCockpitWidgetSpan(wId, def.defaultSpan);
-          setCockpitWidgetHeight(wId, def.defaultHeight || 'standard');
-        }
-      }
-    });
-
-  }
-
+  // 固定卡片排版：不绑定拖拽重排、长按浮起、四角缩放或预设工具栏事件
   applyCockpitLayoutToDom();
 }
 /**
@@ -31242,19 +29166,6 @@ const {
           <div class="ag-ns-switch-wrap">
             <span class="ag-ns-switch-state" data-ag-ns-sw-status="showComposerBar" aria-live="polite"></span>
             <button type="button" id="ag-ns-sw-showComposerBar" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="showComposerBar"></button>
-          </div>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="settings.turnFooter.label">每轮回复尾部统计</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.turnFooter.desc">在助手回复操作栏末尾显示本轮模型、用量与耗时微标</div>
-        </div>
-        <div class="ag-ns-control">
-          <div class="ag-ns-switch-wrap">
-            <span class="ag-ns-switch-state" data-ag-ns-sw-status="showTurnFooter" aria-live="polite"></span>
-            <button type="button" id="ag-ns-sw-showTurnFooter" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="showTurnFooter"></button>
           </div>
         </div>
       </div>
@@ -33307,7 +31218,6 @@ function createHostSettingsController(deps = {}) {
             radialTopbar: Boolean(radialTopbarEnabled),
             radialBottombar: Boolean(radialBottombarEnabled),
             showComposerBar: Boolean(showComposerQuotaSummary),
-            showTurnFooter: Boolean(showTurnFooterStats),
             autoCheckUpdate: Boolean(autoCheckUpdate),
             betaChannel: Boolean(allowBetaUpdates)
           },
@@ -33317,7 +31227,6 @@ function createHostSettingsController(deps = {}) {
               radialTopbar: buildSwFb('radialTopbarEnabled', radialTopbarEnabled),
               radialBottombar: buildSwFb('radialBottombarEnabled', radialBottombarEnabled),
               showComposerBar: buildSwFb('showComposerQuotaSummary', showComposerQuotaSummary),
-              showTurnFooter: buildSwFb('showTurnFooterStats', showTurnFooterStats),
               autoCheckUpdate: buildSwFb('autoCheckUpdate', autoCheckUpdate),
               betaChannel: buildSwFb('allowBetaUpdates', allowBetaUpdates)
             },
@@ -33390,7 +31299,6 @@ function createHostSettingsController(deps = {}) {
           return;
         }
         if (key === 'showComposerBar') { onShowComposerQuotaToggle({ target: { checked: Boolean(value) } }); return; }
-        if (key === 'showTurnFooter') { onShowTurnFooterToggle({ target: { checked: Boolean(value) } }); return; }
         if (key === 'autoCheckUpdate') {
           const prev = autoCheckUpdate;
           void persistBooleanPreferenceToggle({
@@ -34008,7 +31916,6 @@ function createHostSettingsController(deps = {}) {
     const spVal = el('speed-val');
     const spDur = el('speed-duration');
     const spTtft = el('speed-ttft');
-    const spTokens = el('speed-tokens');
 
     if (spAvgVal) {
       if (avgSp?.avgTps != null) {
@@ -34047,7 +31954,6 @@ function createHostSettingsController(deps = {}) {
     }
     if (spDur) spDur.textContent = evalRes.durationFormatted || '—';
     if (spTtft) spTtft.textContent = evalRes.ttftFormatted || '—';
-    if (spTokens) spTokens.textContent = evalRes.outputTokens != null ? `${fmt(evalRes.outputTokens)} tok` : '—';
     state.lastSpeedEval = evalRes;
   }
 
@@ -36467,7 +34373,6 @@ function createHostSettingsController(deps = {}) {
         const spVal = el('speed-val');
         const spDur = el('speed-duration');
         const spTtft = el('speed-ttft');
-        const spTokens = el('speed-tokens');
         if (spAvgVal) {
           spAvgVal.textContent = avgSpForRender?.avgTps != null ? `${avgSpForRender.avgTps} tok/s` : '—';
         }
@@ -36476,12 +34381,10 @@ function createHostSettingsController(deps = {}) {
           if (spVal) spVal.textContent = `${sp.tps} tok/s`;
           if (spDur) spDur.textContent = sp.duration ? `${sp.duration}s` : '—';
           if (spTtft) spTtft.textContent = sp.ttft ? `${sp.ttft}s` : '—';
-          if (spTokens) spTokens.textContent = `${fmt(sp.outputTokens)} tok`;
         } else {
           if (spVal) spVal.textContent = '—';
           if (spDur) spDur.textContent = '—';
           if (spTtft) spTtft.textContent = '—';
-          if (spTokens) spTokens.textContent = '—';
         }
       }
     }
@@ -39485,8 +37388,6 @@ function createHostSettingsController(deps = {}) {
           const pool = view.pools[pIdx];
           const isCurrentPool = hasIdentifiedCurrentPool ? pool.poolKey === view.currentModel.poolKey : false;
           if (isCurrentPool) continue;
-          const isBrowsing = Boolean(view.browsePoolKey && pool.poolKey === view.browsePoolKey);
-          const isExpanded = quotaExpandedPoolKeys.has(pool.poolKey);
 
           let card = existingCards.get(pool.poolKey);
           let refs = card ? quotaNodeRefsMap.get(card) : null;
@@ -39495,37 +37396,12 @@ function createHostSettingsController(deps = {}) {
             card = document.createElement('div');
             card.className = 'quota-pool-card';
             card.setAttribute('data-pool-key', pool.poolKey);
-            card.addEventListener('click', () => {
-              const curKey = computeEffectiveQuotaView(Date.now())?.currentModel?.poolKey || null;
-              if (curKey !== pool.poolKey) {
-                if (quotaExpandedPoolKeys.has(pool.poolKey)) {
-                  quotaExpandedPoolKeys.delete(pool.poolKey);
-                } else {
-                  quotaExpandedPoolKeys.add(pool.poolKey);
-                }
-              }
-              quotaState.browsePoolKey = pool.poolKey;
-              renderQuotaBoard(Date.now(), { animate: false });
-            });
 
             const top = document.createElement('div');
             top.className = 'quota-pool-top';
             const titleEl = document.createElement('div');
             titleEl.className = 'quota-pool-title';
-            const tagsEl = document.createElement('div');
-            tagsEl.className = 'quota-pool-tags';
-            const curTagEl = document.createElement('span');
-            curTagEl.className = 'quota-current-tag';
-            curTagEl.hidden = true;
-            const stPill = document.createElement('span');
-            stPill.className = 'key-pill quota-pool-status-pill';
-            const chevronEl = document.createElement('span');
-            chevronEl.className = 'quota-pool-chevron';
-            tagsEl.appendChild(curTagEl);
-            tagsEl.appendChild(stPill);
-            tagsEl.appendChild(chevronEl);
             top.appendChild(titleEl);
-            top.appendChild(tagsEl);
 
             const reasonEl = document.createElement('div');
             reasonEl.className = 'quota-pool-reason';
@@ -39535,54 +37411,20 @@ function createHostSettingsController(deps = {}) {
             const bucketsBox = document.createElement('div');
             bucketsBox.className = 'quota-buckets-list';
 
-            const chipsBox = document.createElement('div');
-            chipsBox.className = 'quota-models-chips';
-
-            const compactBox = document.createElement('div');
-            compactBox.className = 'quota-pool-compact-list';
-            compactBox.hidden = true;
-
             card.appendChild(top);
             card.appendChild(reasonEl);
             card.appendChild(bucketsBox);
-            card.appendChild(chipsBox);
-            card.appendChild(compactBox);
-            refs = { titleEl, curTagEl, stPill, chevronEl, reasonEl, bucketsBox, chipsBox, compactBox };
+            refs = { titleEl, reasonEl, bucketsBox };
             quotaNodeRefsMap.set(card, refs);
           }
 
-          const { titleEl, curTagEl, stPill, chevronEl, reasonEl, bucketsBox, chipsBox, compactBox } = refs;
+          const { titleEl, reasonEl, bucketsBox } = refs;
 
-          if (isCurrentPool) setQuotaAttrIfChanged(card, 'data-active-current', 'true');
-          else removeQuotaAttrIfPresent(card, 'data-active-current');
-          if (isBrowsing) setQuotaAttrIfChanged(card, 'data-browsing', 'true');
-          else removeQuotaAttrIfPresent(card, 'data-browsing');
-          setQuotaAttrIfChanged(card, 'data-compact', isExpanded ? 'false' : 'true');
-          setQuotaAttrIfChanged(card, 'aria-expanded', isExpanded ? 'true' : 'false');
+          removeQuotaAttrIfPresent(card, 'data-active-current');
+          removeQuotaAttrIfPresent(card, 'data-browsing');
+          setQuotaAttrIfChanged(card, 'data-compact', 'false');
 
           if (titleEl) setQuotaTextIfChanged(titleEl, pool.title);
-          if (curTagEl) {
-            if (isCurrentPool) {
-              setQuotaHiddenIfChanged(curTagEl, false);
-              setQuotaTextIfChanged(curTagEl, t('quota.current.tag'));
-            } else {
-              setQuotaHiddenIfChanged(curTagEl, true);
-            }
-          }
-          if (chevronEl) {
-            if (isCurrentPool) {
-              setQuotaHiddenIfChanged(chevronEl, true);
-            } else {
-              setQuotaHiddenIfChanged(chevronEl, false);
-              setQuotaTextIfChanged(chevronEl, isExpanded ? `▾ ${t('quota.pace.collapseHint')}` : `▸ ${t('quota.pace.expandHint')}`);
-            }
-          }
-          if (stPill) {
-            const pStatus = pool.noPermission ? 'no_permission' : (pool.status || 'unknown');
-            setQuotaClassIfChanged(stPill, `key-pill quota-pool-status-pill ${getQuotaPillClass(pStatus)}`);
-            const pctStr = !pool.noPermission && pool.percentText && pool.percentText !== '未知' ? ` · ${pool.percentText}` : '';
-            setQuotaTextIfChanged(stPill, `${getQuotaStatusLabelText(pStatus)}${pctStr}`);
-          }
 
           const poolPaceSuppressed = Boolean(pool.noPermission || view.syncState === 'stale' || view.syncState === 'error');
           if (pool.noPermission && pool.unavailabilityReason) {
@@ -39594,7 +37436,6 @@ function createHostSettingsController(deps = {}) {
               setQuotaHiddenIfChanged(bucketsBox, true);
               renderQuotaBucketsContainer(bucketsBox, [], null, { animate: false, nowMs });
             }
-            if (compactBox) setQuotaHiddenIfChanged(compactBox, true);
           } else {
             if (reasonEl) setQuotaHiddenIfChanged(reasonEl, true);
             if (bucketsBox) {
@@ -39611,18 +37452,8 @@ function createHostSettingsController(deps = {}) {
                 renderQuotaBucketsContainer(bucketsBox, [], null, { animate: false, nowMs });
               }
             }
-            if (compactBox) {
-              if (!isExpanded && pool.buckets && pool.buckets.length) {
-                renderPoolCompactList(compactBox, pool, poolPaceSuppressed);
-              } else {
-                setQuotaHiddenIfChanged(compactBox, true);
-              }
-            }
           }
 
-          if (chipsBox) {
-            renderQuotaModelChips(chipsBox, pool.models || [], view.currentModel?.productKey || null);
-          }
           desiredCards.push(card);
         }
         reconcileQuotaChildOrder(listEl, desiredCards);
@@ -40394,7 +38225,7 @@ function createHostSettingsController(deps = {}) {
   }
 
   globalThis.__AGContextMeter = {
-    buildId: 'ed9fc87a5b548619',
+    buildId: '84463ad181523fe2',
     version: METER_RENDERER_VERSION,
     ensureAlive: () => {
       if (state.disposed) return false;
@@ -40861,8 +38692,8 @@ function createHostSettingsController(deps = {}) {
       playing: quotaBarChargePlaying,
       detail: quotaLastChargeDetail
     }),
-    setTurnFooterStatsEnabledForTest: (enabled) => {
-      showTurnFooterStats = Boolean(enabled);
+    setTurnFooterStatsEnabledForTest: () => {
+      showTurnFooterStats = false;
       renderTurnFooterStats();
       return showTurnFooterStats;
     },
@@ -41166,7 +38997,6 @@ function createHostSettingsController(deps = {}) {
   syncRadialSwitchesUi();
   if (el('chk-show-composer-quota')) el('chk-show-composer-quota').checked = showComposerQuotaSummary;
   cleanupLegacyModelPickerArtifacts();
-  if (el('chk-show-turn-footer-stats')) el('chk-show-turn-footer-stats').checked = showTurnFooterStats;
   applyStaticPanelTranslations(shadow);
   if (radialShadow) {
     applyStaticPanelTranslations(radialShadow);

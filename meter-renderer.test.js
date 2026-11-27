@@ -234,7 +234,7 @@ test('speed badge and speed summary card accurately render model output speed an
   assert.equal(h.elements.get('speed-val').textContent, '185.1 tok/s');
   assert.equal(h.elements.get('speed-duration').textContent, '21.3s');
   assert.equal(h.elements.get('speed-ttft').textContent, '8.4s');
-  assert.match(h.elements.get('speed-tokens').textContent, /2,388 tok/);
+  assert.equal(h.elements.get('speed-tokens'), undefined);
   assert.equal(h.elements.get('speed-badge'), undefined);
   assert.equal(h.elements.get('speed-takeaway'), undefined);
   h.sandbox.__AGContextMeter.dispose();
@@ -628,7 +628,7 @@ test('heatmap top-row anti-clipping padding and popover Chinese translations for
   api.dispose();
 });
 
-test('default current period API reference amount, independent subscription spend, and reference cost drawer', async () => {
+test('standalone API reference cost view removed and switchTokenView("cost") falls back to tokens view', async () => {
   const h = harness();
   h.finishScan();
   h.pending[0].resolve(response({
@@ -637,111 +637,21 @@ test('default current period API reference amount, independent subscription spen
   }));
   await h.flush();
 
-  const mockPayload = {
-    updatedAt: '2026-11-08 19:00:00',
-    currentPeriod: {
-      key: '2026-11',
-      label: '2026-11 (自然月)',
-      isCurrentMonth: true
-    },
-    planStatus: {
-      status: 'identified',
-      tierKey: 'pro',
-      tierName: 'Google AI Pro',
-      email: 'test@example.com',
-      region: '未知',
-      regionSource: 'unknown',
-      actualPricePaid: null,
-      officialPriceMonthly: 19.99,
-      priceRangeNote: '$19.99/月（公开参考）',
-      priceSource: 'official_reference',
-      currency: 'USD',
-      billingCycle: '月付（公开参考）'
-    },
-    costEstimate: {
-      pricedCostUSD: 0.05,
-      pricedRequestsCount: 2,
-      unpricedRequestsCount: 100,
-      coveragePercent: 2.0,
-      unpricedTokens: 500000,
-      unpricedReasons: { missingModel: 100, unsupportedModel: 0, missingUsage: 0 },
-      byModel: { 'gemini-3.8-flash': { costUSD: 0.05, tokens: 20000 } }
-    },
-    costEstimateCurrentMonth: {
-      pricedCostUSD: 0.03,
-      pricedRequestsCount: 1,
-      unpricedRequestsCount: 20,
-      coveragePercent: 4.8,
-      unpricedTokens: 100000,
-      unpricedReasons: { missingModel: 20, unsupportedModel: 0, missingUsage: 0 },
-      byModel: { 'gemini-3.8-flash': { costUSD: 0.03, tokens: 10000 } }
-    },
-    referenceCost: {
-      currentMonth: {
-        modelKey: 'gemini-3.8-flash',
-        totalCostUSD: 69.50,
-        inputCostUSD: 18.00,
-        inputTokens: 24000000,
-        cacheCostUSD: 41.50,
-        cacheTokens: 553333333,
-        outputCostUSD: 10.00,
-        outputTokens: 2666667
-      },
-      all: {
-        modelKey: 'gemini-3.8-flash',
-        totalCostUSD: 211.64,
-        inputCostUSD: 56.73,
-        inputTokens: 75639212,
-        cacheCostUSD: 123.58,
-        cacheTokens: 1647757871,
-        outputCostUSD: 31.33,
-        outputTokens: 8354728
-      },
-      hybrid: {
-        modelKey: 'gemini-3.8-flash',
-        hybrid: {
-          knownCostUSD: 0.05,
-          unpricedResidualCostUSD: 211.59,
-          combinedTotalUSD: 211.64,
-          residualTokensBreakdown: {
-            input: 75619212,
-            cache: 1647757871,
-            output: 8352728
-          }
-        }
-      }
-    }
-  };
-
-  h.sandbox.__AGContextMeter.applyTokenHistoryPayload(mockPayload);
   h.elements.get('badge-tokens').click();
-  h.elements.get('tok-view-cost').click();
-
-  // 1) 验证首屏默认展示本期 API 参考金额（绝不显示为 $0），且已移除订阅支出对比区
-  const titleEl = h.elements.get('cost-card-title');
-  const periodTag = h.elements.get('cost-period-tag');
-  const grandVal = h.elements.get('cost-grand-val');
-  assert.equal(titleEl.textContent, '💰 本期 API 参考金额');
-  assert.equal(periodTag.textContent, '2026-11 (自然月)');
-  assert.equal(grandVal.textContent, '约 $69.50');
+  assert.equal(h.elements.get('tok-view-cost'), undefined, '独立 API 参考金额页签必须已移除');
+  assert.equal(h.elements.get('cost-estimate-card'), undefined, '独立 API 参考金额卡片必须已移除');
   assert.equal(h.elements.get('cost-sub-spend-val'), undefined, '订阅支出对比区必须已移除');
   assert.equal(h.elements.get('plan-custom-form'), undefined, '订阅自定义表单必须已移除');
 
-  // 2) 切换为“仅已识别模型”模式：展示已识别记录 $0.03
-  h.elements.get('cost-btn-mode-identified').click();
-  assert.equal(grandVal.textContent, '$0.03');
-  assert.equal(h.elements.get('cost-coverage-pill').textContent, '4.8% 计价覆盖');
-
-  // 3) 切换回“参考模型折算”并切换至“全量历史”
-  h.elements.get('cost-btn-mode-ref').click();
-  h.elements.get('cost-btn-scope-all').click();
-  assert.equal(titleEl.textContent, '💰 全量 API 参考金额');
-  assert.equal(grandVal.textContent, '约 $211.64');
+  // 调用旧接口 switchTokenView('cost') 应回退至 tokens 视图，不报错
+  h.sandbox.__AGContextMeter.switchTokenView('cost');
+  assert.equal(h.elements.get('tokens-main-view').style.display, 'block');
+  assert.equal(h.elements.get('token-stat-cards').style.display, 'grid');
 
   h.sandbox.__AGContextMeter.dispose();
 });
 
-test('integrated verification: legacy payload without referenceCost calculates dynamically, zero-flash prevention, and compact/detail expansion', async () => {
+test('integrated verification: legacy payload without referenceCost calculates USD-only totals and prevents zero-flash', async () => {
   const h = harness();
   h.finishScan();
   h.pending[0].resolve(response({
@@ -756,7 +666,6 @@ test('integrated verification: legacy payload without referenceCost calculates d
     dailyMap: {
       [todayStr]: { total: 31000, input: 10000, cache: 20000, output: 1000, steps: 5 }
     },
-    // 故意不传 referenceCost，模拟旧版后台
     summary: {
       grandTotalTokens: 31000,
       totalInputTokens: 10000,
@@ -769,63 +678,24 @@ test('integrated verification: legacy payload without referenceCost calculates d
     }
   };
 
-  // 1. 验证旧版 payload 能正确动态补齐参考金额，不显示 $0.00，且分类 tokens 完整
   h.sandbox.__AGContextMeter.applyTokenHistoryPayload(legacyPayload);
   h.elements.get('badge-tokens').click();
-  h.elements.get('tok-view-cost').click();
 
-  const grandVal = h.elements.get('cost-grand-val');
-  assert.notEqual(grandVal.textContent, '$0.00');
-  assert.equal(grandVal.textContent, '约 $0.01');
-
-  // 分类 token 和金额验证
-  const inVal = h.elements.get('ref-cost-input-val');
-  const inTok = h.elements.get('ref-cost-input-tok');
-  assert.equal(inVal.textContent, '$0.01');
-  assert.match(inTok.textContent, /10K|1\.0万|10\.0K|10000/);
-
-  // 2. 验证有效数据存在时，传入空 payload 或 loading 状态不会把顶栏和卡片清零（防归零闪烁）
   const badgeAmt = h.elements.get('token-amount');
+  const tTotalCost = h.elements.get('t-total-cost');
+  const tMonthCost = h.elements.get('t-month-cost');
   assert.equal(badgeAmt.textContent, '31.0K');
+  assert.equal(tTotalCost.textContent, '≈ $0.01');
+  assert.equal(tMonthCost.textContent, '≈ $0.01');
+  assert.equal(h.elements.get('t-today-sub'), undefined);
+  assert.equal(h.elements.get('t-today-cost'), undefined);
+  assert.equal(h.elements.get('h-summary-bar'), undefined);
 
+  // 验证有效数据存在时，传入空 payload 或 loading 状态不会把顶栏和卡片清零（防归零闪烁）
   const emptyLoadingPayload = { loading: true, dailyMap: {}, summary: { grandTotalTokens: 0 } };
   h.sandbox.__AGContextMeter.applyTokenHistoryPayload(emptyLoadingPayload);
-  assert.equal(badgeAmt.textContent, '31.0K'); // 保持原有效值，严禁变 0！
-  assert.equal(grandVal.textContent, '约 $0.01');
-
-  // 3. 验证默认紧凑摘要态、常驻“API折算 · 非实付”及热力图在统计页隔离
-  const detailsPane = h.elements.get('cost-details-pane');
-  const toggleBtn = h.elements.get('btn-cost-details-toggle');
-  const tokensMain = h.elements.get('tokens-main-view');
-  const nonPaidBadge = h.elements.get('cost-non-paid-badge');
-  const scopeDesc = h.elements.get('cost-scope-desc');
-  const pTokens = h.elements.get('panel-tokens');
-
-  assert.equal(detailsPane.style.display, 'none'); // 默认收起详情
-  assert.equal(toggleBtn.textContent, '展开详情 ▼');
-  assert.equal(tokensMain.style.display, 'none'); // 费用模式下热力图与统计卡片完全不展示
-  assert.equal(nonPaidBadge.textContent, 'API折算 · 非实付');
-  assert.match(scopeDesc.textContent, /全部来源/);
-
-  // 4. 验证展开与收起围绕右侧锚点自适应展开与收拢
-  const compactLeft = parseInt(pTokens.style.left, 10);
-  // 点击展开
-  toggleBtn.click();
-  assert.equal(detailsPane.style.display, 'block');
-  assert.equal(toggleBtn.textContent, '收起详情 ▴');
-  const expandedLeft = parseInt(pTokens.style.left, 10);
-  assert.ok(expandedLeft <= compactLeft); // 宽度增加时向左下方展开，left 变小
-
-  // 点击收起
-  toggleBtn.click();
-  assert.equal(detailsPane.style.display, 'none');
-  assert.equal(toggleBtn.textContent, '展开详情 ▼');
-  const collapsedLeft = parseInt(pTokens.style.left, 10);
-  assert.equal(collapsedLeft, compactLeft); // 收拢时向右上方收回相同锚点
-
-  // 5. 切换回 Token 统计视图，热力图与统计卡片恢复
-  h.elements.get('tok-view-tokens').click();
-  assert.equal(tokensMain.style.display, 'block');
+  assert.equal(badgeAmt.textContent, '31.0K');
+  assert.equal(tTotalCost.textContent, '≈ $0.01');
 
   h.sandbox.__AGContextMeter.dispose();
 });
@@ -1104,11 +974,13 @@ test('all-period reference cost and source switching reactivity on cards & popov
 
   const tTotalCost = h.elements.get('t-total-cost');
   assert.ok(tTotalCost, 'Total cost element exists');
-  assert.match(tTotalCost.textContent, /≈ \$/);
-  assert.match(tTotalCost.textContent, /日均/);
+  assert.match(tTotalCost.textContent, /^≈ \$\d+\.\d{2}$/);
+  assert.doesNotMatch(tTotalCost.textContent, /¥|日均/);
+  assert.equal(h.elements.get('t-today-sub'), undefined);
+  assert.equal(h.elements.get('t-today-cost'), undefined);
 
   h.elements.get('src-tab-desktop').click();
-  assert.match(tTotalCost.textContent, /≈ \$/);
+  assert.match(tTotalCost.textContent, /^≈ \$\d+\.\d{2}$/);
 
   api.dispose();
 });
@@ -1141,7 +1013,7 @@ test('online update and GitHub entry points: openExternal whitelist enforcement 
   h.elements.get('btn-github-repo').click();
   assert.equal(openedUrl, 'https://github.com/elviscjn-cjn/antigravity-context-viewer');
 
-  h.elements.get('btn-check-update').click();
+  await api.checkUpdate(true);
   await h.flush();
   assert.ok(checkedUpdateOpts);
   assert.equal(checkedUpdateOpts.force, true);
@@ -3436,7 +3308,7 @@ test('Issue #22: applyAppUpdate 在严格模式下不因未声明 currentVer 报
       })
     };
 
-    h.elements.get('btn-check-update').click();
+    await api.checkUpdate(true);
     await h.flush();
     assert.equal(h.elements.get('up-pop-ver').textContent, `v0.8.3 → ${curVer}`);
 
@@ -3693,7 +3565,7 @@ test('By Model usage view: renders stacked bars, percentages, 7d/30d, variant/ca
     h.elements.get('tok-view-models').click();
     assert.equal(h.elements.get('model-usage-view').style.display, 'block');
     assert.equal(h.elements.get('tokens-main-view').style.display, 'none');
-    assert.equal(h.elements.get('cost-estimate-card').style.display, 'none');
+    assert.equal(h.elements.get('cost-estimate-card'), undefined);
 
     const barsEl = h.elements.get('model-usage-bars');
     const legendEl = h.elements.get('model-usage-legend');
@@ -3836,8 +3708,8 @@ test('v0.8.8 chart visual redesign E2E: cache breakdown, API cost share, stacked
     const tcbState = api.getTokenCacheBreakdownForTest();
     assert.equal(tcbState.ratio, '94.4%');
     assert.equal(tcbState.ratioBarWidth, '94.4%');
-    h.elements.get('tok-view-cost').click();
-    assert.match(h.elements.get('ref-cost-output-share').textContent, /%$/);
+    assert.equal(h.elements.get('tok-view-cost'), undefined);
+    assert.equal(h.elements.get('cost-estimate-card'), undefined);
     h.elements.get('tok-view-tokens').click();
 
     // 已精简移除今年与累计总量热力图视图
@@ -4304,7 +4176,7 @@ function htmlAwareRendererHarness(extraSandbox = null) {
   return { sandbox, host, get shadow() { return shadowRootNode; }, elements, savedSettings };
 }
 
-test('v0.8.8 简体中文 API 参考金额双币展示（USD+CNY）与零订阅对比控件门禁', async () => {
+test('v0.8.8 Token 统计卡片仅展示美元总额、移除独立 API 参考金额页与热力图合计条', async () => {
   const h = htmlAwareRendererHarness();
   const api = h.sandbox.__AGContextMeter;
   try {
@@ -4335,10 +4207,14 @@ test('v0.8.8 简体中文 API 参考金额双币展示（USD+CNY）与零订阅�
     });
 
     h.elements.get('badge-tokens').click();
-    h.elements.get('tok-view-cost').click();
     assert.equal(h.shadow.querySelectorAll('input[type="date"]').length, 0, '不允许存在原生 input[type="date"]');
-    assert.match(h.elements.get('cost-period-tag').textContent, new RegExp(ym));
-    assert.match(h.elements.get('t-total-cost').textContent, /≈ \$.*\(¥/);
+    assert.equal(h.elements.get('tok-view-cost'), undefined, '独立 API 参考金额页签必须已移除');
+    assert.equal(h.elements.get('cost-estimate-card'), undefined, '独立 API 参考金额卡片必须已移除');
+    assert.equal(h.elements.get('t-today-sub'), undefined, '今日卡片会话累加说明必须已移除');
+    assert.equal(h.elements.get('t-today-cost'), undefined, '今日卡片预估费用必须已移除');
+    assert.equal(h.elements.get('h-summary-bar'), undefined, '热力图底部区间合计与预估费用条必须已移除');
+    assert.match(h.elements.get('t-total-cost').textContent, /^≈ \$\d+\.\d{2}$/, '总计卡片仅显示美元总额，不含人民币与日均');
+    assert.match(h.elements.get('t-month-cost').textContent, /^≈ \$\d+\.\d{2}$/, '本月卡片仅显示美元总额，不含人民币与日均');
     assert.equal(h.elements.get('plan-custom-form'), undefined, '订阅自定义表单必须已移除');
     assert.equal(h.elements.get('cost-sub-spend-val'), undefined, '订阅支出对比区必须已移除');
   } finally {
@@ -4354,8 +4230,9 @@ test('v0.8.9 UI 精简 4 项实装: 标题栏/卡片瘦身、ELV-94 五态停靠
   assert.equal(tpl.includes('id="quota-usage-tip"'), false, '应移除 #quota-usage-tip');
   assert.equal(tpl.includes('id="quota-basis-note"'), false, '应移除静态大段 #quota-basis-note');
   assert.equal(tpl.includes('id="btn-plan-detail-collapse-top"'), false, '应移除重复的 #btn-plan-detail-collapse-top');
-  assert.ok(tpl.includes('id="btn-check-update"'), '主面板标题栏应回迁检查更新按钮');
-  assert.ok(tpl.includes('id="btn-github-repo"'), '主面板标题栏应回迁 GitHub 按钮');
+  assert.equal(tpl.includes('id="btn-check-update"'), false, '主面板标题栏应已移除检查更新按钮');
+  assert.equal(tpl.includes('id="btn-open-right-panel"'), false, '主面板标题栏应已移除右侧打开按钮');
+  assert.ok(tpl.includes('id="btn-github-repo"'), '主面板标题栏应保留 GitHub 按钮');
   assert.equal(tpl.includes('id="panel-lang-top-segmented"'), false, '主面板标题栏应移除多语言切换按钮');
   assert.ok(tpl.includes('id="settings-about-update-card"'), '配置 Tab 应包含统一的更新与项目链接卡');
   assert.ok(tpl.includes('id="ui-slim-prefs-card"'), '配置 Tab 应包含外观、停靠与顶栏偏好卡');
@@ -4652,7 +4529,7 @@ test('桌面端四种停靠形态与隐藏顶栏开关: 常态、缩略、右侧
   }
 });
 
-test('弹窗顶栏布局精简: 移除多语言分段切换，保留 GitHub 入口、检查更新与主题/关闭按钮紧凑并排且点击可用', async () => {
+test('弹窗顶栏布局精简: 移除检查更新与右侧打开按钮，保留 GitHub、主题、设置与关闭按钮紧凑并排', async () => {
   let openedUrl = null;
   let checkedUpdateOpts = null;
   const h = harness();
@@ -4673,7 +4550,7 @@ test('弹窗顶栏布局精简: 移除多语言分段切换，保留 GitHub 入�
   const api = h.sandbox.__AGContextMeter;
 
   try {
-    // 1. 结构与位置断言：读取 template.html 验证 #panel 标题栏容器已移除多语言切换并保留其他快捷按钮
+    // 1. 结构与位置断言：验证 #panel 标题栏已移除多语言切换、检查更新与右侧打开按钮，保留 GitHub/主题/配置/关闭
     const templatePath = path.resolve(__dirname, 'src/renderer/template.html');
     const templateHtml = fs.readFileSync(templatePath, 'utf8');
     const panelHeaderMatch = templateHtml.match(/<section id="panel"[\s\S]*?<div id="view-context">/);
@@ -4684,9 +4561,11 @@ test('弹窗顶栏布局精简: 移除多语言分段切换，保留 GitHub 入�
     assert.equal(headerHtml.includes('id="btn-top-lang-zh-CN"'), false, '顶栏不应再包含简中按钮');
     assert.equal(headerHtml.includes('id="btn-top-lang-zh-TW"'), false, '顶栏不应再包含繁中按钮');
     assert.equal(headerHtml.includes('id="btn-top-lang-en"'), false, '顶栏不应再包含EN按钮');
+    assert.equal(headerHtml.includes('id="btn-check-update"'), false, '顶栏应已移除检查更新按钮');
+    assert.equal(headerHtml.includes('id="btn-open-right-panel"'), false, '顶栏应已移除右侧打开按钮');
     assert.ok(headerHtml.includes('id="btn-github-repo"'), '顶栏必须包含 GitHub 按钮');
-    assert.ok(headerHtml.includes('id="btn-check-update"'), '顶栏必须包含检查更新按钮');
     assert.ok(headerHtml.includes('id="theme-toggle"'), '顶栏必须包含主题切换按钮');
+    assert.ok(headerHtml.includes('id="btn-quick-settings"'), '顶栏必须包含设置按钮');
     assert.ok(headerHtml.includes('id="close"'), '顶栏必须包含关闭按钮');
 
     // 2. 配置页清理断言：配置页内不得存在重复按钮
@@ -4704,12 +4583,10 @@ test('弹窗顶栏布局精简: 移除多语言分段切换，保留 GitHub 入�
     btnGithub.click();
     assert.equal(openedUrl, 'https://github.com/elviscjn-cjn/antigravity-context-viewer');
 
-    // 4. 点击可用性验证：点击检查更新入口
-    const btnUpdate = h.elements.get('btn-check-update');
-    assert.ok(btnUpdate, 'DOM 中必须解析出 btn-check-update');
-    btnUpdate.click();
+    // 4. 更新检查能力仍可通过设置/API 触发
+    await api.checkUpdate(true);
     await h.flush();
-    assert.ok(checkedUpdateOpts, '点击检查更新必须触发更新检查逻辑');
+    assert.ok(checkedUpdateOpts, '必须能触发更新检查逻辑');
     assert.equal(checkedUpdateOpts.force, true);
 
     // 5. 面板语言固定为 zh-CN
@@ -6129,15 +6006,11 @@ test('2.34.0 Hub DOM 停靠、分屏/Side Chat 右侧打开精确传参、点击
     assert.equal(card.hidden, true, '状态胶囊收敛不误弹浮卡');
     assert.equal(api.getComposerStatusBarStateForTest().cardPinned, false);
 
-    // 4. 每轮回复尾部统计微徽标（主区 + Side Chat toolbar）及配置开关持久化
-    assert.ok(tbMain.row.children[0].textContent.includes('Gemini 3.8 Flash'));
-    assert.match(tbSide.row.children[0].textContent, /缓存|Cache/);
-    const footerSwitch = h.elements.get('chk-show-turn-footer-stats');
-    footerSwitch.checked = false;
-    footerSwitch.trigger('change', { target: footerSwitch });
+    // 4. 每轮回复尾部统计微徽标功能与开关已移除
     assert.equal(api.getTurnFooterStatsForTest().enabled, false);
     assert.equal(tbMain.row.children.length, 0);
-    assert.ok(savedPayloads.some(p => p.showTurnFooterStats === false));
+    assert.equal(tbSide.row.children.length, 0);
+    assert.equal(h.elements.get('chk-show-turn-footer-stats'), undefined);
   } finally {
     h.sandbox.__AGContextMeter.dispose();
   }
@@ -6397,10 +6270,10 @@ test('ELV-94 2.34.0 右侧辅助栏 [data-side-panel-open="true"] 识别、展�
   }
 });
 
-test('v0.9.0-beta.1 回复尾注去框、两轮独立对账不跨轮复用与 computeCacheHitSummary 口径回归', async () => {
-  // 1. CSS 去框校验（主样式与宿主注入 CSS 均无边框、无背景、无阴影）
+test('v0.9.0-beta.1 computeCacheHitSummary 口径回归与每轮回复尾注移除确认', async () => {
+  // 1. 确认每轮回复尾注 CSS 与渲染逻辑已移除
   const mainSrc = fs.readFileSync(require('node:path').join(__dirname, 'src/renderer/main.js'), 'utf8');
-  assert.match(mainSrc, /\.ag-cm-turn-footer\s*\{[\s\S]*border:\s*0\s*!important;[\s\S]*background:\s*transparent\s*!important;[\s\S]*box-shadow:\s*none\s*!important;/);
+  assert.doesNotMatch(mainSrc, /\.ag-cm-turn-footer\s*\{/, '回复尾注样式规则必须已移除');
 
   // 2. computeCacheHitSummary 全口径校验（inputIncludesCache / 排除输出 / Test Conversation 26% 汇总 / 0% vs —）
   const sIncl = core.computeCacheHitSummary([{ inputTokens: 100000, cacheReadTokens: 25000, outputTokens: 5000, inputIncludesCache: true }]);
@@ -6433,7 +6306,7 @@ test('v0.9.0-beta.1 回复尾注去框、两轮独立对账不跨轮复用与 co
   assert.equal(sumReal.output, 742);
   assert.equal(sumReal.hitPct, 26);
 
-  // 3. 两条独立回复严格尾对齐一对一绑定，且缺时间线时绝不跨轮复用
+  // 3. 绝不向回复工具栏注入 .ag-cm-turn-footer，但输入栏缓存命中率保持正确
   const makeTb = () => {
     const row = {
       children: [],
@@ -6459,15 +6332,6 @@ test('v0.9.0-beta.1 回复尾注去框、两轮独立对账不跨轮复用与 co
   try {
     const api = h.sandbox.__AGContextMeter;
     api.setTurnFooterStatsEnabledForTest(true);
-    // 只有 1 条记录却有 2 个主区 toolbar 时：仅最后一个 toolbar 挂载，前者绝不复用 turns[0]
-    api.setComposerStateForTest({
-      sessionCalls: [{ callId: 'quwBa7eRLpW6odAPxqKKsAM', modelLabel: 'Gemini 3.8 Flash', inputTokens: 31851, cacheReadTokens: 0, outputTokens: 57, streamingTps: 570 }],
-      sessionStats: { usedTokens: 31908, limitTokens: 1000000, turnCount: 1, stepCount: 1 }
-    });
-    assert.equal(tb1.row.children.length, 0, 'M > T 时前置回复绝不允许复用 turns[0]');
-    assert.equal(tb2.row.children.length, 1);
-
-    // 7 轮时间线就位且视图仅挂载末尾两条 OK 时：从尾部一一对应绑定 Turn 6 和 Turn 7
     const tl = core.groupSessionCallsByTurns(
       [
         { stepIndex: 1, timestamp: 1795280000000 },
@@ -6495,11 +6359,10 @@ test('v0.9.0-beta.1 回复尾注去框、两轮独立对账不跨轮复用与 co
       sessionStats: { usedTokens: 32266, limitTokens: 1000000, turnCount: 7, stepCount: 17 }
     });
     const footerSnap = api.getTurnFooterStatsForTest();
-    assert.equal(footerSnap.items.length, 2);
-    assert.equal(footerSnap.items[0].callId, 'quwBa7eRLpW6odAPxqKKsAM');
-    assert.equal(footerSnap.items[1].callId, 'wTECa8iUMJaA6tkPqLCn4Qk');
-    assert.match(footerSnap.items[0].text, /本次请求.*31\.9K.*Out 57.*0%.*570 tok\/s/);
-    assert.match(footerSnap.items[1].text, /本次请求.*32\.2K.*Out 57.*0%.*518 tok\/s/);
+    assert.equal(footerSnap.enabled, false);
+    assert.equal(footerSnap.items.length, 0, '每轮回复尾注功能已移除');
+    assert.equal(tb1.row.children.length, 0);
+    assert.equal(tb2.row.children.length, 0);
     assert.match(api.getComposerStatusBarStateForTest().tokensText, /缓存 26%/);
     assert.match(h.elements.get('csb-group-tokens').getAttribute('data-tooltip'), /会话缓存命中率 26%/);
     assert.equal(h.elements.get('csb-group-tokens').title, '', '原生 title 必须清空以杜绝双气泡');
@@ -6582,53 +6445,21 @@ test('v0.9.0-beta.1 顶栏圆形入口悬停面板切换、不关闭右栏/重�
   }
 });
 
-test('v0.9.0-beta.1 窄窗下回复尾注优先保留完整 tok/s 速度且缓存命中率与未知区分', async () => {
-  const tl = core.groupSessionCallsByTurns(
-    [
-      { stepIndex: 13, timestamp: 1795288200000 },
-      { stepIndex: 16, timestamp: 1795305900000 }
-    ],
-    [
-      { callId: 'quwBa7eRLpW6odAPxqKKsAM', stepIndex: 14, modelLabel: 'Gemini 3.8 Flash', inputTokens: 31851, cacheReadTokens: 0, outputTokens: 57, streamingTps: 570 },
-      { callId: 'wTECa8iUMJaA6tkPqLCn4Qk', stepIndex: 17, modelLabel: 'Gemini 3.8 Flash', inputTokens: 32209, cacheReadTokens: 0, outputTokens: 57, streamingTps: 518.2 }
-    ],
-    { cascadeId: '78799486-61aa-422e-b0dc-dc61314d4c1d' }
-  );
-  const makeToolbar = (rowW) => {
-    const row = {
-      clientWidth: rowW,
-      children: [],
-      prepend(n) { n.parentElement = this; this.children.unshift(n); },
-      appendChild(n) { n.parentElement = this; this.children.push(n); },
-      querySelector(sel) {
-        if (sel === '.ag-cm-turn-footer') return this.children.find(c => c.className === 'ag-cm-turn-footer') || null;
-        return null;
-      }
-    };
-    return { firstElementChild: row, clientWidth: rowW, row, getAttribute: () => null };
-  };
-  const tb1 = makeToolbar(178);
-  const tb2 = makeToolbar(178);
+test('v0.9.0-beta.1 热重载或窄窗刷新时主动清理任何残留回复尾注节点', async () => {
+  let removed = 0;
+  const staleBadge = { className: 'ag-cm-turn-footer', remove() { removed += 1; } };
   const h = harness(session(), {
     location: { protocol: 'https:', hostname: '127.0.0.1', pathname: '/c/78799486-61aa-422e-b0dc-dc61314d4c1d', search: '' }
   });
-  h.sandbox.document.querySelectorAll = sel => {
-    if (sel && sel.includes('cascade-system-message-toolbar')) return [tb1, tb2];
-    if (sel && sel.includes('.ag-cm-turn-footer')) return [tb1.row.children[0], tb2.row.children[0]].filter(Boolean);
-    return [];
-  };
+  h.sandbox.document.querySelectorAll = sel => (sel && sel.includes('.ag-cm-turn-footer') ? [staleBadge] : []);
   try {
     const api = h.sandbox.__AGContextMeter;
-    api.setTurnFooterStatsEnabledForTest(true);
     api.setComposerStateForTest({
-      sessionCalls: tl.turns.flatMap(t => t.calls || []),
-      sessionTimeline: tl,
-      sessionStats: { usedTokens: 32266, limitTokens: 1000000, turnCount: 2, stepCount: 17 }
+      sessionCalls: [{ callId: 'c1', inputTokens: 1000, cacheReadTokens: 0, outputTokens: 50 }],
+      sessionStats: { usedTokens: 1050, limitTokens: 1000000, turnCount: 1, stepCount: 1 }
     });
-    const snap178 = api.getTurnFooterStatsForTest();
-    assert.equal(snap178.items.length, 2);
-    assert.match(snap178.items[0].text, /In 31\.9K.*0%.*570 tok\/s/);
-    assert.match(snap178.items[1].text, /In 32\.2K.*0%.*518 tok\/s/);
+    assert.ok(removed >= 1, '残留的 .ag-cm-turn-footer 节点必须被自动清理');
+    assert.equal(api.getTurnFooterStatsForTest().enabled, false);
   } finally {
     h.sandbox.__AGContextMeter.dispose();
   }

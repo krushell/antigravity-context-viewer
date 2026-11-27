@@ -533,22 +533,22 @@ test('Phase 7.1: 宿主原生设置融合单实例挂载、无损切换与恢复
     const pageEl = h.docElements.get('ag-cm-host-settings-page');
     assert.equal(pageEl.hidden, false);
 
-    // 双向实时同步 1：在宿主设置专页切换 每轮回复尾部统计 -> 插件面板复选框同步改变并保存（下一句预测已移除）
+    // 双向实时同步 1：下一句预测与每轮回复尾部统计开关已移除，改用底部状态条开关验证双向同步
     assert.equal(h.docElements.get('ag-ns-sw-nextPromptEnabled'), undefined, '下一句预测开关必须已移除');
-    const hsSwTurnFooter = h.docElements.get('ag-ns-sw-showTurnFooter');
-    assert.ok(hsSwTurnFooter, '必须渲染 #ag-ns-sw-showTurnFooter');
-    assert.equal(hsSwTurnFooter.getAttribute('aria-checked'), 'true');
-    hsSwTurnFooter.click();
-    assert.equal(h.elements.get('chk-show-turn-footer-stats').checked, false);
+    assert.equal(h.docElements.get('ag-ns-sw-showTurnFooter'), undefined, '每轮回复尾部统计开关必须已移除');
     assert.equal(api.getTurnFooterStatsForTest().enabled, false);
-    assert.equal(hsSwTurnFooter.getAttribute('aria-checked'), 'false');
-    assert.ok(h.savedSettingsPayloads.some((p) => p.showTurnFooterStats === false));
+    const hsSwComposer = h.docElements.get('ag-ns-sw-showComposerBar');
+    assert.ok(hsSwComposer, '必须渲染 #ag-ns-sw-showComposerBar');
+    hsSwComposer.click();
+    assert.equal(h.elements.get('chk-show-composer-quota').checked, true);
+    assert.equal(hsSwComposer.getAttribute('aria-checked'), 'true');
+    assert.ok(h.savedSettingsPayloads.some((p) => p.showComposerQuotaSummary === true));
 
-    // 双向实时同步 2：在插件面板切换 chk-show-turn-footer-stats -> 宿主专页开关同步还原
-    const mainChkTurnFooter = h.elements.get('chk-show-turn-footer-stats');
-    mainChkTurnFooter.checked = true;
-    mainChkTurnFooter.trigger('change', { target: mainChkTurnFooter });
-    assert.equal(hsSwTurnFooter.getAttribute('aria-checked'), 'true');
+    // 双向实时同步 2：在插件面板切换 chk-show-composer-quota -> 宿主专页开关同步还原
+    const mainChkComposer = h.elements.get('chk-show-composer-quota');
+    mainChkComposer.checked = false;
+    mainChkComposer.trigger('change', { target: mainChkComposer });
+    assert.equal(hsSwComposer.getAttribute('aria-checked'), 'false');
 
     // 双向实时同步 3：测试版通道开关双向同步
     const hsSwBeta = h.docElements.get('ag-ns-sw-betaChannel');

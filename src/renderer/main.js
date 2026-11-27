@@ -189,12 +189,7 @@
     return { ...DEFAULT_VIEW_PREFS_FALLBACK };
   }
   let defaultViewPrefs = readInitialDefaultViewPrefs();
-  let showTurnFooterStats = (() => {
-    try {
-      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_show_turn_footer_stats') : null;
-      return saved === 'false' ? false : true;
-    } catch { return true; }
-  })();
+  let showTurnFooterStats = false;
   let showComposerQuotaSummary = (() => {
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_show_composer_quota') : null;
@@ -2814,50 +2809,6 @@
         #composer-status-bar .tfl-runtime-note[data-level="error"] { background: rgba(248, 113, 113, 0.12) !important; color: #f87171 !important; }
         #composer-status-bar .tfl-actions { display: flex !important; justify-content: flex-end !important; }
         #composer-status-bar .tfl-action-link { border: 0 !important; background: none !important; padding: 0 !important; font-size: 10px !important; color: #38bdf8 !important; cursor: pointer !important; }
-        .ag-cm-turn-footer {
-          display: inline-flex !important;
-          align-items: center !important;
-          gap: 3px !important;
-          font-size: 11px !important;
-          line-height: 1.2 !important;
-          padding: 1px 4px !important;
-          margin-right: 8px !important;
-          border-radius: 4px !important;
-          border: 0 !important;
-          color: var(--muted-foreground, #94a3b8) !important;
-          background: transparent !important;
-          box-shadow: none !important;
-          opacity: 0.82 !important;
-          font-variant-numeric: tabular-nums !important;
-          user-select: none !important;
-          vertical-align: middle !important;
-          min-width: 0 !important;
-          max-width: min(100%, 560px) !important;
-          flex: 0 1 auto !important;
-          overflow: hidden !important;
-          text-overflow: ellipsis !important;
-          white-space: nowrap !important;
-          cursor: pointer !important;
-          transition: opacity .12s ease, color .12s ease, background-color .12s ease, transform .1s ease !important;
-        }
-        .ag-cm-turn-footer:hover,
-        .ag-cm-turn-footer:focus-visible {
-          opacity: 1 !important;
-          outline: none !important;
-          color: var(--foreground, #ececef) !important;
-          background: rgba(255, 255, 255, 0.06) !important;
-        }
-        .ag-cm-turn-footer:active {
-          transform: scale(0.98) !important;
-        }
-        .ag-cm-turn-footer:focus-visible {
-          text-decoration: underline dotted currentColor !important;
-          text-underline-offset: 2px !important;
-        }
-        .ag-cm-turn-footer ~ button,
-        .ag-cm-turn-footer ~ [role="button"] {
-          flex-shrink: 0 !important;
-        }
         #composer-status-bar .csb-quota-pill {
           gap: 6px !important;
           min-width: 0 !important;
@@ -4909,9 +4860,6 @@
   el('btn-dock-open-right')?.addEventListener('click', () => {
     void openDashboardInRightPanel();
   });
-  el('btn-open-right-panel')?.addEventListener('click', () => {
-    void openDashboardInRightPanel();
-  });
   function setToggleFeedbackUi(statusId, tone, text) {
     const node = el(statusId);
     if (!node) return;
@@ -5009,22 +4957,6 @@
     syncHostSettingsUi();
     return { ok: true, enabled: targetVal };
   }
-  const onShowTurnFooterToggle = (e) => {
-    const chk = el('chk-show-turn-footer-stats');
-    const prev = showTurnFooterStats;
-    const next = e?.target ? Boolean(e.target.checked) : (chk ? Boolean(chk.checked) : prev);
-    void persistBooleanPreferenceToggle({
-      payloadKey: 'showTurnFooterStats',
-      next,
-      prev,
-      checkboxEl: chk,
-      statusId: 'status-turn-footer',
-      localStorageKey: 'ag_show_turn_footer_stats',
-      onApplyState: (val) => { showTurnFooterStats = val; },
-      onUiSync: () => { renderTurnFooterStats(); }
-    });
-  };
-  el('chk-show-turn-footer-stats')?.addEventListener('change', onShowTurnFooterToggle);
   const onShowComposerQuotaToggle = (e) => {
     const chk = el('chk-show-composer-quota');
     const prev = showComposerQuotaSummary;
@@ -5176,7 +5108,6 @@
       const mBySrc = ANTIGRAVITY_TOKEN_DATA.dailyModelMapBySource || {};
       ANTIGRAVITY_TOKEN_DATA.dailyModelMap = mBySrc[nextSrc] || mBySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyModelMap || {};
       renderActiveHeatView(true);
-      renderActiveCostEstimateView();
       renderModelUsageView();
     }
     if (activeTokenView === 'requests') {
@@ -5186,43 +5117,10 @@
   el('src-tab-all')?.addEventListener('click', () => switchTokenSource('all'));
   el('src-tab-desktop')?.addEventListener('click', () => switchTokenSource('desktop'));
 
-  // 视图切换（Token 统计 / API 等值估算）
+  // 视图切换（Token 统计 / 按模型 / 实时请求）
   activeTokenView = 'tokens';
-
-  // 费用面板紧凑摘要与展开详情切换
-  let costDetailsExpanded = false;
-  function toggleCostDetails(expand) {
-    if (expand === undefined) costDetailsExpanded = !costDetailsExpanded;
-    else costDetailsExpanded = Boolean(expand);
-
-    const pane = el('cost-details-pane');
-    const btn = el('btn-cost-details-toggle');
-    const pTokens = el('panel-tokens');
-
-    if (pane) {
-      pane.style.display = costDetailsExpanded ? 'block' : 'none';
-      if (costDetailsExpanded) pane.style.animation = 'agFadeIn .2s cubic-bezier(0.16,1,0.3,1)';
-    }
-    if (btn) btn.textContent = costDetailsExpanded ? t('cost.btnCollapse') : t('cost.btnExpand');
-    if (pTokens) {
-      const isCompact = activeTokenView === 'cost' && !costDetailsExpanded;
-      pTokens.classList?.toggle?.('cost-compact-view', isCompact);
-      const curCls = pTokens.getAttribute?.('class') || '';
-      if (isCompact) {
-        if (!curCls.includes('cost-compact-view')) pTokens.setAttribute?.('class', (curCls + ' cost-compact-view').trim());
-      } else {
-        pTokens.setAttribute?.('class', curCls.replace(/\bcost-compact-view\b/g, '').trim());
-      }
-    }
-    positionFloatingPanels();
-  }
-  el('cost-details-pane');
-  el('cost-non-paid-badge');
-  el('cost-scope-desc');
   el('tokens-main-view');
-  el('btn-cost-details-toggle')?.addEventListener('click', () => toggleCostDetails());
-  el('btn-cost-details-collapse')?.addEventListener('click', () => toggleCostDetails(false));
-  toggleCostDetails(false);
+  positionFloatingPanels();
 
   // 按模型 Token 统计状态与视图渲染
   let modelUsagePeriodDays = defaultViewPrefs.modelUsagePeriodDays;
@@ -6768,247 +6666,19 @@
   function renderTurnFooterStats() {
     try {
       if (typeof document?.querySelectorAll !== 'function') return;
-      const existing = document.querySelectorAll('.ag-cm-turn-footer');
-      const rawCalls = Array.isArray(state.sessionCalls) ? state.sessionCalls : [];
-      if (!showTurnFooterStats || rawCalls.length === 0) {
-        existing.forEach(n => n.remove?.());
-        return;
-      }
-      const rawToolbars = Array.from(document.querySelectorAll('[data-testid="cascade-system-message-toolbar"], [data-testid="side-question-tab-conversation"] [data-testid="cascade-system-message-toolbar"]'));
-      const seenTb = new Set();
-      const mainToolbars = [];
-      const sideToolbars = [];
-      for (const tb of rawToolbars) {
-        if (!tb || seenTb.has(tb)) continue;
-        seenTb.add(tb);
-        const isSide = Boolean(
-          tb.closest?.('[data-testid="side-question-tab-conversation"], [data-side-question], .side-question-container')
-          || tb.getAttribute?.('data-side-question') === 'true'
-        );
-        if (isSide) sideToolbars.push(tb);
-        else mainToolbars.push(tb);
-      }
-      if (mainToolbars.length === 0 && sideToolbars.length === 0) {
-        existing.forEach(n => n.remove?.());
-        return;
-      }
-
-      const { source, turns } = buildAuthoritativeMainTurns();
-      // 若主区回复条数多于已分段轮次数（或尚无时间线），后台静默拉取时间线做精确归属，绝不把 turns[0] 复制到每条回复
-      if (mainToolbars.length > turns.length && source !== 'timeline' && state.route && !state.timelineLoading && !state.timelineError && typeof fetchSessionTimeline === 'function') {
-        void fetchSessionTimeline(state.route, { force: false });
-      }
-
-      const cacheFn = typeof computeCacheHitSummary === 'function' ? computeCacheHitSummary : core?.computeCacheHitSummary;
-      const boundTurnKeys = new Set();
-      // 读写分离：在修改任何 DOM 节点前一次性批量读取工具栏宽度，消除 M 轮历史回复上的强制同步回流 (Layout Thrashing)
-      const toolbarWidths = new Map();
-      for (let i = 0; i < mainToolbars.length; i++) {
-        const tb = mainToolbars[i];
-        const row = tb.firstElementChild || tb;
-        toolbarWidths.set(tb, Number(row.clientWidth || tb.clientWidth || 0));
-      }
-      for (let s = 0; s < sideToolbars.length; s++) {
-        const tb = sideToolbars[s];
-        const row = tb.firstElementChild || tb;
-        toolbarWidths.set(tb, Number(row.clientWidth || tb.clientWidth || 0));
-      }
-      const applyFooterToToolbar = (tb, turnObj, forceFallbackScope = false) => {
-        const row = tb.firstElementChild || tb;
-        const removeOld = () => {
-          const old = row.querySelector?.('.ag-cm-turn-footer') || tb.querySelector?.('.ag-cm-turn-footer');
-          if (old) old.remove?.();
-        };
-        if (!turnObj || !Array.isArray(turnObj.calls) || turnObj.calls.length === 0) {
-          removeOld();
-          return;
-        }
-        const turnCalls = turnObj.calls;
-        const lastCall = turnCalls[turnCalls.length - 1];
-        if (!lastCall) {
-          removeOld();
-          return;
-        }
-        const turnKey = String(turnObj.turnKey || '');
-        const isMultiCall = !forceFallbackScope && turnCalls.length > 1;
-        const requestedScope = isMultiCall ? (turnFooterScopeState.get(turnKey) || 'turn') : 'request';
-        const isTurnAggregate = requestedScope === 'turn';
-        const activeCalls = isTurnAggregate ? turnCalls : [lastCall];
-        const cs = cacheFn
-          ? cacheFn(activeCalls)
-          : (() => {
-            const inp = activeCalls.reduce((a, c) => a + Math.max(0, Number(c?.inputTokens || 0)) + Math.max(0, Number(c?.cacheCreationInputTokens ?? 0)), 0);
-            const cr = activeCalls.reduce((a, c) => a + Math.max(0, Number(c?.cacheReadTokens ?? c?.cacheTokens ?? 0)), 0);
-            const outp = activeCalls.reduce((a, c) => a + Math.max(0, Number(c?.outputTokens || 0)), 0);
-            const ti = inp + cr;
-            return {
-              hasRealUsageData: ti > 0 || outp > 0,
-              uncachedInput: inp,
-              cacheRead: cr,
-              totalInput: ti,
-              output: outp,
-              cacheHitPct: ti > 0 ? Math.round((cr / ti) * 100) : null
-            };
-          })();
-
-        const hasCalcUsage = Boolean(cs.hasConfirmedUsage || cs.hasRealUsageData);
-        const rawHitPct = cs.hitPct ?? cs.cacheHitPct ?? null;
-        const scopeLabel = isTurnAggregate ? t('turnFooter.scopeTurn') : t('turnFooter.scopeReq');
-        const hitStr = rawHitPct !== null ? `${rawHitPct}%` : '—';
-        const mName = lastCall.attributedModelLabel || lastCall.modelLabel || lastCall.model || '';
-        const tpsNum = lastCall.streamingTps ?? lastCall.tps;
-        const tpsStr = (tpsNum != null && Number.isFinite(Number(tpsNum)) && Number(tpsNum) > 0) ? `${Number(tpsNum).toFixed(0)} tok/s` : '';
-        const inCompact = hasCalcUsage ? `In ${formatReqCompactTokens(cs.totalInput)}` : 'In —';
-        const outCompact = hasCalcUsage ? `Out ${formatReqCompactTokens(cs.output)}` : 'Out —';
-        const cacheCompact = `${t('turnFooter.cache')} ${hitStr}`;
-
-        const rowW = toolbarWidths.has(tb) ? toolbarWidths.get(tb) : Number(row.clientWidth || tb.clientWidth || 0);
-        let footerParts;
-        if (rowW <= 0 || rowW >= 460) {
-          footerParts = [scopeLabel, mName, inCompact, outCompact, cacheCompact, tpsStr];
-        } else if (rowW >= 320) {
-          footerParts = [scopeLabel, inCompact, outCompact, cacheCompact, tpsStr];
-        } else if (rowW >= 245) {
-          footerParts = [inCompact, outCompact, cacheCompact, tpsStr];
-        } else if (rowW >= 205) {
-          footerParts = [inCompact, cacheCompact, tpsStr];
-        } else if (rowW >= 150) {
-          footerParts = [inCompact, hitStr, tpsStr];
-        } else {
-          footerParts = tpsStr ? [inCompact, tpsStr] : [inCompact, hitStr];
-        }
-        const text = footerParts.filter(Boolean).join(' · ');
-
-        let badge = row.querySelector?.('.ag-cm-turn-footer') || null;
-        if (!badge) {
-          badge = document.createElement('span');
-          badge.className = 'ag-cm-turn-footer';
-          badge.setAttribute('data-ag-turn-footer', '1');
-          badge.setAttribute('role', 'button');
-          badge.tabIndex = 0;
-          row.prepend ? row.prepend(badge) : row.appendChild?.(badge);
-        }
-        badge.__turnObj = turnObj;
-        badge.__forceFallback = forceFallbackScope;
-        badge.__tb = tb;
-        if (!badge.__agClickBound) {
-          badge.__agClickBound = true;
-          badge.addEventListener('click', (ev) => {
-            ev.stopPropagation?.();
-            const curObj = badge.__turnObj;
-            if (!curObj || !Array.isArray(curObj.calls)) return;
-            if (curObj.calls.length > 1) {
-              const curScope = badge.getAttribute('data-scope') || 'turn';
-              const nextScope = curScope === 'turn' ? 'request' : 'turn';
-              const k = String(curObj.turnKey || '');
-              if (k) turnFooterScopeState.set(k, nextScope);
-              applyFooterToToolbar(badge.__tb || tb, curObj, badge.__forceFallback);
-            } else {
-              if (typeof openDashboardInRightPanel === 'function') void openDashboardInRightPanel();
-            }
-          });
-          badge.addEventListener('dblclick', (ev) => {
-            ev.stopPropagation?.();
-            if (typeof openDashboardInRightPanel === 'function') void openDashboardInRightPanel();
-          });
-          badge.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Enter' || ev.key === ' ') {
-              ev.preventDefault?.();
-              ev.stopPropagation?.();
-              badge.click();
-            }
-          });
-        }
-        // 脏检查幂等写入：数值不变时不重复改写 textContent 与 aria-label，避免唤醒 MutationObserver
-        if (badge.textContent !== text) badge.textContent = text;
-        const nextScope = isTurnAggregate ? 'turn' : 'request';
-        if (badge.getAttribute('data-scope') !== nextScope) badge.setAttribute('data-scope', nextScope);
-        if (badge.getAttribute('data-turn-key') !== turnKey) badge.setAttribute('data-turn-key', turnKey);
-        const nextCallId = String(lastCall.callId || '');
-        if (badge.getAttribute('data-call-id') !== nextCallId) badge.setAttribute('data-call-id', nextCallId);
-        if (badge.getAttribute('data-multi-call') !== (isMultiCall ? 'true' : 'false')) {
-          badge.setAttribute('data-multi-call', isMultiCall ? 'true' : 'false');
-        }
-
-        const tp = lastCall.timestamp ? formatReqTimeParts(lastCall) : null;
-        const reqTimeStr = tp?.tooltip || tp?.text || (lastCall.date || '—');
-        const safeCallId = desensitizeTurnCallId(lastCall.callId);
-        const tipAction = isMultiCall ? t('turnFooter.tipMulti') : t('turnFooter.tipSingle');
-        const titleLines = [
-          `${scopeLabel}${isTurnAggregate ? ` · ${turnCalls.length} 次请求` : ''} · 模型: ${mName || '未知'}`,
-          `请求 ID: ${safeCallId} · 时间: ${reqTimeStr}`,
-          `未缓存输入: ${cs.uncachedInput.toLocaleString()} · 缓存读取: ${cs.cacheRead.toLocaleString()} · 总输入: ${cs.totalInput.toLocaleString()} · 命中 ${hitStr}`,
-          `输出: ${cs.output.toLocaleString()}${tpsStr ? ` · 速度: ${tpsStr}` : ''}`,
-          tipAction
-        ];
-        const nextTitle = titleLines.join('\n');
-        if (badge.title !== nextTitle) badge.title = nextTitle;
-        const nextAria = `${text}。${titleLines.slice(1).join('；')}`;
-        if (badge.getAttribute('aria-label') !== nextAria) badge.setAttribute('aria-label', nextAria);
-      };
-
-      const M = mainToolbars.length;
-      const T = turns.length;
-      if (M > 0) {
-        if (M <= T) {
-          // DOM 仅挂载末尾 M 条已生成回复时，从时间线尾部一对一精确对齐
-          const offset = T - M;
-          for (let i = 0; i < M; i++) {
-            const tr = turns[offset + i];
-            const k = tr?.turnKey;
-            if (!tr || (k && boundTurnKeys.has(k))) {
-              applyFooterToToolbar(mainToolbars[i], null);
-              continue;
-            }
-            if (k) boundTurnKeys.add(k);
-            applyFooterToToolbar(mainToolbars[i], tr);
-          }
-        } else {
-          // 缺历史轮次边界时仅匹配最后 T 条，前置未匹配条目绝不复用 turns[0]
-          const startToolbarIdx = M - T;
-          for (let i = 0; i < M; i++) {
-            if (i < startToolbarIdx) {
-              applyFooterToToolbar(mainToolbars[i], null);
-              continue;
-            }
-            const tr = turns[i - startToolbarIdx];
-            const k = tr?.turnKey;
-            if (!tr || (k && boundTurnKeys.has(k))) {
-              applyFooterToToolbar(mainToolbars[i], null);
-              continue;
-            }
-            if (k) boundTurnKeys.add(k);
-            applyFooterToToolbar(mainToolbars[i], tr);
-          }
-        }
-      }
-
-      if (sideToolbars.length > 0) {
-        const latestCall = rawCalls[rawCalls.length - 1] || null;
-        for (let s = 0; s < sideToolbars.length; s++) {
-          if (s === sideToolbars.length - 1 && latestCall) {
-            applyFooterToToolbar(sideToolbars[s], {
-              turnKey: `side-${latestCall.callId || 'latest'}`,
-              calls: [latestCall]
-            }, true);
-          } else {
-            applyFooterToToolbar(sideToolbars[s], null);
-          }
-        }
-      }
+      document.querySelectorAll('.ag-cm-turn-footer').forEach(n => n.remove?.());
     } catch { }
   }
 
 
   function switchTokenView(v) {
-    activeTokenView = v;
+    const safeView = (v === 'models' || v === 'requests') ? v : 'tokens';
+    activeTokenView = safeView;
     if (typeof hidePopover === 'function') hidePopover();
 
-    setPillActive(el('tok-view-tokens'), v === 'tokens');
-    setPillActive(el('tok-view-models'), v === 'models');
-    setPillActive(el('tok-view-cost'), v === 'cost');
-    setPillActive(el('tok-view-requests'), v === 'requests');
-    const costCard = el('cost-estimate-card');
+    setPillActive(el('tok-view-tokens'), safeView === 'tokens');
+    setPillActive(el('tok-view-models'), safeView === 'models');
+    setPillActive(el('tok-view-requests'), safeView === 'requests');
     const modelView = el('model-usage-view');
     const reqView = el('requests-live-view');
     const tokensMain = el('tokens-main-view');
@@ -7016,20 +6686,16 @@
     const titleTokens = el('panel-tokens-title');
     const pTokens = el('panel-tokens');
 
-    if (costCard) {
-      costCard.style.display = v === 'cost' ? 'block' : 'none';
-      if (v === 'cost') costCard.style.animation = 'agFadeIn .18s cubic-bezier(0.16,1,0.3,1)';
-    }
     if (modelView) {
-      modelView.style.display = v === 'models' ? 'block' : 'none';
-      if (v === 'models') {
+      modelView.style.display = safeView === 'models' ? 'block' : 'none';
+      if (safeView === 'models') {
         modelView.style.animation = 'agFadeIn .18s cubic-bezier(0.16,1,0.3,1)';
         renderModelUsageView();
       }
     }
     if (reqView) {
-      reqView.style.display = v === 'requests' ? 'flex' : 'none';
-      if (v === 'requests') {
+      reqView.style.display = safeView === 'requests' ? 'flex' : 'none';
+      if (safeView === 'requests') {
         reqView.style.animation = 'agFadeIn .18s cubic-bezier(0.16,1,0.3,1)';
         renderRequestsLiveView({ force: true });
         if (!lastHistorySync || (Date.now() - lastHistorySync) > 5000) {
@@ -7039,34 +6705,26 @@
       }
     }
     if (tokensMain) {
-      tokensMain.style.display = v === 'tokens' ? 'block' : 'none';
-      if (v === 'tokens') {
+      tokensMain.style.display = safeView === 'tokens' ? 'block' : 'none';
+      if (safeView === 'tokens') {
         tokensMain.style.animation = 'agFadeIn .18s cubic-bezier(0.16,1,0.3,1)';
         renderActiveHeatView();
       }
     }
-    if (statCards) statCards.style.display = v === 'tokens' ? 'grid' : 'none';
+    if (statCards) statCards.style.display = safeView === 'tokens' ? 'grid' : 'none';
     if (titleTokens) {
-      titleTokens.textContent = v === 'cost'
-        ? t('tokens.titleCost')
-        : v === 'models'
-          ? t('tokens.titleModels')
-          : v === 'requests'
-            ? t('tokens.titleRequests')
-            : t('tokens.title');
+      titleTokens.textContent = safeView === 'models'
+        ? t('tokens.titleModels')
+        : safeView === 'requests'
+          ? t('tokens.titleRequests')
+          : t('tokens.title');
     }
 
     if (pTokens) {
-      const isCompact = v === 'cost' && !costDetailsExpanded;
-      const isWideRequests = v === 'requests';
-      pTokens.classList?.toggle?.('cost-compact-view', isCompact);
+      const isWideRequests = safeView === 'requests';
+      pTokens.classList?.toggle?.('cost-compact-view', false);
       pTokens.classList?.toggle?.('requests-wide-view', isWideRequests);
-      let curCls = pTokens.getAttribute?.('class') || '';
-      if (isCompact) {
-        if (!curCls.includes('cost-compact-view')) curCls = (curCls + ' cost-compact-view').trim();
-      } else {
-        curCls = curCls.replace(/\bcost-compact-view\b/g, '').trim();
-      }
+      let curCls = (pTokens.getAttribute?.('class') || '').replace(/\bcost-compact-view\b/g, '').trim();
       if (isWideRequests) {
         if (!curCls.includes('requests-wide-view')) curCls = (curCls + ' requests-wide-view').trim();
       } else {
@@ -7079,7 +6737,6 @@
   }
   el('tok-view-tokens')?.addEventListener('click', () => switchTokenView('tokens'));
   el('tok-view-models')?.addEventListener('click', () => switchTokenView('models'));
-  el('tok-view-cost')?.addEventListener('click', () => switchTokenView('cost'));
   el('tok-view-requests')?.addEventListener('click', () => switchTokenView('requests'));
   el('req-filter-all')?.addEventListener('click', () => { reqLogStatusFilter = 'all'; reqLogPageLimit = 50; renderRequestsLiveView({ force: true }); });
   el('req-filter-success')?.addEventListener('click', () => { reqLogStatusFilter = 'success'; reqLogPageLimit = 50; renderRequestsLiveView({ force: true }); });
@@ -9858,280 +9515,6 @@
 
   function switchCostScope(scope) {
     activeCostScope = scope;
-    setPillActive(el('cost-btn-scope-period'), scope === 'period');
-    setPillActive(el('cost-btn-scope-all'), scope === 'all');
-    renderActiveCostEstimateView();
-  }
-  el('cost-btn-scope-period')?.addEventListener('click', () => switchCostScope('period'));
-  el('cost-btn-scope-all')?.addEventListener('click', () => switchCostScope('all'));
-
-  function switchCostModelMode(mode) {
-    costModelMode = mode;
-    setPillActive(el('cost-btn-mode-ref'), mode === 'ref');
-    setPillActive(el('cost-btn-mode-hybrid'), mode === 'hybrid');
-    setPillActive(el('cost-btn-mode-identified'), mode === 'identified');
-    renderActiveCostEstimateView();
-  }
-  el('cost-btn-mode-ref')?.addEventListener('click', () => switchCostModelMode('ref'));
-  el('cost-btn-mode-hybrid')?.addEventListener('click', () => switchCostModelMode('hybrid'));
-  el('cost-btn-mode-identified')?.addEventListener('click', () => switchCostModelMode('identified'));
-
-  function toggleRefCostDrawer(forceOpen) {
-    const body = el('ref-cost-drawer-body');
-    const btn = el('btn-toggle-ref-cost-drawer');
-    if (!body) return;
-    const curHidden = body.style.display === 'none' || !body.style.display;
-    const next = typeof forceOpen === 'boolean' ? forceOpen : curHidden;
-    body.style.display = next ? 'block' : 'none';
-    if (btn) btn.textContent = next ? t('cost.btnCollapse') : t('cost.btnExpand');
-  }
-  el('btn-toggle-ref-cost-drawer')?.addEventListener('click', () => toggleRefCostDrawer());
-
-  function switchRefMode(mode) {
-    activeRefMode = mode;
-    costModelMode = mode === 'hybrid' ? 'hybrid' : 'ref';
-    setPillActive(el('btn-ref-mode-all'), mode === 'all');
-    setPillActive(el('btn-ref-mode-hybrid'), mode === 'hybrid');
-    renderActiveCostEstimateView();
-  }
-  el('btn-ref-mode-all')?.addEventListener('click', () => switchRefMode('all'));
-  el('btn-ref-mode-hybrid')?.addEventListener('click', () => switchRefMode('hybrid'));
-
-  function renderActiveCostEstimateView() {
-    const isPeriod = activeCostScope === 'period';
-    const titleEl = el('cost-card-title');
-    const periodTag = el('cost-period-tag');
-    const grandVal = el('cost-grand-val');
-    const grandSub = el('cost-grand-sub');
-    const covPill = el('cost-coverage-pill');
-    const usageSummary = el('cost-usage-summary');
-    const breakdown = el('cost-breakdown-info');
-
-    // 分类卡片 DOM
-    const inVal = el('ref-cost-input-val');
-    const inTok = el('ref-cost-input-tok');
-    const caVal = el('ref-cost-cache-val');
-    const caTok = el('ref-cost-cache-tok');
-    const outVal = el('ref-cost-output-val');
-    const outTok = el('ref-cost-output-tok');
-
-    if (titleEl) titleEl.textContent = isPeriod ? t('cost.title') : t('cost.titleAll');
-    if (periodTag) {
-      const pKey = formatPeriodCalendarLabel(ANTIGRAVITY_TOKEN_DATA.currentPeriod);
-      periodTag.textContent = isPeriod ? pKey : t('cost.allHistory');
-    }
-
-    // 1. 提取当前范围真实用量与折算数据
-    const curIn = isPeriod
-      ? Number(ANTIGRAVITY_TOKEN_DATA.summary?.currentMonthInput || 0)
-      : Number(ANTIGRAVITY_TOKEN_DATA.summary?.totalInputTokens || 0);
-    const curCa = isPeriod
-      ? Number(ANTIGRAVITY_TOKEN_DATA.summary?.currentMonthCache || 0)
-      : Number(ANTIGRAVITY_TOKEN_DATA.summary?.totalCacheTokens || 0);
-    const curOut = isPeriod
-      ? Number(ANTIGRAVITY_TOKEN_DATA.summary?.currentMonthOutput || 0)
-      : Number(ANTIGRAVITY_TOKEN_DATA.summary?.totalOutputTokens || 0);
-    const curTotal = isPeriod
-      ? Number(ANTIGRAVITY_TOKEN_DATA.summary?.monthTokens || (curIn + curCa + curOut))
-      : Number(ANTIGRAVITY_TOKEN_DATA.summary?.grandTotalTokens || (curIn + curCa + curOut));
-
-    const refAll = ANTIGRAVITY_TOKEN_DATA.referenceCost?.all || {};
-    const refMonth = ANTIGRAVITY_TOKEN_DATA.referenceCost?.currentMonth || {};
-    const refHybridAll = ANTIGRAVITY_TOKEN_DATA.referenceCost?.hybrid || {};
-    const refHybridMonth = ANTIGRAVITY_TOKEN_DATA.referenceCost?.currentMonthHybrid || refHybridAll;
-
-    const curRef = isPeriod ? refMonth : refAll;
-    const curHybrid = isPeriod ? refHybridMonth : refHybridAll;
-
-    const ceSourceMap = ANTIGRAVITY_TOKEN_DATA.costEstimateBySource || {};
-    const ceAll = ceSourceMap[activeTokenSource] || ceSourceMap.all || ANTIGRAVITY_TOKEN_DATA.costEstimate || {};
-    const cePeriod = ANTIGRAVITY_TOKEN_DATA.costEstimateCurrentMonth || ceAll;
-    const curIdentified = isPeriod ? cePeriod : ceAll;
-
-    let apiCost = 0;
-    let pillText = t('cost.covFull');
-    let pillClass = 'key-pill pill-good';
-
-    const inShare = el('ref-cost-input-share');
-    const inBar = el('ref-cost-input-bar');
-    const caShare = el('ref-cost-cache-share');
-    const caBar = el('ref-cost-cache-bar');
-    const outShare = el('ref-cost-output-share');
-    const outBar = el('ref-cost-output-bar');
-    let cInUSD = 0, cCaUSD = 0, cOutUSD = 0;
-
-    // 2. 估值模式计算
-    let effectiveRef = curRef;
-    if ((effectiveRef.totalCostUSD === undefined || effectiveRef.totalCostUSD === null) && curTotal > 0) {
-      const core = typeof __AGContextMeterCore !== 'undefined' ? __AGContextMeterCore : null;
-      if (core && core.calculateReferenceModelCost) {
-        effectiveRef = core.calculateReferenceModelCost({
-          inputTokens: curIn,
-          outputTokens: curOut,
-          cacheTokens: curCa,
-          totalTokens: curTotal
-        }, 'gemini-3.8-flash', { pricingDate: '2026-11-09', mode: 'all' });
-      }
-    }
-
-    const rateIn = Number(effectiveRef.matchedTier?.inputPerMillion ?? 0.75);
-    const rateCa = Number(effectiveRef.matchedTier?.cacheReadPerMillion ?? 0.075);
-    const rateOut = Number(effectiveRef.matchedTier?.outputPerMillion ?? 3.75);
-
-    // 更新小摘要来源与时间描述行及非实付常驻标识
-    const scopeDescEl = el('cost-scope-desc');
-    if (scopeDescEl) {
-      const srcName = activeTokenSource === 'desktop' ? t('tokens.srcDesktopLabel') : activeTokenSource === 'cli' ? 'CLI' : t('tokens.srcAllLabel');
-      const pLabel = isPeriod ? formatPeriodCalendarLabel(ANTIGRAVITY_TOKEN_DATA.currentPeriod) : t('cost.allHistory');
-      scopeDescEl.textContent = `${srcName} · ${pLabel}`;
-    }
-    const nonPaidBadge = el('cost-non-paid-badge');
-    if (nonPaidBadge) nonPaidBadge.textContent = t('cost.nonPaidBadge');
-
-    if (costModelMode === 'ref') {
-      apiCost = Number(effectiveRef.totalCostUSD || 0);
-      if (grandVal) {
-        if (apiCost > 0) {
-          grandVal.textContent = t('cost.approx', { val: apiCost.toFixed(2) });
-          grandVal.title = formatUsdMetricTooltip(apiCost);
-        } else if (curTotal > 0 && curIn === 0 && curCa === 0 && curOut === 0) {
-          grandVal.textContent = t('cost.notReady');
-          grandVal.title = t('cost.notReady');
-        } else {
-          grandVal.textContent = '$0.00';
-          grandVal.title = t('cost.noRecords');
-        }
-      }
-      if (grandSub) {
-        grandSub.textContent = t('cost.refSub', {
-          model: effectiveRef.modelDisplayName || 'Gemini 3.8 Flash',
-          in: rateIn.toFixed(2),
-          ca: rateCa.toFixed(3),
-          out: rateOut.toFixed(2)
-        });
-      }
-      pillText = t('cost.modeRef');
-      pillClass = 'key-pill pill-muted';
-
-      cInUSD = Number(effectiveRef.inputCostUSD || (curIn * rateIn / 1e6));
-      cCaUSD = Number(effectiveRef.cacheCostUSD || (curCa * rateCa / 1e6));
-      cOutUSD = Number(effectiveRef.outputCostUSD || (curOut * rateOut / 1e6));
-      if (inVal) inVal.textContent = `$${cInUSD.toFixed(2)}`;
-      if (inTok) inTok.textContent = `${fmtYi(curIn)} tok`;
-      if (caVal) caVal.textContent = `$${cCaUSD.toFixed(2)}`;
-      if (caTok) caTok.textContent = t('cost.tokCacheDiscount', { tok: fmtYi(curCa) });
-      if (outVal) outVal.textContent = `$${cOutUSD.toFixed(2)}`;
-      if (outTok) outTok.textContent = `${fmtYi(curOut)} tok`;
-    } else if (costModelMode === 'hybrid') {
-      const h = curHybrid.hybrid || {};
-      apiCost = Number(h.combinedTotalUSD || effectiveRef.totalCostUSD || 0);
-      if (grandVal) {
-        grandVal.textContent = t('cost.approx', { val: apiCost.toFixed(2) });
-        grandVal.title = `${t('cost.hybridSub', { known: Number(h.knownCostUSD || 0).toFixed(2), res: Number(h.unpricedResidualCostUSD || 0).toFixed(2) })} | ${formatUsdMetricTooltip(apiCost)}`;
-      }
-      if (grandSub) {
-        grandSub.textContent = t('cost.hybridSub', {
-          known: Number(h.knownCostUSD || 0).toFixed(2),
-          res: Number(h.unpricedResidualCostUSD || 0).toFixed(2)
-        });
-      }
-      pillText = t('cost.hybridBadge');
-      pillClass = 'key-pill pill-muted';
-
-      const rb = h.residualTokensBreakdown || {};
-      cInUSD = Number(rb.inputCostUSD || (Number(rb.input || 0) * rateIn / 1e6));
-      cCaUSD = Number(rb.cacheCostUSD || (Number(rb.cache || 0) * rateCa / 1e6));
-      cOutUSD = Number(rb.outputCostUSD || (Number(rb.output || 0) * rateOut / 1e6));
-      if (inVal) inVal.textContent = `$${cInUSD.toFixed(2)}`;
-      if (inTok) inTok.textContent = t('cost.tokResidual', { tok: fmtYi(rb.input || 0) });
-      if (caVal) caVal.textContent = `$${cCaUSD.toFixed(2)}`;
-      if (caTok) caTok.textContent = t('cost.tokResidual', { tok: fmtYi(rb.cache || 0) });
-      if (outVal) outVal.textContent = `$${cOutUSD.toFixed(2)}`;
-      if (outTok) outTok.textContent = t('cost.tokResidual', { tok: fmtYi(rb.output || 0) });
-    } else {
-      // 仅已识别真实模型
-      const pricedCount = Number(curIdentified.pricedRequestsCount || 0);
-      const unpricedCount = Number(curIdentified.unpricedRequestsCount || 0);
-      const totalCount = pricedCount + unpricedCount;
-      apiCost = Number(curIdentified.pricedCostUSD || 0);
-
-      if (grandVal) {
-        if (totalCount === 0) {
-          grandVal.textContent = t('cost.noRecords');
-        } else if (pricedCount === 0) {
-          grandVal.textContent = t('cost.unpriced');
-          grandVal.title = t('cost.identSubNone');
-        } else if (apiCost < 0.01 && apiCost > 0) {
-          grandVal.textContent = '<$0.01';
-          grandVal.title = `$${apiCost.toFixed(6)}`;
-        } else {
-          grandVal.textContent = `$${apiCost.toFixed(2)}`;
-          grandVal.title = formatUsdMetricTooltip(apiCost);
-        }
-      }
-      if (grandSub) {
-        grandSub.textContent = pricedCount > 0
-          ? t('cost.identSub', { n: pricedCount })
-          : t('cost.identSubNone');
-      }
-      if (pricedCount === 0) {
-        pillText = t('cost.covPct', { pct: 0 });
-        pillClass = 'key-pill pill-warn';
-      } else {
-        const pct = curIdentified.coveragePercent != null ? curIdentified.coveragePercent : 0;
-        pillText = t('cost.covPct', { pct });
-        pillClass = `key-pill ${pct >= 100 ? 'pill-good' : 'pill-warn'}`;
-      }
-
-      cInUSD = (curIdentified.byCategory?.inputTokens || 0) * rateIn / 1e6;
-      cCaUSD = (curIdentified.byCategory?.cacheTokens || 0) * rateCa / 1e6;
-      cOutUSD = (curIdentified.byCategory?.outputTokens || 0) * rateOut / 1e6;
-      if (inVal) inVal.textContent = `$${cInUSD.toFixed(2)}`;
-      if (inTok) inTok.textContent = `${fmtYi(curIdentified.byCategory?.inputTokens || 0)} tok`;
-      if (caVal) caVal.textContent = `$${cCaUSD.toFixed(2)}`;
-      if (caTok) caTok.textContent = `${fmtYi(curIdentified.byCategory?.cacheTokens || 0)} tok`;
-      if (outVal) outVal.textContent = `$${cOutUSD.toFixed(2)}`;
-      if (outTok) outTok.textContent = `${fmtYi(curIdentified.byCategory?.outputTokens || 0)} tok`;
-    }
-
-    const cSumUSD = cInUSD + cCaUSD + cOutUSD;
-    const pctIn = cSumUSD > 0 ? Math.max(0, Math.min(100, (cInUSD / cSumUSD) * 100)) : 0;
-    const pctCa = cSumUSD > 0 ? Math.max(0, Math.min(100, (cCaUSD / cSumUSD) * 100)) : 0;
-    const pctOut = cSumUSD > 0 ? Math.max(0, Math.min(100, (cOutUSD / cSumUSD) * 100)) : 0;
-    if (inShare) inShare.textContent = `${pctIn.toFixed(1)}%`;
-    if (inBar) inBar.style.width = `${pctIn.toFixed(1)}%`;
-    if (caShare) caShare.textContent = `${pctCa.toFixed(1)}%`;
-    if (caBar) caBar.style.width = `${pctCa.toFixed(1)}%`;
-    if (outShare) outShare.textContent = `${pctOut.toFixed(1)}%`;
-    if (outBar) outBar.style.width = `${pctOut.toFixed(1)}%`;
-
-    if (covPill) {
-      covPill.textContent = pillText;
-      covPill.className = pillClass;
-      covPill.setAttribute?.('class', pillClass);
-    }
-
-    // 3. 用量摘要条（注明累计处理 Token，含缓存读取）
-    if (usageSummary) {
-      usageSummary.textContent = t('cost.usageSummary', { total: fmtYi(curTotal), cache: fmtYi(curCa) });
-    }
-
-    // 5. 详细未计价原因说明
-    if (breakdown) {
-      const modelKeys = Object.keys(curIdentified.byModel || {});
-      const modelDetails = modelKeys.map(k => `${k}: $${curIdentified.byModel[k].costUSD} (${fmt(curIdentified.byModel[k].tokens)} tok)`).join('; ');
-      breakdown.textContent = t('cost.breakdownPrefix', {
-        details: modelDetails || t('cost.breakdownNone'),
-        note: ''
-      });
-    }
-
-    // 6. 兼容性辅助隐藏层同步
-    const refGrand = el('ref-cost-grand-val');
-    if (refGrand) {
-      const refNum = Number(curRef.totalCostUSD || 0);
-      refGrand.textContent = t('cost.refApprox', { val: refNum.toFixed(2) });
-    }
   }
 
   const heatPop = el('heat-pop');
@@ -10734,14 +10117,12 @@
     const tTotalVal = el('t-total-val');
     const tTotalSub = el('t-total-sub');
     const tTodayVal = el('t-today-val');
-    const tTodaySub = el('t-today-sub');
     const tMonthVal = el('t-month-val');
     const tMonthSub = el('t-month-sub');
 
     if (tTotalVal) tTotalVal.textContent = fmtCardM(totalTokens);
     if (tTotalSub) tTotalSub.textContent = `${totalTokens.toLocaleString('en-US')} Tokens`;
     if (tTodayVal) tTodayVal.textContent = fmtCardM(shownToday);
-    if (tTodaySub) tTodaySub.textContent = t('tokens.card.todaySub', { n: convCount });
     if (tMonthVal) tMonthVal.textContent = fmtCardM(monthTokens);
     if (tMonthSub) tMonthSub.textContent = t('tokens.card.monthSub', { val: fmtCardM(avgMonth) });
 
@@ -10779,12 +10160,10 @@
       tcbRatioFill.style.width = `${pctNum.toFixed(1)}%`;
     }
 
-    // 聚合全周期各区间预估费用
+    // 聚合全周期各区间预估费用（仅显示美元）
     const allDateKeys = Object.keys(ANTIGRAVITY_TOKEN_DATA.dailyMap || {});
     const nowYmd = todayStr;
     const thisMonthPrefix = nowYmd.slice(0, 7);
-
-    const todayCostInfo = getDailyModelCost(ANTIGRAVITY_TOKEN_DATA.dailyMap[nowYmd], nowYmd, activeCostModel, { mode: activeCostMode });
 
     const totalCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, allDateKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
 
@@ -10792,24 +10171,21 @@
     const monthCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, monthKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
 
     const tTotalCost = el('t-total-cost');
-    const tTodayCost = el('t-today-cost');
     const tMonthCost = el('t-month-cost');
+    const formatUsdOnly = (usd) => {
+      const n = Number(usd);
+      return `≈ $${(Number.isFinite(n) ? n : 0).toFixed(2)}`;
+    };
 
     if (tTotalCost) {
-      tTotalCost.textContent = `${formatUsdMetricDisplay(totalCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: totalCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tTotalCost.title = formatUsdMetricTooltip(totalCostAgg.totalCostUSD);
-    }
-    if (tTodayCost) {
-      tTodayCost.textContent = formatUsdMetricDisplay(todayCostInfo.costUSD);
-      tTodayCost.title = formatUsdMetricTooltip(todayCostInfo.costUSD);
+      tTotalCost.textContent = formatUsdOnly(totalCostAgg.totalCostUSD);
+      tTotalCost.title = formatUsdOnly(totalCostAgg.totalCostUSD);
     }
     if (tMonthCost) {
-      tMonthCost.textContent = `${formatUsdMetricDisplay(monthCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: monthCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tMonthCost.title = formatUsdMetricTooltip(monthCostAgg.totalCostUSD);
+      tMonthCost.textContent = formatUsdOnly(monthCostAgg.totalCostUSD);
+      tMonthCost.title = formatUsdOnly(monthCostAgg.totalCostUSD);
     }
 
-    // 规范化已完整保留输入/缓存/输出分类，执行费用视图渲染
-    renderActiveCostEstimateView();
     const tokenPanelVisible = renderTokenSubview || !el('panel-tokens')?.hidden;
     if (tokenPanelVisible && activeTokenView === 'models') renderModelUsageView();
 
@@ -11112,14 +10488,8 @@
           }
         } catch { }
         syncQuickMenuStyleUi();
-        const savedTurnFooter = settingsRes.showTurnFooterStats ?? settingsRes.uiPreferences?.showTurnFooterStats;
-        if (savedTurnFooter !== undefined) {
-          showTurnFooterStats = savedTurnFooter !== false;
-          const chkTurnFooter = el('chk-show-turn-footer-stats');
-          if (chkTurnFooter) chkTurnFooter.checked = showTurnFooterStats;
-          setToggleFeedbackUi('status-turn-footer', 'idle', showTurnFooterStats ? t('prefs.stateOn') : t('prefs.stateOff'));
-          renderTurnFooterStats();
-        }
+        showTurnFooterStats = false;
+        renderTurnFooterStats();
         const savedComposerQuota = settingsRes.showComposerQuotaSummary ?? settingsRes.uiPreferences?.showComposerQuotaSummary;
         if (savedComposerQuota !== undefined) {
           showComposerQuotaSummary = savedComposerQuota !== false;
@@ -11707,22 +11077,6 @@
 
   el('btn-github-repo')?.addEventListener('click', () => openGithubRepo());
   el('btn-github-repo-ctx')?.addEventListener('click', () => openGithubRepo());
-  el('btn-check-update')?.addEventListener('click', () => {
-    const pop = el('update-popover');
-    if (pop && pop.style.display === 'block' && currentUpdateTrigger === 'tokens') {
-      pop.style.display = 'none';
-    } else {
-      void checkAppUpdate(true, 'tokens');
-    }
-  });
-  el('btn-check-update-ctx')?.addEventListener('click', () => {
-    const pop = el('update-popover');
-    if (pop && pop.style.display === 'block' && currentUpdateTrigger === 'ctx') {
-      pop.style.display = 'none';
-    } else {
-      void checkAppUpdate(true, 'ctx');
-    }
-  });
   el('btn-close-update-pop')?.addEventListener('click', () => {
     const pop = el('update-popover');
     if (pop) pop.style.display = 'none';
@@ -11853,7 +11207,6 @@
             radialTopbar: Boolean(radialTopbarEnabled),
             radialBottombar: Boolean(radialBottombarEnabled),
             showComposerBar: Boolean(showComposerQuotaSummary),
-            showTurnFooter: Boolean(showTurnFooterStats),
             autoCheckUpdate: Boolean(autoCheckUpdate),
             betaChannel: Boolean(allowBetaUpdates)
           },
@@ -11863,7 +11216,6 @@
               radialTopbar: buildSwFb('radialTopbarEnabled', radialTopbarEnabled),
               radialBottombar: buildSwFb('radialBottombarEnabled', radialBottombarEnabled),
               showComposerBar: buildSwFb('showComposerQuotaSummary', showComposerQuotaSummary),
-              showTurnFooter: buildSwFb('showTurnFooterStats', showTurnFooterStats),
               autoCheckUpdate: buildSwFb('autoCheckUpdate', autoCheckUpdate),
               betaChannel: buildSwFb('allowBetaUpdates', allowBetaUpdates)
             },
@@ -11936,7 +11288,6 @@
           return;
         }
         if (key === 'showComposerBar') { onShowComposerQuotaToggle({ target: { checked: Boolean(value) } }); return; }
-        if (key === 'showTurnFooter') { onShowTurnFooterToggle({ target: { checked: Boolean(value) } }); return; }
         if (key === 'autoCheckUpdate') {
           const prev = autoCheckUpdate;
           void persistBooleanPreferenceToggle({
@@ -12554,7 +11905,6 @@
     const spVal = el('speed-val');
     const spDur = el('speed-duration');
     const spTtft = el('speed-ttft');
-    const spTokens = el('speed-tokens');
 
     if (spAvgVal) {
       if (avgSp?.avgTps != null) {
@@ -12593,7 +11943,6 @@
     }
     if (spDur) spDur.textContent = evalRes.durationFormatted || '—';
     if (spTtft) spTtft.textContent = evalRes.ttftFormatted || '—';
-    if (spTokens) spTokens.textContent = evalRes.outputTokens != null ? `${fmt(evalRes.outputTokens)} tok` : '—';
     state.lastSpeedEval = evalRes;
   }
 
@@ -15013,7 +14362,6 @@
         const spVal = el('speed-val');
         const spDur = el('speed-duration');
         const spTtft = el('speed-ttft');
-        const spTokens = el('speed-tokens');
         if (spAvgVal) {
           spAvgVal.textContent = avgSpForRender?.avgTps != null ? `${avgSpForRender.avgTps} tok/s` : '—';
         }
@@ -15022,12 +14370,10 @@
           if (spVal) spVal.textContent = `${sp.tps} tok/s`;
           if (spDur) spDur.textContent = sp.duration ? `${sp.duration}s` : '—';
           if (spTtft) spTtft.textContent = sp.ttft ? `${sp.ttft}s` : '—';
-          if (spTokens) spTokens.textContent = `${fmt(sp.outputTokens)} tok`;
         } else {
           if (spVal) spVal.textContent = '—';
           if (spDur) spDur.textContent = '—';
           if (spTtft) spTtft.textContent = '—';
-          if (spTokens) spTokens.textContent = '—';
         }
       }
     }
@@ -18031,8 +17377,6 @@
           const pool = view.pools[pIdx];
           const isCurrentPool = hasIdentifiedCurrentPool ? pool.poolKey === view.currentModel.poolKey : false;
           if (isCurrentPool) continue;
-          const isBrowsing = Boolean(view.browsePoolKey && pool.poolKey === view.browsePoolKey);
-          const isExpanded = quotaExpandedPoolKeys.has(pool.poolKey);
 
           let card = existingCards.get(pool.poolKey);
           let refs = card ? quotaNodeRefsMap.get(card) : null;
@@ -18041,37 +17385,12 @@
             card = document.createElement('div');
             card.className = 'quota-pool-card';
             card.setAttribute('data-pool-key', pool.poolKey);
-            card.addEventListener('click', () => {
-              const curKey = computeEffectiveQuotaView(Date.now())?.currentModel?.poolKey || null;
-              if (curKey !== pool.poolKey) {
-                if (quotaExpandedPoolKeys.has(pool.poolKey)) {
-                  quotaExpandedPoolKeys.delete(pool.poolKey);
-                } else {
-                  quotaExpandedPoolKeys.add(pool.poolKey);
-                }
-              }
-              quotaState.browsePoolKey = pool.poolKey;
-              renderQuotaBoard(Date.now(), { animate: false });
-            });
 
             const top = document.createElement('div');
             top.className = 'quota-pool-top';
             const titleEl = document.createElement('div');
             titleEl.className = 'quota-pool-title';
-            const tagsEl = document.createElement('div');
-            tagsEl.className = 'quota-pool-tags';
-            const curTagEl = document.createElement('span');
-            curTagEl.className = 'quota-current-tag';
-            curTagEl.hidden = true;
-            const stPill = document.createElement('span');
-            stPill.className = 'key-pill quota-pool-status-pill';
-            const chevronEl = document.createElement('span');
-            chevronEl.className = 'quota-pool-chevron';
-            tagsEl.appendChild(curTagEl);
-            tagsEl.appendChild(stPill);
-            tagsEl.appendChild(chevronEl);
             top.appendChild(titleEl);
-            top.appendChild(tagsEl);
 
             const reasonEl = document.createElement('div');
             reasonEl.className = 'quota-pool-reason';
@@ -18081,54 +17400,20 @@
             const bucketsBox = document.createElement('div');
             bucketsBox.className = 'quota-buckets-list';
 
-            const chipsBox = document.createElement('div');
-            chipsBox.className = 'quota-models-chips';
-
-            const compactBox = document.createElement('div');
-            compactBox.className = 'quota-pool-compact-list';
-            compactBox.hidden = true;
-
             card.appendChild(top);
             card.appendChild(reasonEl);
             card.appendChild(bucketsBox);
-            card.appendChild(chipsBox);
-            card.appendChild(compactBox);
-            refs = { titleEl, curTagEl, stPill, chevronEl, reasonEl, bucketsBox, chipsBox, compactBox };
+            refs = { titleEl, reasonEl, bucketsBox };
             quotaNodeRefsMap.set(card, refs);
           }
 
-          const { titleEl, curTagEl, stPill, chevronEl, reasonEl, bucketsBox, chipsBox, compactBox } = refs;
+          const { titleEl, reasonEl, bucketsBox } = refs;
 
-          if (isCurrentPool) setQuotaAttrIfChanged(card, 'data-active-current', 'true');
-          else removeQuotaAttrIfPresent(card, 'data-active-current');
-          if (isBrowsing) setQuotaAttrIfChanged(card, 'data-browsing', 'true');
-          else removeQuotaAttrIfPresent(card, 'data-browsing');
-          setQuotaAttrIfChanged(card, 'data-compact', isExpanded ? 'false' : 'true');
-          setQuotaAttrIfChanged(card, 'aria-expanded', isExpanded ? 'true' : 'false');
+          removeQuotaAttrIfPresent(card, 'data-active-current');
+          removeQuotaAttrIfPresent(card, 'data-browsing');
+          setQuotaAttrIfChanged(card, 'data-compact', 'false');
 
           if (titleEl) setQuotaTextIfChanged(titleEl, pool.title);
-          if (curTagEl) {
-            if (isCurrentPool) {
-              setQuotaHiddenIfChanged(curTagEl, false);
-              setQuotaTextIfChanged(curTagEl, t('quota.current.tag'));
-            } else {
-              setQuotaHiddenIfChanged(curTagEl, true);
-            }
-          }
-          if (chevronEl) {
-            if (isCurrentPool) {
-              setQuotaHiddenIfChanged(chevronEl, true);
-            } else {
-              setQuotaHiddenIfChanged(chevronEl, false);
-              setQuotaTextIfChanged(chevronEl, isExpanded ? `▾ ${t('quota.pace.collapseHint')}` : `▸ ${t('quota.pace.expandHint')}`);
-            }
-          }
-          if (stPill) {
-            const pStatus = pool.noPermission ? 'no_permission' : (pool.status || 'unknown');
-            setQuotaClassIfChanged(stPill, `key-pill quota-pool-status-pill ${getQuotaPillClass(pStatus)}`);
-            const pctStr = !pool.noPermission && pool.percentText && pool.percentText !== '未知' ? ` · ${pool.percentText}` : '';
-            setQuotaTextIfChanged(stPill, `${getQuotaStatusLabelText(pStatus)}${pctStr}`);
-          }
 
           const poolPaceSuppressed = Boolean(pool.noPermission || view.syncState === 'stale' || view.syncState === 'error');
           if (pool.noPermission && pool.unavailabilityReason) {
@@ -18140,7 +17425,6 @@
               setQuotaHiddenIfChanged(bucketsBox, true);
               renderQuotaBucketsContainer(bucketsBox, [], null, { animate: false, nowMs });
             }
-            if (compactBox) setQuotaHiddenIfChanged(compactBox, true);
           } else {
             if (reasonEl) setQuotaHiddenIfChanged(reasonEl, true);
             if (bucketsBox) {
@@ -18157,18 +17441,8 @@
                 renderQuotaBucketsContainer(bucketsBox, [], null, { animate: false, nowMs });
               }
             }
-            if (compactBox) {
-              if (!isExpanded && pool.buckets && pool.buckets.length) {
-                renderPoolCompactList(compactBox, pool, poolPaceSuppressed);
-              } else {
-                setQuotaHiddenIfChanged(compactBox, true);
-              }
-            }
           }
 
-          if (chipsBox) {
-            renderQuotaModelChips(chipsBox, pool.models || [], view.currentModel?.productKey || null);
-          }
           desiredCards.push(card);
         }
         reconcileQuotaChildOrder(listEl, desiredCards);
@@ -19407,8 +18681,8 @@
       playing: quotaBarChargePlaying,
       detail: quotaLastChargeDetail
     }),
-    setTurnFooterStatsEnabledForTest: (enabled) => {
-      showTurnFooterStats = Boolean(enabled);
+    setTurnFooterStatsEnabledForTest: () => {
+      showTurnFooterStats = false;
       renderTurnFooterStats();
       return showTurnFooterStats;
     },
@@ -19712,7 +18986,6 @@
   syncRadialSwitchesUi();
   if (el('chk-show-composer-quota')) el('chk-show-composer-quota').checked = showComposerQuotaSummary;
   cleanupLegacyModelPickerArtifacts();
-  if (el('chk-show-turn-footer-stats')) el('chk-show-turn-footer-stats').checked = showTurnFooterStats;
   applyStaticPanelTranslations(shadow);
   if (radialShadow) {
     applyStaticPanelTranslations(radialShadow);

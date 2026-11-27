@@ -3808,7 +3808,6 @@ function sanitizeDefaultViewPrefs(raw, fallbackSavedHeatView = null) {
 
 const VALID_COCKPIT_PRESETS = new Set(['cockpit', 'minimal', 'speed_cost']);
 const VALID_COCKPIT_WIDGET_IDS = [
-  'overview-kpi',
   'token-breakdown',
   'timing-speed'
 ];
@@ -3820,7 +3819,6 @@ function sanitizeSessionCockpitLayout(raw, includePresets = true) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const presetId = VALID_COCKPIT_PRESETS.has(raw.presetId) ? raw.presetId : 'cockpit';
   const defaultSpanById = {
-    'overview-kpi': 12,
     'token-breakdown': 6,
     'timing-speed': 6
   };
@@ -3990,7 +3988,7 @@ function getPluginSettings(options = {}) {
     radialBottombarEnabled: resolvedRadialBottombarEnabled,
     quotaBadgeWindowMode: 'both',
     panelLanguage: 'zh-CN',
-    showTurnFooterStats: uiPrefs.showTurnFooterStats !== false,
+    showTurnFooterStats: false,
     showComposerQuotaSummary: uiPrefs.showComposerQuotaSummary === true,
     simplifiedModelPickerEnabled: uiPrefs.simplifiedModelPickerEnabled !== false,
     cliAccountEmail: uiPrefs.cliAccountEmail || null,
@@ -4084,8 +4082,8 @@ function savePluginSettings(payload = {}, options = {}) {
   if (payload.panelLanguage !== undefined) {
     topLevelUiPrefs.panelLanguage = 'zh-CN';
   }
-  if (typeof payload.showTurnFooterStats === 'boolean') {
-    topLevelUiPrefs.showTurnFooterStats = payload.showTurnFooterStats;
+  if (payload.showTurnFooterStats !== undefined) {
+    topLevelUiPrefs.showTurnFooterStats = false;
   }
   if (typeof payload.showComposerQuotaSummary === 'boolean') {
     topLevelUiPrefs.showComposerQuotaSummary = payload.showComposerQuotaSummary;

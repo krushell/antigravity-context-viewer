@@ -226,21 +226,9 @@
           </path>
         </svg>
       </button>
-      <button id="btn-check-update" class="panel-icon-btn update-btn" type="button" aria-label="检查插件更新"
-        data-i18n-aria="header.update.aria" title="检查插件更新" data-i18n-title="header.update.aria"
-        style="position:relative">
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M14 8A6 6 0 1 1 8 2M14 2v6h-6"></path>
-        </svg>
-        <span id="update-badge-dot" class="update-badge-dot" style="display:none"></span>
-      </button>
       <button id="theme-toggle" class="panel-icon-btn" type="button" aria-label="切换浅色/深色主题"
         data-i18n-aria="header.theme.aria" title="当前：跟随IDE（点击切换：浅色 / 深色 / 自动）"
         data-i18n-title="header.theme.title">🌓</button>
-      <button id="btn-open-right-panel" class="panel-icon-btn" type="button" aria-label="在右侧打开当前会话"
-        data-i18n-aria="settings.dock.openRightAria" title="在右侧打开并定位当前会话"
-        data-i18n-title="settings.dock.openRightTitle">◫</button>
       <button id="btn-quick-settings" class="panel-icon-btn" type="button" aria-label="配置"
         data-i18n-aria="settings.quickSettings" title="配置与首选项" data-i18n-title="settings.quickSettings">⚙️</button>
       <button id="close" class="panel-icon-btn" type="button" aria-label="收起详情"
@@ -262,138 +250,15 @@
         </button>
       </div>
 
-      <!-- 驾驶舱顶部预设工具条与模块管理浮层 -->
-      <div id="ctx-cockpit-toolbar" class="ctx-cockpit-toolbar">
-        <div class="ctx-cockpit-presets-wrap">
-          <div id="ctx-cockpit-presets-track" class="ctx-cockpit-presets" role="group" aria-label="布局预设"
-            data-i18n-aria="session.preset.label">
-            <button id="btn-preset-cockpit" class="ctx-preset-btn active" type="button" data-cockpit-preset="cockpit"
-              aria-pressed="true" data-i18n="session.preset.cockpit">会话总览</button>
-            <button id="btn-preset-minimal" class="ctx-preset-btn" type="button" data-cockpit-preset="minimal"
-              aria-pressed="false" data-i18n="session.preset.minimal">极简遥测</button>
-            <button id="btn-preset-speed-cost" class="ctx-preset-btn" type="button" data-cockpit-preset="speed_cost"
-              aria-pressed="false" data-i18n="session.preset.speedCost">速度与成本</button>
-          </div>
-          <div id="ctx-custom-presets" class="ctx-custom-presets" hidden aria-hidden="true"></div>
-          <button id="btn-ctx-preset-sort" class="ctx-action-pill ctx-preset-sort-toggle" type="button"
-            aria-pressed="false" title="长按预设标签拖拽排序或点击进入按键重排" data-i18n-title="session.preset.sortTitle"
-            data-i18n="session.preset.sort">排序</button>
-        </div>
-        <div class="ctx-cockpit-toolbar-right" id="ctx-widget-mgr-wrap">
-          <div class="ctx-custom-preset-controls">
-            <button class="ctx-action-pill" type="button" data-custom-preset-action="save"
-              data-i18n="session.preset.saveNew">+ 保存为预设</button>
-            <div id="ctx-custom-preset-actions" class="ctx-custom-preset-actions" hidden>
-              <button class="ctx-mini-link-btn" type="button" data-custom-preset-action="overwrite"
-                data-i18n="session.preset.overwrite">覆盖保存</button>
-              <button class="ctx-mini-link-btn" type="button" data-custom-preset-action="rename"
-                data-i18n="session.preset.rename">重命名</button>
-              <button class="ctx-mini-link-btn" type="button" data-custom-preset-action="delete"
-                data-i18n="session.preset.delete">删除预设</button>
-            </div>
-          </div>
-          <form id="ctx-custom-preset-editor" class="ctx-preset-editor" hidden>
-            <input id="ctx-custom-preset-name" type="text" maxlength="60" placeholder="预设名称"
-              data-i18n-placeholder="session.preset.name" />
-            <button class="ctx-action-pill" type="submit" data-i18n="session.preset.submit">保存</button>
-            <button class="ctx-mini-link-btn" type="button" data-custom-preset-action="cancel"
-              data-i18n="session.preset.cancel">取消</button>
-          </form>
-          <button id="btn-ctx-widget-mgr" class="ctx-action-pill" type="button" aria-expanded="false" title="显示或调整模块顺序"
-            data-i18n-title="session.preset.mgrTitle">
-            <span data-i18n="session.preset.mgrBtn">模块管理</span>
-          </button>
-          <div id="ctx-widget-mgr-popover" class="ctx-widget-mgr-popover" hidden>
-            <div class="ctx-widget-mgr-hdr">
-              <span data-i18n="session.preset.mgrTitle">显示或调整模块顺序</span>
-              <button id="btn-ctx-preset-reset" class="ctx-mini-link-btn" type="button"
-                data-i18n="session.preset.reset">重置当前预设</button>
-            </div>
-            <div id="ctx-widget-mgr-list" class="ctx-widget-mgr-list"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 12 列等高可拖拽 Widget 网格 -->
+      <!-- 固定布局卡片网格 -->
       <div id="ctx-bento-grid" class="ctx-bento-grid ctx-cockpit-grid">
 
-        <!-- Widget 1: 会话总览与关键指标 + 双轨结构 (#overview-kpi) -->
-        <section class="ctx-widget-card ctx-bento-card" data-widget-id="overview-kpi" data-span="12"
-          data-height-mode="standard">
-          <header class="ctx-widget-hdr">
-            <div class="ctx-widget-hdr-left">
-              <button class="ctx-widget-drag-handle ag-widget-drag-handle" type="button" aria-label="拖拽调整模块位置"
-                data-i18n-aria="session.widget.dragAria" title="拖拽或方向键调整顺序"
-                data-i18n-title="session.widget.dragTitle">⋮⋮</button>
-              <span class="ctx-widget-title" data-i18n="session.widget.overviewKpi">会话总览与关键指标</span>
-            </div>
-            <div class="ctx-widget-hdr-actions">
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-span" title="切换卡片跨列宽度"
-                data-i18n-title="session.widget.spanTitle">12列</button>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-height" title="切换卡片高度预设"
-                data-i18n-title="session.widget.heightTitle">标准</button>
-            </div>
-          </header>
-          <div class="ctx-widget-body ctx-cockpit-unified-card">
-            <section id="ctx-session-overview-card" class="ctx-ov-section ctx-bento-r1">
-              <div class="ctx-ov-header">
-                <div class="ctx-ov-title-group">
-                  <span id="ctx-ov-title" class="ctx-ov-title" data-i18n="session.ov.noTitle">未命名会话</span>
-                  <span id="key-badge" class="key-pill pill-muted" data-i18n="session.badge.reading">读取中</span>
-                  <span id="key-scope-chip" class="key-scope-chip" hidden></span>
-                </div>
-                <div class="ctx-ov-actions">
-                  <button id="btn-ctx-return-latest" class="ctx-action-pill is-accent" type="button" hidden
-                    data-i18n="session.ov.returnLatest">返回最新</button>
-                  <button id="btn-ctx-session-refresh" class="ctx-action-pill ctx-refresh-btn" type="button"
-                    data-refresh-state="idle" data-i18n-aria="session.ov.refresh" aria-label="刷新">
-                    <span class="ctx-refresh-icon" aria-hidden="true">
-                      <svg class="ctx-refresh-svg" viewBox="0 0 16 16" width="13" height="13" fill="none"
-                        stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M13.2 8a5.2 5.2 0 1 1-1.62-3.78" />
-                        <path d="M13.45 2.55v3.2h-3.2" />
-                      </svg>
-                      <svg class="ctx-refresh-check" viewBox="0 0 16 16" width="13" height="13" fill="none"
-                        stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M3.1 8.6l3.2 3.2 6.6-7" />
-                      </svg>
-                    </span>
-                    <span class="ctx-refresh-text" data-i18n="session.ov.refresh">刷新</span>
-                  </button>
-                </div>
-              </div>
-              <div class="ctx-ov-meta-row">
-                <span id="ctx-ov-model" class="ctx-ov-model-badge">—</span>
-              </div>
-              <div id="ctx-ov-pinned-banner" class="ctx-ov-pinned-banner" hidden></div>
-
-              <div class="ctx-ov-hero-row">
-                <div class="ctx-ov-hero-main">
-                  <span id="key-used" class="ctx-ov-hero-used">—</span>
-                  <span class="ctx-ov-hero-slash">/</span>
-                  <span id="key-limit" class="ctx-ov-hero-limit">—</span>
-                </div>
-              </div>
-            </section>
-          </div>
-          <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
-        </section>
-
-        <!-- Widget 2: Token 构成与费用 (#token-breakdown) -->
+        <!-- Widget 1: Token 构成与费用 (#token-breakdown) -->
         <section class="ctx-widget-card ctx-bento-card" data-widget-id="token-breakdown" data-span="6"
           data-height-mode="standard">
           <header class="ctx-widget-hdr">
             <div class="ctx-widget-hdr-left">
-              <button class="ctx-widget-drag-handle ag-widget-drag-handle" type="button" aria-label="拖拽调整模块位置"
-                data-i18n-aria="session.widget.dragAria" title="拖拽或方向键调整顺序"
-                data-i18n-title="session.widget.dragTitle">⋮⋮</button>
               <span class="ctx-widget-title" data-i18n="session.widget.tokenBreakdown">Token 构成与费用</span>
-            </div>
-            <div class="ctx-widget-hdr-actions">
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-span" title="切换卡片跨列宽度"
-                data-i18n-title="session.widget.spanTitle">6列</button>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-height" title="切换卡片高度预设"
-                data-i18n-title="session.widget.heightTitle">标准</button>
             </div>
           </header>
           <div id="ctx-token-breakdown-card" class="ctx-widget-body ctx-token-breakdown-body">
@@ -404,17 +269,13 @@
             </div>
             <div id="ctx-token-cache-cost-strip" class="ctx-token-cache-cost-strip"></div>
           </div>
-          <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
 
-        <!-- Widget 3: 耗时与流式效率 (#timing-speed) -->
+        <!-- Widget 2: 耗时与流式效率 (#timing-speed) -->
         <section class="ctx-widget-card ctx-bento-card" data-widget-id="timing-speed" data-span="6"
           data-height-mode="standard">
           <header class="ctx-widget-hdr">
             <div class="ctx-widget-hdr-left">
-              <button class="ctx-widget-drag-handle ag-widget-drag-handle" type="button" aria-label="拖拽调整模块位置"
-                data-i18n-aria="session.widget.dragAria" title="拖拽或方向键调整顺序"
-                data-i18n-title="session.widget.dragTitle">⋮⋮</button>
               <span class="ctx-widget-title">
                 <span id="speed-summary-bolt" class="speed-bolt-icon" aria-hidden="true">⚡</span>
                 <span data-i18n="session.timing.title">耗时与流式效率</span>
@@ -443,13 +304,8 @@
                 <div class="key-stat-label" data-i18n="session.speed.ttft">首字延迟</div>
                 <div id="speed-ttft" class="key-stat-val">—</div>
               </div>
-              <div class="key-stat">
-                <div class="key-stat-label" data-i18n="session.speed.tokens">本次输出</div>
-                <div id="speed-tokens" class="key-stat-val">—</div>
-              </div>
             </div>
           </section>
-          <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
 
       </div>
@@ -619,21 +475,6 @@
                 <div class="ctx-prefs-row-ctl">
                   <label class="ctx-toggle" for="chk-show-composer-quota">
                     <input id="chk-show-composer-quota" class="ctx-toggle-input" type="checkbox">
-                    <span class="ctx-toggle-track" aria-hidden="true"><span class="ctx-toggle-knob"></span></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="ctx-prefs-row" id="row-turn-footer">
-                <label class="ctx-prefs-row-main ctx-prefs-row-label" id="lbl-turn-footer"
-                  for="chk-show-turn-footer-stats">
-                  <span class="ctx-prefs-row-title" data-i18n="settings.turnFooter.label">每轮回复尾部统计</span>
-                  <span class="ctx-prefs-row-sub" data-i18n="settings.turnFooter.desc">
-                    在助手回复操作栏末尾显示本轮模型、用量与耗时微标.</span>
-                </label>
-                <div class="ctx-prefs-row-ctl">
-                  <label class="ctx-toggle" for="chk-show-turn-footer-stats">
-                    <input id="chk-show-turn-footer-stats" class="ctx-toggle-input" type="checkbox">
                     <span class="ctx-toggle-track" aria-hidden="true"><span class="ctx-toggle-knob"></span></span>
                   </label>
                 </div>
@@ -822,147 +663,8 @@
         <button id="tok-view-tokens" class="switch-pill-btn active" type="button" data-i18n="tokens.view.tokens">Token
           统计</button>
         <button id="tok-view-models" class="switch-pill-btn" type="button" data-i18n="tokens.view.models">按模型</button>
-        <button id="tok-view-cost" class="switch-pill-btn" type="button" data-i18n="tokens.view.cost">API 参考金额</button>
         <button id="tok-view-requests" class="switch-pill-btn" type="button"
           data-i18n="tokens.view.requests">实时请求</button>
-      </div>
-    </div>
-
-    <!-- API 费用估算卡片（整个费用面板默认收为小摘要，展开后才显示详情） -->
-    <div id="cost-estimate-card"
-      style="display:none;background:var(--ag-bg-card);border:1px solid var(--ag-border-card);border-radius:8px;padding:12px;margin-bottom:10px">
-      <!-- 紧凑小摘要区（默认常驻展示） -->
-      <div id="cost-compact-summary">
-        <!-- 1. 标题与范围标签 -->
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-          <span id="cost-card-title" style="font-size:12.5px;font-weight:600;color:var(--ag-text-primary)"
-            data-i18n="cost.title">💰 本期 API 参考金额</span>
-          <span id="cost-period-tag" class="key-pill pill-muted" style="font-size:10px"
-            data-i18n="cost.periodTag">本月自然月</span>
-        </div>
-        <!-- 2. 来源与时间短行 -->
-        <div id="cost-scope-desc" style="font-size:11px;color:var(--ag-text-muted);margin-bottom:6px">—</div>
-        <!-- 3. 主要参考金额及常驻“非实付”标识 -->
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
-          <div id="cost-grand-val"
-            style="font-size:22px;font-weight:700;color:var(--ag-text-primary);letter-spacing:-0.5px">$0.00</div>
-          <span id="cost-non-paid-badge" class="key-pill pill-muted" style="font-size:10px;padding:1px 6px"
-            data-i18n="cost.nonPaidBadge">API折算 · 非实付</span>
-        </div>
-        <!-- 4. 一行参考模型/情景假设 -->
-        <div id="cost-grand-sub"
-          style="font-size:11px;color:var(--ag-text-secondary);margin-bottom:6px;line-height:1.35">—</div>
-        <!-- 6. 展开详情入口 -->
-        <div id="cost-expand-bar" style="display:flex;justify-content:flex-end">
-          <button id="btn-cost-details-toggle" class="switch-pill-btn" type="button"
-            style="padding:2px 10px;font-size:10.5px" data-i18n="cost.btnExpand">展开详情 ▼</button>
-        </div>
-      </div>
-
-      <!-- 详细选项与分析区（展开后完整呈现，默认收起） -->
-      <div id="cost-details-pane"
-        style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--ag-border-subcard)">
-        <!-- 高级控制条：范围与覆盖率 -->
-        <div
-          style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
-          <span style="font-size:11px;color:var(--ag-text-muted)" data-i18n="cost.scopeLabel">统计范围:</span>
-          <div style="display:flex;align-items:center;gap:4px">
-            <button id="cost-btn-scope-period" class="switch-pill-btn active" type="button"
-              style="padding:1px 6px;font-size:10.5px" data-i18n="cost.scopePeriod">本期</button>
-            <button id="cost-btn-scope-all" class="switch-pill-btn" type="button"
-              style="padding:1px 6px;font-size:10.5px" data-i18n="cost.scopeAll">全量历史</button>
-            <span id="cost-coverage-pill" class="key-pill pill-muted" style="font-size:10.5px">100%</span>
-          </div>
-        </div>
-        <!-- 估值模式快捷切换（中性“参考模型估算”） -->
-        <div
-          style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--ag-border-subcard)">
-          <span style="font-size:10.5px;color:var(--ag-text-muted)" data-i18n="cost.modeLabel">估值模式:</span>
-          <div class="source-switch-bar">
-            <button id="cost-btn-mode-ref" class="switch-pill-btn active" type="button"
-              style="padding:1px 6px;font-size:10px" data-i18n="cost.modeRef">参考模型估算</button>
-            <button id="cost-btn-mode-hybrid" class="switch-pill-btn" type="button"
-              style="padding:1px 6px;font-size:10px" data-i18n="cost.modeHybrid">混合模式</button>
-            <button id="cost-btn-mode-identified" class="switch-pill-btn" type="button"
-              style="padding:1px 6px;font-size:10px" data-i18n="cost.modeIdentified">仅已识别模型</button>
-          </div>
-        </div>
-
-        <!-- 用量与参考差额指标条（注明包含缓存读取） -->
-        <div
-          style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 8px;background:var(--ag-bg-subcard);border-radius:6px;margin-bottom:8px">
-          <span id="cost-usage-summary" style="font-size:11px;font-weight:600;color:var(--ag-text-primary)">—</span>
-        </div>
-
-        <!-- 分类单价与公式明细卡片（输入、缓存读取、输出） -->
-        <div id="ref-cost-breakdown-cards"
-          style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px">
-          <div class="t-card ref-cost-card" style="padding:6px">
-            <div style="font-size:10px;color:var(--ag-text-muted)"><span data-i18n="cost.card.input">输入 Token</span>
-              ($0.75/M)</div>
-            <div id="ref-cost-input-val" style="font-size:12px;font-weight:600;color:var(--ag-text-primary)">$0.00</div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-              <span id="ref-cost-input-tok" style="font-size:9.5px;color:var(--ag-text-muted)">0 tok</span>
-              <span id="ref-cost-input-share" class="ref-cost-share-lbl">0%</span>
-            </div>
-            <div class="ref-cost-share-track">
-              <div id="ref-cost-input-bar" class="ref-cost-share-fill ref-cost-fill-input" style="width:0%"></div>
-            </div>
-          </div>
-          <div class="t-card ref-cost-card" style="padding:6px">
-            <div style="font-size:10px;color:var(--ag-text-muted)"><span data-i18n="cost.card.cache">缓存读取 (优惠)</span>
-              ($0.075/M)</div>
-            <div id="ref-cost-cache-val" style="font-size:12px;font-weight:600;color:var(--ag-text-primary)">$0.00</div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-              <span id="ref-cost-cache-tok" style="font-size:9.5px;color:var(--ag-text-muted)">0 tok</span>
-              <span id="ref-cost-cache-share" class="ref-cost-share-lbl">0%</span>
-            </div>
-            <div class="ref-cost-share-track">
-              <div id="ref-cost-cache-bar" class="ref-cost-share-fill ref-cost-fill-cache" style="width:0%"></div>
-            </div>
-          </div>
-          <div class="t-card ref-cost-card" style="padding:6px">
-            <div style="font-size:10px;color:var(--ag-text-muted)"><span data-i18n="cost.card.output">输出 Token</span>
-              ($3.75/M)</div>
-            <div id="ref-cost-output-val" style="font-size:12px;font-weight:600;color:var(--ag-text-primary)">$0.00
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-              <span id="ref-cost-output-tok" style="font-size:9.5px;color:var(--ag-text-muted)">0 tok</span>
-              <span id="ref-cost-output-share" class="ref-cost-share-lbl">0%</span>
-            </div>
-            <div class="ref-cost-share-track">
-              <div id="ref-cost-output-bar" class="ref-cost-share-fill ref-cost-fill-output" style="width:0%"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 详细分析与未计价原因 -->
-        <div id="cost-breakdown-info"
-          style="font-size:10.5px;color:var(--ag-text-secondary);line-height:1.4;padding-top:6px;border-top:1px solid var(--ag-border-subcard)"
-          data-i18n="cost.analyzing">
-          正在分析请求模型与计价覆盖率…
-        </div>
-
-        <div style="font-size:10px;color:var(--ag-text-muted);line-height:1.4;margin-top:8px"
-          data-i18n="cost.disclaimer">
-          注：此折算反映按内置公开 API 零售价调用同等资源的参考费用，并非实际支付账单；缓存读取按 10%
-          优惠计价；不含缓存存储费与搜索落地费用。缓存可在多次请求中重复读取相同上下文，该总量不代表独立文本量或用户输入字数。
-        </div>
-
-        <!-- 底部收起详情按钮 -->
-        <div style="display:flex;justify-content:center;margin-top:10px">
-          <button id="btn-cost-details-collapse" class="switch-pill-btn" type="button"
-            style="padding:2px 14px;font-size:10.5px" data-i18n="cost.btnCollapse">收起详情 ▴</button>
-        </div>
-      </div>
-
-      <!-- 隐藏辅助兼容层 -->
-      <div id="ref-cost-drawer-body" style="display:none">
-        <span id="ref-cost-grand-val">$0.00</span>
-        <span id="ref-cost-mode-label" data-i18n="cost.modeRef">参考模型估算</span>
-        <button id="btn-toggle-ref-cost-drawer" type="button" style="display:none"></button>
-        <button id="btn-ref-mode-all" type="button" style="display:none"></button>
-        <button id="btn-ref-mode-hybrid" type="button" style="display:none"></button>
       </div>
     </div>
 
@@ -1099,7 +801,7 @@
       </div>
     </div>
 
-    <!-- 专属 Token 统计页（包含卡片统计、热力图与调色抽屉，费用模式下完全不渲染） -->
+    <!-- 专属 Token 统计页（包含卡片统计、热力图） -->
     <div id="tokens-main-view">
       <div class="token-stat-cards" id="token-stat-cards">
         <div class="t-card">
@@ -1109,23 +811,19 @@
             data-i18n="tokens.card.includeCache">含缓存读取</div>
           <div class="t-card-val" id="t-total-val">--</div>
           <div class="t-card-sub" id="t-total-sub" data-i18n="common.loading">读取中...</div>
-          <div class="t-card-cost" id="t-total-cost" data-i18n="tokens.card.costPlaceholder">≈ $0.00 (¥0.00) · 日均 $0.00
-          </div>
+          <div class="t-card-cost" id="t-total-cost">≈ $0.00</div>
         </div>
         <div class="t-card">
           <div class="t-card-lbl"><span data-i18n="tokens.card.today">今日使用</span><span
               style="color:var(--ag-custom-token-accent,#0284c7)">Today</span></div>
           <div class="t-card-val" id="t-today-val">--</div>
-          <div class="t-card-sub" id="t-today-sub" data-i18n="common.loading">读取中...</div>
-          <div class="t-card-cost" id="t-today-cost">≈ $0.00 (¥0.00)</div>
         </div>
         <div class="t-card">
           <div class="t-card-lbl"><span data-i18n="tokens.card.month">本月使用</span><span
               style="color:var(--ag-custom-token-accent,var(--ag-token-accent-default))">Month</span></div>
           <div class="t-card-val" id="t-month-val">--</div>
           <div class="t-card-sub" id="t-month-sub" data-i18n="common.loading">读取中...</div>
-          <div class="t-card-cost" id="t-month-cost" data-i18n="tokens.card.costPlaceholder">≈ $0.00 (¥0.00) · 日均 $0.00
-          </div>
+          <div class="t-card-cost" id="t-month-cost">≈ $0.00</div>
         </div>
       </div>
 
@@ -1186,16 +884,6 @@
           </div>
           <div id="h-weekly-box" style="display:none"></div>
           <div id="h-monthly-box" style="display:none"></div>
-        </div>
-        <div id="h-summary-bar" class="heat-summary-bar">
-          <div id="h-sum-tokens-wrap" class="heat-sum-item">
-            <span class="heat-sum-label" data-i18n="tokens.heat.sumTokens">区间合计:</span>
-            <span id="h-sum-tokens" class="heat-sum-val">-- Tokens</span>
-          </div>
-          <div id="h-sum-cost-wrap" class="heat-sum-item">
-            <span class="heat-sum-label" data-i18n="tokens.heat.sumCost">预估费用:</span>
-            <span id="h-sum-cost" class="heat-sum-val" data-i18n="tokens.heat.costPlaceholder">≈ $0.00 (¥0.00)</span>
-          </div>
         </div>
         <div
           style="display:flex;justify-content:flex-end;align-items:center;margin-top:10px;font-size:11px;color:var(--ag-text-muted);flex-wrap:wrap;gap:6px">
@@ -1306,12 +994,10 @@
       <div id="quota-cur-models-chips" class="quota-models-chips" hidden></div>
     </div>
 
-    <!-- 共享额度池清单（主池仅显示上方唯一双轨，此处展示其余共享额度池并支持点击展开） -->
+    <!-- 共享额度池清单（主池仅显示上方唯一双轨，此处展示其余共享额度池） -->
     <div class="quota-pools-header">
       <span id="quota-pools-heading" style="font-size:11.5px;font-weight:600;color:var(--ag-text-secondary)"
         data-i18n="quota.pools.othersHeading">其他共享额度池</span>
-      <span id="quota-pools-browse-hint" style="font-size:10.5px;color:var(--ag-text-muted)"
-        data-i18n="quota.pools.browseHint">点击可查看详情（不切换当前会话模型）</span>
     </div>
     <div id="quota-pools-list" class="quota-pools-list"></div>
   </div>

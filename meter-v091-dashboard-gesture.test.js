@@ -239,85 +239,21 @@ test('v0.9.1 模块二 / A: 拖拽与缩放背后的虚框/定位槽已彻底删
   assert.doesNotMatch(STYLES_SOURCE, /ctx-widget-resize-handle:hover\s*\{\s*background:\s*rgba\(192,\s*132,\s*252/, '严禁残留紫色悬停底框');
 });
 
-test('v0.9.1 模块二 / A: 拖动期零尺寸过渡、短促弹簧时长与精细化抓手全部落地', () => {
-  // .is-resizing 同时出现在「min-height 保底」组合选择器里，这里必须取真正带绝对定位的那条规则
-  const resizingRule = (STYLES_SOURCE.match(/#pane-ctx-session \.ctx-widget-card\.is-resizing\s*\{([^}]*)\}/g) || [])
-    .map(block => block.replace(/^[^{]*\{/, '').replace(/\}$/, ''))
-    .find(body => /position:\s*absolute/.test(body)) || '';
-  assert.match(resizingRule, /transition:\s*none\s*!important/, '拖动期间严禁对 width / height 挂任何过渡');
-
-  // 抓起浮起 150ms / 邻居让位 190ms / 松手回弹 220ms
-  assert.match(STYLES_SOURCE, /\.is-squish-pop\s*\{\s*animation:\s*agWidgetSquishPop\s+150ms\s+cubic-bezier\(0\.22,\s*1\.25,\s*0\.36,\s*1\)/,
-    '抓起浮起必须为 150ms cubic-bezier(0.22, 1.25, 0.36, 1)');
-  assert.match(STYLES_SOURCE, /\.is-settling\s*\{\s*animation:\s*agWidgetJellySettle\s+220ms/,
-    '松手落位与缩放吸格回弹必须收紧为 220ms');
-  assert.match(STYLES_SOURCE, /0%\s*\{\s*transform:\s*scale\(1\.016,\s*0\.986\)/, '回弹关键帧必须为 scale(1.016, 0.986) 起手');
-  assert.match(STYLES_SOURCE, /55%\s*\{\s*transform:\s*scale\(0\.995,\s*1\.005\)/, '回弹关键帧必须过 scale(0.995, 1.005)');
-  assert.match(GRID_SOURCE, /duration:\s*190/, '邻居卡 FLIP 让位必须为 190ms');
-  assert.match(GRID_SOURCE, /COCKPIT_FLIP_EASING = 'cubic-bezier\(0\.2, 1\.08, 0\.32, 1\)'/,
-    '邻居卡 FLIP 缓动必须为 cubic-bezier(0.2, 1.08, 0.32, 1)');
-
-  // 右下角缩放抓手：24×24 热区、零方块、极低噪 0.18 → 0.72
-  const handleRule = ruleOf(STYLES_SOURCE, '#pane-ctx-session .ag-widget-resize-handle {');
-  assert.match(handleRule, /width:\s*24px/, '缩放抓手热区必须为 24px');
-  assert.match(handleRule, /height:\s*24px/);
-  assert.match(handleRule, /cursor:\s*nwse-resize/);
-  assert.match(handleRule, /opacity:\s*0\.18/, '抓手常态必须极低噪 0.18');
-  assert.match(handleRule, /background:\s*transparent/, '抓手严禁画显眼方块或彩色块');
-  assert.match(STYLES_SOURCE, /\.ag-widget-resize-handle:hover[\s\S]{0,160}opacity:\s*0\.72/, '悬停时必须亮至 0.72');
-  assert.match(STYLES_SOURCE, /\.ag-widget-resize-handle::after[\s\S]{0,320}border-bottom-right-radius/, '抓手视觉必须是极细圆弧角标');
-  assert.match(STYLES_SOURCE, /\.ag-widget-resize-handle::after[\s\S]{0,240}border-right:\s*1\.5px\s+solid\s+currentColor/,
-    '抓手细线必须为 1.5px 低噪中性斜细线');
-
-  // 触发阈值：手柄 3px 立即跟手、标题栏长按 160ms
-  assert.match(GRID_SOURCE, /dist > 3/, '6 点手柄移动超 3px 必须立即浮起');
-  assert.match(GRID_SOURCE, /\}, 160\)/, '标题栏长按阈值必须收紧到 160ms');
-  assert.doesNotMatch(GRID_SOURCE, /\}, 220\)/, '标题栏长按不得残留 220ms 旧阈值');
-
-  // 边缘自动滚动独立 rAF 循环且可被松手 / 失焦 / Esc 停止
-  assert.match(GRID_SOURCE, /const updateResizeScroll = \(frameTime\)/, '缩放必须拥有独立 rAF 自动滚动循环');
-  assert.match(GRID_SOURCE, /scroller\.scrollTop = target/, '自动滚动必须真实写入 scrollTop');
-  assert.match(GRID_SOURCE, /stopAutoScroll\(\)/, '松手时必须立即停止自动滚动');
-  assert.match(GRID_SOURCE, /pointerY < bounds\.top \+ 48/, '必须使用 48px 边缘区判定');
+test('v0.9.1 模块二 / A: 会话面板卡片改为固定不可拖动，移除拖拽手柄、缩放抓手与工具栏', () => {
+  assert.doesNotMatch(TPL_SOURCE, /ctx-widget-drag-handle|ag-widget-drag-handle/, '固定卡片不应包含拖拽手柄');
+  assert.doesNotMatch(TPL_SOURCE, /ctx-widget-resize-handle|ag-widget-resize-handle/, '固定卡片不应包含缩放抓手');
+  assert.doesNotMatch(TPL_SOURCE, /id="ctx-cockpit-toolbar"/, '应已移除预设与模块管理工具栏');
+  assert.doesNotMatch(TPL_SOURCE, /data-widget-id="overview-kpi"/, '应已移除会话总览与关键指标卡片');
+  assert.match(TPL_SOURCE, /data-widget-id="token-breakdown"/, '必须保留 Token 构成与费用卡片');
+  assert.match(TPL_SOURCE, /data-widget-id="timing-speed"/, '必须保留耗时与流式效率卡片');
+  assert.doesNotMatch(TPL_SOURCE, /id="speed-tokens"/, '应已移除本次输出 KPI 卡片');
+  assert.match(STYLES_SOURCE, /#pane-ctx-session \.ctx-timing-kpi-bot\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, '底部耗时卡片应为 2 列网格');
+  const initFnSrc = GRID_SOURCE.slice(GRID_SOURCE.indexOf('function initSessionCockpitGrid()'));
+  assert.doesNotMatch(initFnSrc, /pointerdown|ag-widget-resize-handle/, '固定卡片初始化函数不应绑定拖拽/缩放或注入抓手');
 });
 
-test('v0.9.1 模块二 / B: 刷新按钮三态微交互与主进度条单次轻扫全部落地', () => {
-  const refreshBtn = TPL_SOURCE.match(/<button id="btn-ctx-session-refresh"[\s\S]*?<\/button>/)?.[0] || '';
-  assert.ok(refreshBtn, '必须保留刷新按钮');
-  assert.match(refreshBtn, /data-refresh-state="idle"/, '刷新按钮必须维护 data-refresh-state 初始 idle');
-  assert.match(refreshBtn, /class="ctx-refresh-svg"[^>]*width="13"[^>]*height="13"/, '必须补 13px 细线刷新图标');
-  assert.match(refreshBtn, /class="ctx-refresh-check"[^>]*width="13"[^>]*height="13"/, '必须补 13px 完成态勾号图标');
-  assert.match(refreshBtn, /stroke-width="1\.5"/, '刷新图标必须是细线风格');
-  assert.match(refreshBtn, /data-i18n="session\.ov\.refresh"/, '必须保留原按钮文本兼容');
-
-  const btnRule = ruleOf(STYLES_SOURCE, '.ctx-action-pill.ctx-refresh-btn');
-  assert.match(btnRule, /min-width:\s*60px/, '刷新按钮必须有固定 min-width 防抖动');
-  assert.match(STYLES_SOURCE, /\.ctx-refresh-btn:active\s*\{\s*transform:\s*scale\(0\.95\)/, '必须有 active 缩放反馈');
-  assert.match(STYLES_SOURCE, /\.ctx-refresh-btn:hover/, '必须有清晰 hover 反馈');
-  assert.match(STYLES_SOURCE, /agRefreshSpin\s*\{\s*from\s*\{\s*transform:\s*rotate\(0deg\)[\s\S]{0,80}to\s*\{\s*transform:\s*rotate\(360deg\)/,
-    '加载中图标必须顺滑旋转');
-  assert.match(STYLES_SOURCE, /data-refresh-state="loading"\]\s*\.ctx-refresh-svg\s*\{\s*animation:\s*agRefreshSpin\s+600ms\s+linear\s+infinite/,
-    '加载中旋转必须为 600ms linear infinite');
-  assert.match(STYLES_SOURCE, /data-refresh-state="done"\]\s*\{[\s\S]{0,200}color:\s*#22E09B/, '完成态深色必须为薄荷绿 #22E09B');
-  assert.match(STYLES_SOURCE, /data-panel-tone="light"\]\)[\s\S]{0,160}data-refresh-state="done"\][\s\S]{0,160}color:\s*#059669/,
-    '完成态浅色必须为 #059669');
-  assert.match(STYLES_SOURCE, /data-refresh-state="error"\]/, '必须有失败态');
-
-  // 主进度条单次轻扫：只动 transform 与 opacity，且 420ms
-  const shimmerRule = ruleOf(STYLES_SOURCE, '.ctx-main-track[data-refresh-shimmer="on"]::after {');
-  assert.ok(shimmerRule, '必须定义主进度条轻扫伪元素');
-  assert.match(shimmerRule, /animation:\s*agRefreshTrackShimmer\s+420ms/, '轻扫必须为 420ms');
-  assert.match(shimmerRule, /transform:\s*translate3d/, '轻扫只允许动 transform');
-  assert.match(shimmerRule, /opacity:\s*0/, '轻扫只允许动 opacity');
-  assert.doesNotMatch(shimmerRule, /\b(width|height|left|top|margin|padding)\s*:/, '轻扫严禁触碰布局属性');
-
-  // reduced-motion 降级
-  assert.match(STYLES_SOURCE, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.ctx-refresh-btn\[data-refresh-state="loading"\] \.ctx-refresh-svg\s*\{\s*animation:\s*none/,
-    'reduced-motion 下必须禁用旋转');
-  assert.match(STYLES_SOURCE, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?data-refresh-shimmer="on"\]::after\s*\{\s*animation:\s*none/,
-    'reduced-motion 下必须禁用扫光');
-
-  // 状态机常量与防重复点击
+test('v0.9.1 模块二 / B: 会话总览卡片移除后不再渲染旧刷新按钮，但状态机与降级样式契约无报错', () => {
+  assert.doesNotMatch(TPL_SOURCE, /id="btn-ctx-session-refresh"/, '会话总览卡片及其中刷新按钮应已移除');
   assert.match(source, /REFRESH_MIN_SPIN_MS = 420/, '最小旋转时长必须为 420ms');
   assert.match(source, /REFRESH_TERMINAL_HOLD_MS = 800/, '完成态与失败态必须持续 800ms');
   assert.match(source, /if \(refreshFeedbackInFlight\) return false;/, '加载中必须防重复点击');

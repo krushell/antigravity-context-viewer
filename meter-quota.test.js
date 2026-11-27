@@ -2999,23 +2999,14 @@ test('额度消耗节奏 UI：双轨20格渲染、分层紧凑与展开、顶栏
   const listEl = h.elements.get('quota-pools-list');
   const duplicateMainCard = listEl.children.find(c => c.getAttribute('data-pool-key') === 'shared_gemini_main');
   assert.equal(duplicateMainCard, undefined, '下方共享池列表不应重复渲染主池双轨卡片');
+  assert.equal(tplSrc.includes('id="quota-pools-browse-hint"'), false, '已移除其他共享额度池点击查看提示文案');
   const otherPoolCard = listEl.children.find(c => c.getAttribute('data-pool-key') === 'shared_3p_pool');
-  assert.equal(otherPoolCard.getAttribute('data-compact'), 'true');
-  const compactBox = otherPoolCard.children[4];
-  assert.equal(compactBox.hidden, false, '其他池默认显示紧凑行条');
-  // 验证 0% 紧凑条真实亮色填充 width:0% + data-empty=true，保留低透明差值底带与重置刻线
-  const compactZeroRow = compactBox.children[0];
-  const zeroFill = compactZeroRow.children[1].children[0];
-  const zeroGap = compactZeroRow.children[1].children[1];
-  const zeroTick = compactZeroRow.children[1].children[2];
-  assert.equal(zeroFill.getAttribute('data-empty'), 'true');
-  assert.equal(zeroFill.style.width, '0%');
-  assert.equal(zeroGap.hidden, false);
-  assert.equal(zeroTick.hidden, false);
+  assert.equal(otherPoolCard.getAttribute('data-compact'), 'false', '其他池卡片默认常驻展开完整双轨，不提供收起切换');
+  assert.equal(otherPoolCard.children.length, 3, '其他池卡片仅保留标题、异常原因占位与双轨进度区，已移除模型芯片列表与紧凑折叠区');
+  assert.equal(otherPoolCard.children[0].children.length, 1, '其他池标题栏已移除状态徽标与收起箭头');
+  assert.equal(otherPoolCard.children[2].hidden, false, '其他池双轨进度区直接展开展示');
   otherPoolCard.click();
-  assert.equal(otherPoolCard.getAttribute('data-compact'), 'false', '点击其他池应展开完整双轨');
-  otherPoolCard.click();
-  assert.equal(otherPoolCard.getAttribute('data-compact'), 'true', '再次点击应可收起回紧凑展示');
+  assert.equal(otherPoolCard.getAttribute('data-compact'), 'false', '点击其他池卡片不再触发折叠收起');
 
   // 3. 顶栏圆环时间刻点与零冗余重绘校验（复原无 0% 修改的原主验证快照测试）
   api.setQuotaSnapshotForTest({
