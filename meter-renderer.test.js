@@ -525,17 +525,21 @@ test('daily heatmap repaints low and high usage with the active purple theme', t
   }
 
   api.setTheme('dark');
-  assert.deepEqual(cellColors(), ['#5f27b2', '#d8b4fe']);
+  const darkLegendStops = [1, 2, 3, 4].map(i => h.elements.get(`heat-leg-${i}`).style.background);
+  assert.deepEqual(darkLegendStops, ['#c084fc', '#9053f8', '#652ab7', '#3f1e6b']);
+  const lowResponse = core.computeColorScaleResponse(145700, 'heat');
+  const darkStops = ['#D8B4FE', '#9333EA', '#6D28D9', '#2E1A47'];
+  const expectedDarkColors = [core.interpolateScaleColorHsl(lowResponse, darkStops), '#2e1a47'];
+  assert.deepEqual(cellColors(), expectedDarkColors);
 
   api.setTheme('light');
   const legendStops = [1, 2, 3, 4].map(i => h.elements.get(`heat-leg-${i}`).style.background);
-  const lowResponse = core.computeColorScaleResponse(145700, 'heat');
   const lightColors = [core.interpolateScaleColorHsl(lowResponse, legendStops), legendStops[3]];
   assert.deepEqual(cellColors(), lightColors);
 
   h.sandbox.document.documentElement.style = { colorScheme: 'dark' };
   api.setTheme('auto');
-  assert.deepEqual(cellColors(), ['#5f27b2', '#d8b4fe']);
+  assert.deepEqual(cellColors(), expectedDarkColors);
   h.sandbox.document.documentElement.style.colorScheme = 'light';
   api.setTheme('auto');
   assert.deepEqual(cellColors(), lightColors);

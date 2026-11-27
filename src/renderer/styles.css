@@ -84,10 +84,10 @@
 
       --ag-heat-bg: var(--ag-unified-bg);
       --ag-heat-lvl-0: #27272a;
-      --ag-heat-lvl-1: #3f1e6b;
-      --ag-heat-lvl-2: #652ab7;
-      --ag-heat-lvl-3: #9053f8;
-      --ag-heat-lvl-4: #c084fc;
+      --ag-heat-lvl-1: #c084fc;
+      --ag-heat-lvl-2: #9053f8;
+      --ag-heat-lvl-3: #652ab7;
+      --ag-heat-lvl-4: #3f1e6b;
       --ag-heat-outline: #ffffff;
 
       --ag-pop-bg: var(--ag-unified-bg);

@@ -2,7 +2,7 @@
 // 模块 1: 主题跟随（深色 / 浅色 / 跟随系统）、宿主强调色与默认紫系热力图色阶
 // =========================================================================
 const DEFAULT_HEAT_SCALE = Object.freeze({
-  dark: Object.freeze(['#27272a', '#3f1e6b', '#652ab7', '#9053f8', '#c084fc']),
+  dark: Object.freeze(['#27272a', '#c084fc', '#9053f8', '#652ab7', '#3f1e6b']),
   light: Object.freeze(['#e4e4e7', '#e9d5ff', '#c084fc', '#9333ea', '#6b21a8'])
 });
 
@@ -226,7 +226,7 @@ function applyHeatmapPalette() {
 function getContinuousScaleStops() {
   const scale = getEffectiveHeatmapScale();
   if (resolveTheme() !== 'light') {
-    return ['#2E1A47', '#6D28D9', '#9333EA', '#D8B4FE'];
+    return ['#D8B4FE', '#9333EA', '#6D28D9', '#2E1A47'];
   }
   return [scale[1], scale[2], scale[3], scale[4]].filter(Boolean);
 }
