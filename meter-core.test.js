@@ -4505,9 +4505,9 @@ test('Issue #41 & ELV-94 settings: selectPrimaryQuotaBucket supports auto/5h/wee
   try {
     const defSettings = getPluginSettings({ agDir: tmpDir });
     assert.equal(defSettings.dockPosition, 'flow');
-    assert.equal(defSettings.quotaBadgeWindowMode, 'auto');
+    assert.equal(defSettings.quotaBadgeWindowMode, 'both');
 
-    savePluginSettings({ dockPosition: 'aux', quotaBadgeWindowMode: 'both' }, { agDir: tmpDir });
+    savePluginSettings({ dockPosition: 'aux', quotaBadgeWindowMode: '5h' }, { agDir: tmpDir });
     const next = getPluginSettings({ agDir: tmpDir });
     assert.equal(next.dockPosition, 'aux');
     assert.equal(next.quotaBadgeWindowMode, 'both');

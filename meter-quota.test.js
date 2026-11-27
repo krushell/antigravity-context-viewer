@@ -591,19 +591,20 @@ test('渲染器与全链路集成：顶栏入口、三时间分列、切换/浏�
     nextRefreshAtMs: nowMs + 60000
   }, nowMs);
 
-  // 顶栏既有圆环弧度也有文字与窗口标，不单靠颜色
+  // 顶栏既有圆环弧度也有双窗 5h/7d 数值，不单靠颜色
   assert.equal(h.elements.get('badge-quota').getAttribute('data-quota-state'), 'available');
-  assert.equal(h.elements.get('quota-badge-val').textContent, '45%');
-  assert.equal(h.elements.get('quota-badge-tag').textContent, '5h');
+  assert.equal(h.elements.get('badge-quota').getAttribute('data-quota-dual'), 'true');
+  assert.equal(h.elements.get('quota-badge-dual').hidden, false);
+  assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 45%');
+  assert.match(h.elements.get('quota-badge-dual').children[1].textContent, /^7d \d+%/);
   assert.notEqual(h.elements.get('quota-time-updated').textContent, h.elements.get('quota-time-next').textContent);
-  assert.notEqual(h.elements.get('quota-time-updated').textContent, h.elements.get('quota-time-reset').textContent);
 
   // 切换面板内浏览另一共享池（如 3p 池），不得改变实际会话模型！
   const beforeSess = api.getContextPreferencesState().activeSessionModelKey;
   api.selectQuotaPoolBrowseForTest('shared_3p_pool');
   const afterBrowseSess = api.getContextPreferencesState().activeSessionModelKey;
   assert.equal(afterBrowseSess, beforeSess);
-  assert.equal(h.elements.get('quota-badge-val').textContent, '45%');
+  assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 45%');
 
   // 当前会话切换到 Claude Opus 5.5，顶栏应立即跟随显示 0.1%（非 0% 耗尽），且面板切换到 Carbon 时显示无权限
   api.setContextLatestForTest(
@@ -756,7 +757,8 @@ test('顶栏入口顺序、独立弹窗锚点、防底裁切 maxHeight 与 Notic
   assert.equal(betweenBadgeAndSpeed.includes('badge-quota'), false, '上下文与速度必须紧邻，不能被额度入口隔开');
   assert.equal(tpl.includes('id="quota-usage-tip"'), false, 'v0.8.9 精简应移除冗余 quota-usage-tip 占位');
   assert.equal(tpl.includes('id="quota-basis-note"'), false, 'v0.8.9 精简应移除大段 quota-basis-note');
-  assert.ok(tpl.includes('id="quota-basis-help"'), '应保留 (?) 悬浮提示按钮替代静态大段说明');
+  assert.equal(tpl.includes('id="quota-basis-help"'), false, '已精简移除 (?) 悬浮提示按钮');
+  assert.equal(tpl.includes('id="quota-time-reset"'), false, '已精简移除额度时间重置卡');
 
   // 2. 验证纯 New/Beta 装饰角标不触发 Notice: New 占地，而真实警示意图保留
   const availNew = core.classifyModelQuotaAvailability({
@@ -840,16 +842,18 @@ test('刷新交互：原地 DOM 节点复用、不清空归零、220ms 平滑数
   const firstPoolCardBefore = listEl.children[0];
   const curBucketsBefore = h.elements.get('quota-cur-buckets');
   const firstRowBefore = curBucketsBefore.children[0];
+  const firstRowPctNode = firstRowBefore.children[0].children[1].children[0];
   const fillBefore = firstRowBefore.children[1].children[0];
   assert.equal(fillBefore.style.transform, 'scaleX(0.4506)');
-  assert.equal(h.elements.get('quota-badge-val').textContent, '45%');
+  assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 45%');
+  assert.equal(firstRowPctNode.textContent, '45%');
 
   // 1. 连点两次手动刷新 -> 严格合并只发 1 次 RPC，且请求中不归零/不删节点
   const reqBefore = h.quotaRequests.length;
   const rp1 = api.refreshQuotaForTest(true, { manual: true });
   const rp2 = api.refreshQuotaForTest(true, { manual: true });
   assert.equal(h.quotaRequests.length, reqBefore + 1);
-  assert.equal(h.elements.get('quota-badge-val').textContent, '45%');
+  assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 45%');
   assert.equal(h.elements.get('quota-pools-list').children[0], firstPoolCardBefore);
 
   // 返回新值 85% (从 45% 变 85%) -> 触发 220ms rAF 平滑数字过渡与 DOM 节点 100% 复用
@@ -879,7 +883,7 @@ test('刷新交互：原地 DOM 节点复用、不清空归零、220ms 平滑数
 
   // rAF 中途 (110ms) 处于 45% 和 85% 之间的中间数值，绝不从 0 重播
   h.stepRaf(110);
-  const midPct = parseInt(h.elements.get('quota-badge-val').textContent, 10);
+  const midPct = parseInt(firstRowPctNode.textContent, 10);
   assert.ok(midPct > 45 && midPct < 85, `平滑动画中点应落在 (45, 85)，实际为 ${midPct}%`);
 
   // 连续触发第二次手动刷新并回落到 60% -> 从当前 midPct 无缝过渡到 60%
@@ -905,7 +909,8 @@ test('刷新交互：原地 DOM 节点复用、不清空归零、220ms 平滑数
   await rp3;
   // 跑完 220ms 收官精准落到 60%
   h.stepRaf(230);
-  assert.equal(h.elements.get('quota-badge-val').textContent, '60%');
+  assert.equal(firstRowPctNode.textContent, '60%');
+  assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 60%');
 
   // 2. 手动刷新返回完全一致的数据 -> 不触发数字动画，展示轻量 "已更新" 提示
   const rp4 = api.refreshQuotaForTest(true, { manual: true });
@@ -983,7 +988,7 @@ test('刷新交互：原地 DOM 节点复用、不清空归零、220ms 平滑数
   });
   await rmReq;
   assert.equal(hReduced.getActiveRafCount(), 0);
-  assert.equal(hReduced.elements.get('quota-badge-val').textContent, '85%');
+  assert.equal(hReduced.elements.get('quota-badge-dual').children[0].textContent, '5h 85%');
   apiR.dispose();
 });
 
@@ -1235,8 +1240,7 @@ test('实机回归保护：暗黑宿主切浅色不继承黑背景且过滤纯�
   assert.equal(h.elements.get('quota-cur-alert').hidden, true);
 
   api.setContextLatestForTest({ model: 'GPT-OSS 120B (Medium)', modelId: 'MODEL_OPENAI_GPT_OSS_120B_MEDIUM', actual: 1000, budget: 128000 });
-  assert.equal(h.elements.get('quota-cur-alert').hidden, false);
-  assert.equal(h.elements.get('quota-cur-alert').textContent, 'Notice: GPT-OSS will be removed from Antigravity on November 18, 2026.');
+  assert.equal(h.elements.get('quota-cur-alert').hidden, true, '蓝色 Notice 横幅已精简移除，仅保留无权限告警');
 
   // 4. UI 展示回归：异常或过期校准不得渲染为“实耗差值校准”，缺失完整周期覆盖不误显虚构数字
   api.setContextLatestForTest(
@@ -1275,7 +1279,7 @@ test('实机回归保护：暗黑宿主切浅色不继承黑背景且过滤纯�
     userStatusRes,
     quotaSummaryRes
   }, nowMs);
-  assert.match(h.elements.get('quota-cur-est').textContent, /历史校准不可靠（检测到未采集消耗）/);
+  assert.match(h.elements.get('quota-cur-est').textContent, /^约剩余 451K Token$/);
   assert.doesNotMatch(h.elements.get('quota-cur-est').textContent, /实耗差值校准/);
 
   api.dispose();
@@ -1469,11 +1473,11 @@ test('手动刷新动效与防闪烁回归：按钮/时间文字不抽动、无�
   firstCardRef.setAttribute = (k, v) => { firstCardAttrWrites += 1; return origSetAttr(k, v); };
 
   // 4. 模拟刷新失败：保留现有旧值，横幅显示错误，不归零，且先前“已更新”反馈应自动收起
-  const beforeErrBadge = h.elements.get('quota-badge-val').textContent;
+  const beforeErrBadge = h.elements.get('quota-badge-dual').children[0].textContent;
   const pErr = api.refreshQuotaForTest(true, { manual: true });
   resolveNextRpc({ ok: false, error: '模拟超时' });
   await pErr;
-  assert.equal(h.elements.get('quota-badge-val').textContent, beforeErrBadge);
+  assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, beforeErrBadge);
   assert.equal(h.elements.get('quota-banner').hidden, false);
   assert.match(h.elements.get('quota-banner-text').textContent, /模拟超时/);
   assert.equal(fbEl.hidden, true);
@@ -1503,7 +1507,8 @@ test('手动刷新动效与防闪烁回归：按钮/时间文字不抽动、无�
   // 刚触发变化时，rAF 已排队且数值从原值向 88% 平滑推进
   assert.ok(h.getActiveRafCount() > 0, '数值变化时应启用 rAF 平滑数字插值而非硬切');
   h.stepRaf(250);
-  assert.equal(h.elements.get('quota-badge-val').textContent, '88%');
+  assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 88%');
+  assert.equal(h.elements.get('quota-cur-buckets').children[0].children[0].children[1].children[0].textContent, '88%');
 
   api.dispose();
 });
@@ -2049,7 +2054,7 @@ test('ELV-83 全矩阵回归：Carbon/Hydrogen/Sonnet 权限校验、同账号�
 
     // 3a. 顶栏与额度看板一致（Carbon 86%）
     assert.equal(h.elements.get('quota-badge-val').textContent, '86%');
-    assert.equal(h.elements.get('quota-cur-status').textContent, '正常可用');
+    assert.equal(api.getModelQuotaStateForTest().view.activeStatus, 'available');
     assert.equal(h.elements.get('quota-banner').hidden, true);
     assert.equal(h.elements.get('btn-quota-banner-restart').hidden, true);
 
@@ -2058,7 +2063,7 @@ test('ELV-83 全矩阵回归：Carbon/Hydrogen/Sonnet 权限校验、同账号�
     await api.refreshQuotaForTest(true);
     await h.flush();
     assert.equal(h.elements.get('quota-badge-val').textContent, '无权限');
-    assert.equal(h.elements.get('quota-cur-status').textContent, '权限不足');
+    assert.equal(api.getModelQuotaStateForTest().view.activeStatus, 'no_permission');
     assert.equal(h.elements.get('quota-banner').hidden, true, '版本已对齐且无待重启时，权限不足不得靠重启提示掩盖');
     assert.equal(h.elements.get('btn-quota-banner-restart').hidden, true);
 
@@ -2430,14 +2435,16 @@ test('Antigravity v2.33 合并 Gemini 池与 Gemini 4 Neon / Orchestrator (Neon)
       v233Configs
     );
     await h.flush();
-    assert.equal(h.elements.get('quota-badge-val').textContent, '81%');
+    assert.equal(h.elements.get('quota-badge-dual').hidden, false);
+    assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 95%');
+    assert.equal(h.elements.get('quota-badge-dual').children[1].textContent, '7d 81%');
   } finally {
     try { h.sandbox.__AGContextMeter.dispose(); } catch { }
   }
 });
 
 
-test('共享额度池随 5h/weekly 窗口切换同步更新状态与手动刷新排队强制执行', async () => {
+test('共享额度池固定双显 5h/7d（忽略切窗）与手动刷新排队强制执行', async () => {
   const nowIso = '2026-11-15T00:44:00Z';
   const nowMs = Date.parse(nowIso);
   const future5hIso = '2026-11-15T05:00:00Z';
@@ -2445,7 +2452,7 @@ test('共享额度池随 5h/weekly 窗口切换同步更新状态与手动刷新
   const argonResetIso = '2026-11-21T11:48:00Z';
   const { userStatusRes, quotaSummaryRes } = buildRealistic2321Fixtures(nowIso, future5hIso, futureWeekIso, argonResetIso);
 
-  // 让 Gemini Main 5h=5% (low) 但 weekly=80% (available)，验证切换窗口模式时 pool.status 随 pb 同步变化
+  // 让 Gemini Main 5h=5% (low) 但 weekly=80% (available)，验证双显固定输出 5h/7d 且忽略窗口切换
   userStatusRes.userStatus.cascadeModelConfigData.clientModelConfigs[0].quotaInfo.remainingFraction = 0.05;
   quotaSummaryRes.response.groups[0].buckets[0].remainingFraction = 0.05;
   quotaSummaryRes.response.groups[0].buckets[1].remainingFraction = 0.80;
@@ -2489,18 +2496,16 @@ test('共享额度池随 5h/weekly 窗口切换同步更新状态与手动刷新
     });
     await Promise.all([silentPromise, manualPromise]);
 
-    // 验证 5h -> weekly 切换时 shared_gemini_main 的 pool.status 跟随 pb 更新（low -> available）
+    // 顶栏已固定同时显示 5h 与 7d，调用 setQuotaBadgeWindowMode 保持 both 模式
     api.setQuotaBadgeWindowMode('5h', { persist: false });
-    const view5h = api.getModelQuotaStateForTest(nowMs).view;
-    const pool5h = view5h.pools.find(p => p.poolKey === 'shared_gemini_main');
-    assert.equal(pool5h.status, 'low');
-    assert.equal(pool5h.percentText, '5%');
-
     api.setQuotaBadgeWindowMode('weekly', { persist: false });
-    const viewWeekly = api.getModelQuotaStateForTest(nowMs).view;
-    const poolWeekly = viewWeekly.pools.find(p => p.poolKey === 'shared_gemini_main');
-    assert.equal(poolWeekly.percentText, '80%');
-    assert.equal(poolWeekly.status, 'available');
+    const viewBoth = api.getModelQuotaStateForTest(nowMs).view;
+    const poolBoth = viewBoth.pools.find(p => p.poolKey === 'shared_gemini_main');
+    assert.equal(poolBoth.status, 'low');
+    assert.equal(viewBoth.badge.dualBuckets?.[0]?.text, '5h 5%');
+    assert.equal(viewBoth.badge.dualBuckets?.[1]?.text, '7d 80%');
+    assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 5%');
+    assert.equal(h.elements.get('quota-badge-dual').children[1].textContent, '7d 80%');
   } finally {
     try { h.sandbox.__AGContextMeter.dispose(); } catch { }
   }
@@ -2948,57 +2953,27 @@ test('额度消耗节奏 UI：双轨20格渲染、分层紧凑与展开、顶栏
     nowMs
   }, nowMs);
 
-  // 1. 校验 65%/75% 5h(偏快 -10%) 与 59%/96% Weekly(透支 -37%) 双轨 20 格、小数格、下轨游标与差值带
+  // 1. 校验 65% 5h 与 59% Weekly 20 格进度条与小数格，且精简移除了窗口节奏下轨与顶栏节奏徽标
   const curBuckets = h.elements.get('quota-cur-buckets');
   assert.equal(curBuckets.children.length, 2);
 
   const row5h = curBuckets.children[0];
-  assert.equal(row5h.getAttribute('data-pace-tier'), '3');
+  assert.equal(row5h.children.length, 3, '窗口行仅保留标题、20格条与估算行，已精简移除节奏下轨');
+  assert.equal(row5h.children[2].className, 'quota-bucket-est');
   const segs5h = row5h.children[1].children[2];
   assert.equal(segs5h.children.length, 20);
   assert.equal(segs5h.children[12].children[0].style.width, '100%');
   assert.equal(segs5h.children[13].children[0].style.width, '0%');
-  const paceWrap5h = row5h.children[2];
-  assert.equal(paceWrap5h.hidden, false);
-  assert.equal(paceWrap5h.getAttribute('data-pace-tier'), '3');
-  assert.equal(paceWrap5h.children[0].children[1].hidden, false, '5h 偏快应展示差值高亮区段');
-  assert.match(paceWrap5h.children[1].children[1].textContent, /偏快\s*-10%/);
 
   const row7d = curBuckets.children[1];
-  assert.equal(row7d.getAttribute('data-pace-tier'), '3', '59%/96% (-37pp) 在新阈值下为 3 档橙色偏快');
+  assert.equal(row7d.children.length, 3, '7d 窗口行已精简移除节奏下轨 .quota-pace-wrap');
+  assert.equal(row7d.children[2].className, 'quota-bucket-est');
   const segs7d = row7d.children[1].children[2];
   assert.equal(segs7d.children[10].children[0].style.width, '100%');
   assert.equal(segs7d.children[11].children[0].style.width, '80.0%', '59% 第 12 格应按 80% 实际比例填充');
   assert.equal(segs7d.children[12].children[0].style.width, '0%');
-  const paceWrap7d = row7d.children[2];
-  assert.equal(paceWrap7d.hidden, false);
-  assert.equal(paceWrap7d.getAttribute('data-pace-tier'), '3');
-  assert.equal(paceWrap7d.children[0].children[1].hidden, false, '偏快应展示差值高亮区段');
-  assert.match(paceWrap7d.children[1].children[0].textContent, /96%/, '剩余时间文案应统一整数百分比');
-  assert.equal(paceWrap7d.children[0].children[2].style.left, '96.00%', '时间刻线游标仍按真实精度定位');
-  assert.match(paceWrap7d.children[1].children[1].textContent, /偏快\s*-37%/);
 
-  // 1b. 验证 2 档轻微落后 (58% 额度 / 60% 余时 -> delta = -2%) 也显示差值高亮区段
-  const tier2Summary = JSON.parse(JSON.stringify(quotaSummaryRes));
-  tier2Summary.response.groups[0].buckets[0] = {
-    bucketId: 'gem-5h',
-    window: '5h',
-    remainingFraction: 0.58,
-    resetTime: new Date(nowMs + Math.round(0.60 * 5 * 3600000)).toISOString()
-  };
-  api.setQuotaSnapshotForTest({
-    accountScopeKey: 'acct_pace_ui',
-    userStatusRes,
-    quotaSummaryRes: tier2Summary,
-    fetchedAtMs: nowMs + 100,
-    nowMs
-  }, nowMs);
-  const tier2Row = h.elements.get('quota-cur-buckets').children[0];
-  assert.equal(tier2Row.getAttribute('data-pace-tier'), '2');
-  assert.equal(tier2Row.children[2].children[0].children[1].hidden, false, '2 档轻微落后时也应标出差值高亮区段');
-  assert.equal(tier2Row.children[2].children[0].children[1].getAttribute('data-pace-tier'), '2');
-
-  // 还原主验证快照 (65%/75% 偏快 与 59%/96% 偏快) 并加测 Claude 池 0% 空条与单份主池双轨
+  // 还原主验证快照并加测 Claude 池 0% 空条与单份主池
   const zeroCompactSummary = JSON.parse(JSON.stringify(quotaSummaryRes));
   zeroCompactSummary.response.groups[1].buckets[0] = {
     bucketId: '3p-5h',
@@ -3014,11 +2989,10 @@ test('额度消耗节奏 UI：双轨20格渲染、分层紧凑与展开、顶栏
     nowMs
   }, nowMs);
 
-  // 2. 分层展示做减法：当前池仅在 #quota-current-card 唯一呈现并自带节奏标签与模型芯片，#quota-pools-list 仅列其余池
-  const curPacePill = h.elements.get('quota-cur-pace-pill');
+  // 2. 分层展示做减法：当前池仅在 #quota-current-card 唯一呈现并自带模型芯片，#quota-pools-list 仅列其余池
+  const tplSrc = fs.readFileSync(path.join(__dirname, 'src/renderer/template.html'), 'utf8');
+  assert.equal(tplSrc.includes('id="quota-cur-pace-pill"'), false, '已精简移除 #quota-cur-pace-pill');
   const curChips = h.elements.get('quota-cur-models-chips');
-  assert.equal(curPacePill.hidden, false);
-  assert.match(curPacePill.textContent, /节奏.*偏快/);
   assert.equal(curChips.hidden, false);
   assert.ok(curChips.children.some(ch => String(ch.textContent || '').includes('Gemini 4 Hydrogen') || (ch.children || []).some(sub => String(sub.textContent || '').includes('Gemini 4 Hydrogen'))));
 
@@ -3100,13 +3074,17 @@ test('额度消耗节奏 UI：双轨20格渲染、分层紧凑与展开、顶栏
   assert.equal(csbNarrow.altWarnHidden, false);
   h.sandbox.window.innerWidth = 1280;
 
-  // 补充任务 A: 底栏额度项首帧直达额度看板，二次点击关闭
+  // 补充任务 A: 底栏额度项与顶部额度圆环点击直达额度看板，二次点击关闭
   h.elements.get('panel-quota').hidden = true;
   h.elements.get('csb-group-quota').click();
   assert.equal(h.elements.get('panel-quota').hidden, false, '补充任务 A: 点击底栏额度项直达模型额度看板');
   h.elements.get('csb-group-quota').click();
   assert.equal(h.elements.get('panel-quota').hidden, true, '二次点击底栏额度项关闭模型额度看板');
   const quotaBadge = h.elements.get('badge-quota');
+  quotaBadge.dispatchEvent({ type: 'click', target: quotaBadge, detail: 1 });
+  assert.equal(h.elements.get('panel-quota').hidden, false, '左键点击顶部额度圆环直接打开额度看板');
+  quotaBadge.dispatchEvent({ type: 'click', target: quotaBadge, detail: 1 });
+  assert.equal(h.elements.get('panel-quota').hidden, true, '再次左键点击顶部额度圆环关闭额度看板');
   quotaBadge.dispatchEvent({ type: 'click', target: quotaBadge, detail: 0 });
   assert.equal(h.elements.get('panel-quota').hidden, false, '键盘激活顶部额度圆环可打开额度看板');
   const chkComposerQuota = h.elements.get('chk-show-composer-quota');
@@ -3132,7 +3110,7 @@ test('额度消耗节奏 UI：双轨20格渲染、分层紧凑与展开、顶栏
     fs.rmSync(tmpSettingsDir, { recursive: true, force: true });
   }
 
-  // 5. 极小非零(<1格)、0% 已耗尽、缺重置时间及未知周期、无权限与异常态 UI 静默隐藏
+  // 5. 极小非零(<1格)、0% 已耗尽、缺重置时间及未知周期 UI 20 格渲染
   const edgeSummary = {
     response: {
       groups: [
@@ -3161,19 +3139,12 @@ test('额度消耗节奏 UI：双轨20格渲染、分层紧凑与展开、顶栏
   assert.equal(edgeRows.length, 4);
   // 极小非零 0.134% 第1格透亮兜底 opacity=0.25
   assert.equal(edgeRows[0].children[1].children[2].children[0].children[0].style.opacity, '0.25');
-  assert.equal(edgeRows[0].children[2].hidden, false);
-  // 0% 耗尽强制4档透支且 20 格全 0%
-  assert.equal(edgeRows[1].getAttribute('data-pace-tier'), '4');
+  // 0% 耗尽 20 格全 0%
   assert.equal(edgeRows[1].children[1].children[2].children[0].children[0].style.width, '0%');
-  assert.match(edgeRows[1].children[2].children[1].children[1].textContent, /透支.*耗尽/);
-  // 缺重置时间与未知周期静默隐藏节奏轨，保留常规 20 格比例显示
-  assert.equal(edgeRows[2].getAttribute('data-pace-tier'), null);
-  assert.equal(edgeRows[2].children[2].hidden, true);
+  // 缺重置时间仍保留常规 20 格比例显示
   assert.equal(edgeRows[2].children[1].children[2].hidden, false);
-  assert.equal(edgeRows[3].getAttribute('data-pace-tier'), null);
-  assert.equal(edgeRows[3].children[2].hidden, true);
 
-  // 数据过期时整体隐藏顶栏时间刻点与所有窗口节奏轨
+  // 数据过期时整体隐藏顶栏时间刻点
   api.setQuotaSnapshotForTest({
     accountScopeKey: 'acct_pace_ui',
     error: 'stale timeout',
@@ -3183,7 +3154,6 @@ test('额度消耗节奏 UI：双轨20格渲染、分层紧凑与展开、顶栏
     nowMs
   }, nowMs);
   assert.equal(h.elements.get('quota-ring-pace-dot').hidden, true, '数据过期/异常时应隐藏顶栏时间刻点');
-  assert.equal(h.elements.get('quota-cur-buckets').children[0].children[2].hidden, true, '数据过期/异常时应隐藏节奏下轨');
 
   api.dispose();
 });
@@ -3223,7 +3193,8 @@ test('v0.9.0-beta.1 同快照额度百分比在顶栏、双轨卡与输入框摘
       }
     };
     api.setQuotaSnapshotForTest({ accountScopeKey: 'acct_same_snap', userStatusRes, quotaSummaryRes: snapReal, fetchedAtMs: nowMs, nowMs }, nowMs);
-    assert.equal(h.elements.get('quota-badge-val').textContent, '6%');
+    assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 6%');
+    assert.equal(h.elements.get('quota-badge-dual').children[1].textContent, '7d 73%');
     assert.equal(api.getComposerQuotaSummaryStateForTest(nowMs).win5hText, '5h 6%');
     assert.equal(h.elements.get('quota-cur-buckets').children[0].children[0].children[1].children[0].textContent, '6%');
 
@@ -3349,7 +3320,8 @@ test('PR #74: 带前缀模型选择器、Orchestrator/Worker 身份、分屏聚�
     assert.equal(syncedRight.activeSessionEffort, 'XHigh');
     assert.equal(syncedRight.activeSessionProductKey, 'product:google:gemini-4-neon');
     assert.equal(syncedRight.activeSessionEffortUnknown, false);
-    assert.equal(h.elements.get('quota-badge-val').textContent, '78%');
+    assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 78%');
+    assert.equal(h.elements.get('quota-badge-dual').children[1].textContent, '7d 91%');
     assert.equal(api.getComposerQuotaSummaryStateForTest(nowMs).win5hText, '5h 78%');
 
     // 2. Orchestrator (Carbon) & Orchestrator (Argon) 各自命中独立池与 41% / 92% 读数
@@ -3367,7 +3339,7 @@ test('PR #74: 带前缀模型选择器、Orchestrator/Worker 身份、分屏聚�
     activeTriggerTextRight = 'Worker · Gemini 4 Hydrogen (Orchestrator)';
     const syncedWorker = api.syncContextModelSelectionForTest(nowMs);
     assert.equal(syncedWorker.activeSessionModelRole, 'worker');
-    assert.equal(h.elements.get('quota-badge-val').textContent, '78%');
+    assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 78%');
 
     // 4. 名字已知但档位未知时标记 activeSessionEffortUnknown，且绝不从配置数组偷取其他成员档位
     activeTriggerTextRight = 'Orchestrator · Gemini 4 Neon';
@@ -3398,7 +3370,7 @@ test('PR #74: 带前缀模型选择器、Orchestrator/Worker 身份、分屏聚�
     assert.equal(vUnknownBoth.badge.dualBuckets, null);
     assert.equal(vUnknownBoth.badge.fraction, null);
 
-    // 6. 切回左侧聚焦分屏应立即恢复左窗格 Gemini 4 Hydrogen (Low) 并支持 dual/auto 切换
+    // 6. 切回左侧聚焦分屏应立即恢复左窗格 Gemini 4 Hydrogen (Low) 并固定双显 5h/7d
     focusedPane = 'left';
     const syncedLeft = api.syncContextModelSelectionForTest(nowMs);
     assert.equal(syncedLeft.activeSessionModelUnknown, false);
@@ -3406,7 +3378,7 @@ test('PR #74: 带前缀模型选择器、Orchestrator/Worker 身份、分屏聚�
     const vLeftBoth = api.getModelQuotaStateForTest(nowMs).view;
     assert.equal(vLeftBoth.badge.dualBuckets?.[0]?.text, '5h 78%');
     api.setQuotaBadgeWindowMode?.('auto');
-    assert.equal(h.elements.get('quota-badge-val').textContent, '78%');
+    assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 78%');
   } finally {
     api.dispose();
   }

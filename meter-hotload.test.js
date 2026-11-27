@@ -1310,7 +1310,7 @@ test('热加载 12：build-renderer 检测到 truncated for diff preview 时立�
     for (const f of [
       'styles.css', 'template.html', 'colors.js', 'i18n.js',
       'dashboard-grid.js', 'context-settings-ui.js', 'host-settings.js',
-      'trend-pulse.js', 'cross-session-insights.js', 'heatmap.js'
+      'heatmap.js'
     ]) {
       fs.copyFileSync(path.join(__dirname, 'src', 'renderer', f), path.join(tmpSrc, f));
     }

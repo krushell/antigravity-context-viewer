@@ -140,7 +140,7 @@
     buildContextTrendSeries
   } = (globalThis.__AGContextMeterCore || {});
   const VALID_DOCK_POSITIONS = ['flow', 'compact', 'aux', 'page'];
-  const VALID_QUOTA_WINDOW_MODES = ['auto', '5h', 'weekly', 'both'];
+  const VALID_QUOTA_WINDOW_MODES = ['both'];
   const VALID_QUICK_MENU_STYLES = ['topbar', 'bottombar', 'classic'];
   const RADIAL_STAGGER_MS = 34;
   const RADIAL_R_REST_180 = 92;
@@ -162,7 +162,7 @@
 
   function normalizeDefaultViewPrefs(raw, fallbackHeatView = null) {
     const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    const validHeat = new Set(['daily', 'weekly', 'monthly', 'yearly', 'cum']);
+    const validHeat = new Set(['daily', 'weekly', 'monthly']);
     const fbHeat = (typeof fallbackHeatView === 'string' && validHeat.has(fallbackHeatView))
       ? fallbackHeatView
       : DEFAULT_VIEW_PREFS_FALLBACK.heatView;
@@ -259,12 +259,7 @@
   })();
   const auxSavedPanelScrolls = new Map();
   let auxHiddenHostNodes = new Set();
-  let quotaBadgeWindowMode = (() => {
-    try {
-      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_quota_badge_window_mode') : null;
-      return VALID_QUOTA_WINDOW_MODES.includes(saved) ? saved : 'auto';
-    } catch { return 'auto'; }
-  })();
+  let quotaBadgeWindowMode = 'both';
   // 旧单选仅作为迁移输入保留，运行期真实状态由顶栏/底栏两个独立布尔开关承载
   let legacyQuickMenuStyle = (() => {
     try {
@@ -604,7 +599,6 @@
     :host([data-marketplace-active="true"]) #panel-quota,
     :host([data-marketplace-active="true"]) #overflow-menu,
     :host([data-marketplace-active="true"]) #ctx-radial-layer,
-    :host([data-marketplace-active="true"]) #context-tooltip,
     :host([data-marketplace-active="true"]) #token-five-line-card,
     :host([data-marketplace-active="true"]) #dock-aux-context-bar,
     :host([data-marketplace-active="true"]) #update-popover,
@@ -1229,29 +1223,6 @@
       font-weight: 500;
     }
 
-    .quota-help-btn {
-      width: 16px;
-      height: 16px;
-      padding: 0;
-      border-radius: 999px;
-      font-size: 10px;
-      font-weight: 700;
-      border: 1px solid var(--ag-border-card);
-      background: transparent;
-      color: var(--ag-text-muted);
-      cursor: help;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .quota-help-btn:hover,
-    .quota-help-btn:focus-visible {
-      color: var(--ag-text-primary);
-      border-color: var(--ag-border-subtle);
-    }
-
     :host([data-layout="compact"]) #badge-quota {
       padding: 0 4px 0 3px;
       gap: 2.5px;
@@ -1642,65 +1613,6 @@
     :host([data-layout="minimal"]) #badge-overflow,
     :host([data-layout="ring-only"]) #badge-overflow {
       display: inline-flex !important;
-    }
-
-    /* 上下文悬停信息气泡（严格还原参考图三层结构） */
-    #context-tooltip {
-      position: fixed;
-      top: 0;
-      left: 0;
-      z-index: 2147483600;
-      min-width: 166px;
-      max-width: 268px;
-      padding: 9px 13px;
-      border-radius: 10px;
-      border: 1px solid var(--ag-float-border);
-      background: var(--ag-float-bg);
-      color: var(--ag-text-primary);
-      box-shadow: var(--ag-float-shadow);
-      pointer-events: none;
-      opacity: 0;
-      visibility: hidden;
-      transform: translateY(2px);
-      transition: opacity .12s ease, transform .12s ease, visibility .12s ease;
-      font-variant-numeric: tabular-nums;
-    }
-
-    #context-tooltip[data-visible="true"] {
-      opacity: 1;
-      visibility: visible;
-      transform: none;
-    }
-
-    .ctx-tip-title {
-      font-size: 12px;
-      line-height: 1.35;
-      font-weight: 500;
-      color: var(--ag-text-muted);
-      margin-bottom: 2px;
-    }
-
-    .ctx-tip-pct {
-      font-size: 13px;
-      line-height: 1.38;
-      font-weight: 600;
-      color: var(--ag-custom-context-text, var(--ag-context-text-default));
-    }
-
-    :host([data-occupancy="warn"]) .ctx-tip-pct {
-      color: var(--ag-ring-warn);
-    }
-
-    :host([data-occupancy="danger"]) .ctx-tip-pct {
-      color: var(--ag-ring-danger);
-    }
-
-    .ctx-tip-detail {
-      font-size: 12.5px;
-      line-height: 1.38;
-      font-weight: 500;
-      color: var(--ag-custom-context-text, var(--ag-text-secondary));
-      margin-top: 1px;
     }
 
     /* 紧凑面板切换选择器（覆盖触发按钮与菜单空隙防误关） */
@@ -2980,7 +2892,7 @@
 
     .quota-times-grid {
       display: grid;
-      grid-template-columns: minmax(0, 0.9fr) minmax(0, 0.92fr) minmax(0, 1.33fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
       margin-bottom: 9px;
     }
@@ -3028,12 +2940,6 @@
       white-space: nowrap
     }
 
-    .quota-cur-pool-sub {
-      font-size: 10.5px;
-      color: var(--ag-text-muted);
-      margin-top: 2px
-    }
-
     .quota-cur-est {
       font-size: 10.5px;
       color: var(--ag-text-secondary);
@@ -3050,11 +2956,6 @@
       background: rgba(168, 85, 247, 0.1);
       border: 1px solid rgba(168, 85, 247, 0.28);
       color: var(--ag-text-secondary);
-    }
-
-    .quota-cur-alert[data-kind="notice"] {
-      background: rgba(24, 144, 255, 0.08);
-      border-color: rgba(24, 144, 255, 0.26)
     }
 
     .quota-buckets-list {
@@ -3271,187 +3172,6 @@
     .quota-bucket-row[data-pace-tier="4"] .quota-mini-ring-fill {
       --quota-seg-color: var(--ag-pace-4);
       stroke: var(--ag-pace-4)
-    }
-
-    .quota-pace-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      margin-top: 2px
-    }
-
-    .quota-pace-wrap[hidden] {
-      display: none !important
-    }
-
-    .quota-pace-track {
-      position: relative;
-      width: 100%;
-      height: 4px;
-      border-radius: 999px;
-      background: var(--ag-track-bg);
-      overflow: visible
-    }
-
-    .quota-pace-time-fill {
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.34);
-      transition: width .18s ease, background-color .18s ease
-    }
-
-    .quota-pace-wrap[data-pace-tier="1"] .quota-pace-time-fill {
-      background: rgba(34, 197, 94, 0.35)
-    }
-
-    .quota-pace-wrap[data-pace-tier="2"] .quota-pace-time-fill {
-      background: rgba(52, 211, 153, 0.35)
-    }
-
-    .quota-pace-wrap[data-pace-tier="3"] .quota-pace-time-fill {
-      background: rgba(245, 158, 11, 0.22)
-    }
-
-    .quota-pace-wrap[data-pace-tier="4"] .quota-pace-time-fill {
-      background: rgba(239, 68, 68, 0.22)
-    }
-
-    .quota-pace-gap {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      border-radius: 999px;
-      pointer-events: none
-    }
-
-    .quota-pace-gap[hidden] {
-      display: none !important
-    }
-
-    .quota-pace-gap[data-pace-tier="2"] {
-      background: rgba(52, 211, 153, 0.42)
-    }
-
-    .quota-pace-gap[data-pace-tier="3"] {
-      background: rgba(245, 158, 11, 0.52)
-    }
-
-    .quota-pace-gap[data-pace-tier="4"] {
-      background: rgba(239, 68, 68, 0.56)
-    }
-
-    .quota-pace-tick {
-      position: absolute;
-      top: 50%;
-      width: 2px;
-      height: 10px;
-      border-radius: 1px;
-      background: #ffffff;
-      box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.65);
-      transform: translate(-50%, -50%);
-      z-index: 2;
-      pointer-events: none;
-      transition: left .18s ease
-    }
-
-    :host([data-theme="light"]) .quota-pace-tick,
-    :host([data-panel-tone="light"]) .quota-pace-tick {
-      background: #0f172a;
-      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85)
-    }
-
-    .quota-pace-wrap[data-pace-tier="4"] .quota-pace-tick {
-      box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.75)
-    }
-
-    .quota-pace-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
-      font-size: 9.5px;
-      line-height: 1.25;
-      font-variant-numeric: tabular-nums
-    }
-
-    .quota-pace-time-text {
-      color: var(--ag-text-muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis
-    }
-
-    .quota-pace-tier-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding: 1px 6px;
-      border-radius: 999px;
-      font-size: 9.5px;
-      font-weight: 600;
-      line-height: 1.2;
-      border: 1px solid transparent;
-      white-space: nowrap;
-      flex-shrink: 0
-    }
-
-    .quota-pace-tier-pill[hidden] {
-      display: none !important
-    }
-
-    .quota-pace-tier-pill[data-pace-tier="1"] {
-      color: #4ade80;
-      background: rgba(34, 197, 94, 0.12);
-      border-color: rgba(34, 197, 94, 0.26)
-    }
-
-    .quota-pace-tier-pill[data-pace-tier="2"] {
-      color: #34d399;
-      background: rgba(52, 211, 153, 0.11);
-      border-color: rgba(52, 211, 153, 0.24)
-    }
-
-    .quota-pace-tier-pill[data-pace-tier="3"] {
-      color: #fbbf24;
-      background: rgba(245, 158, 11, 0.12);
-      border-color: rgba(245, 158, 11, 0.28)
-    }
-
-    .quota-pace-tier-pill[data-pace-tier="4"] {
-      color: #f87171;
-      background: rgba(239, 68, 68, 0.13);
-      border-color: rgba(239, 68, 68, 0.3)
-    }
-
-    :host([data-theme="light"]) .quota-pace-tier-pill[data-pace-tier="1"],
-    :host([data-panel-tone="light"]) .quota-pace-tier-pill[data-pace-tier="1"] {
-      color: #15803d;
-      background: #dcfce7;
-      border-color: #86efac
-    }
-
-    :host([data-theme="light"]) .quota-pace-tier-pill[data-pace-tier="2"],
-    :host([data-panel-tone="light"]) .quota-pace-tier-pill[data-pace-tier="2"] {
-      color: #047857;
-      background: #d1fae5;
-      border-color: #6ee7b7
-    }
-
-    :host([data-theme="light"]) .quota-pace-tier-pill[data-pace-tier="3"],
-    :host([data-panel-tone="light"]) .quota-pace-tier-pill[data-pace-tier="3"] {
-      color: #b45309;
-      background: #fef3c7;
-      border-color: #fcd34d
-    }
-
-    :host([data-theme="light"]) .quota-pace-tier-pill[data-pace-tier="4"],
-    :host([data-panel-tone="light"]) .quota-pace-tier-pill[data-pace-tier="4"] {
-      color: #b91c1c;
-      background: #fee2e2;
-      border-color: #fca5a5
     }
 
     .quota-bar-charge-stage {
@@ -4301,7 +4021,7 @@
 
     .token-stat-cards {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 8px
     }
 
@@ -8399,8 +8119,6 @@
       .quota-ring-pace-dot,
       .quota-mini-ring-fill,
       .quota-seg-fill,
-      .quota-pace-time-fill,
-      .quota-pace-tick,
       .quota-compact-fill,
       .ctx-quota-ring-fill,
       .ctx-model-quota-chip,
@@ -8411,7 +8129,6 @@
       .quota-refresh-icon,
       .key-bar-fill,
       .ag-panel,
-      #context-tooltip,
       .heat-cell,
       .w-bar-fill,
       .latest-call-body,
@@ -12492,187 +12209,6 @@
       border-top: 1px dashed var(--ctx-ck-border);
     }
 
-    /* 全景脉冲趋势三行速览 */
-    #pane-ctx-session .ctx-trend-widget-body {
-      gap: 8px;
-    }
-
-    #pane-ctx-session .ctx-trend-widget-body .ctx-trend-card {
-      border: none;
-      padding: 0;
-      background: transparent;
-    }
-
-    #pane-ctx-session .ctx-trend-step-quickbar {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 3px;
-      padding: 6px 8px;
-      border-radius: 7px;
-      background: var(--ctx-ck-sub);
-      border: 1px solid var(--ctx-ck-border);
-      font-size: 10.5px;
-    }
-
-    #pane-ctx-session .ctx-trend-quick-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      padding: 2px 4px;
-      border-radius: 4px;
-    }
-
-    #pane-ctx-session .ctx-trend-quick-row:hover {
-      background: rgba(192, 132, 252, 0.10);
-    }
-
-    #pane-ctx-session .ctx-trend-quick-k {
-      color: var(--ctx-ck-subtext);
-      flex-shrink: 0;
-      font-weight: 600;
-      min-width: 58px;
-    }
-
-    #pane-ctx-session .ctx-trend-quick-v {
-      color: var(--ctx-ck-text);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      flex: 1;
-    }
-
-    /* 跨会话全局洞察大盘 (#tokens-main-view) */
-    .csi-section {
-      margin-top: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .csi-hdr {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .csi-hdr-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .csi-title {
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--ag-text-primary);
-    }
-
-    .csi-date-pill {
-      font-size: 10.5px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(168, 85, 247, 0.16);
-      border: 1px solid rgba(192, 132, 252, 0.40);
-      color: var(--ag-text-primary);
-    }
-
-    .csi-7d-card,
-    .csi-board-card,
-    .csi-archive-card {
-      background: var(--ag-bg-card);
-      border: 1px solid var(--ag-border-card);
-      border-radius: 8px;
-      padding: 8px 10px;
-    }
-
-    .csi-subhdr {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--ag-text-secondary);
-      margin-bottom: 6px;
-    }
-
-    .csi-7d-chart-svg {
-      width: 100%;
-      height: auto;
-      display: block;
-    }
-
-    .csi-boards-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-    }
-
-    @media (max-width: 680px) {
-      .csi-boards-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .csi-board-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 10.5px;
-      padding: 3px 0;
-      border-bottom: 1px dashed var(--ag-border-subtle);
-    }
-
-    .csi-board-row:last-child {
-      border-bottom: none;
-    }
-
-    .csi-archives-toolbar {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 8px;
-    }
-
-    .csi-workspace-filters {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
-
-    .csi-archive-list {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-    }
-
-    @media (max-width: 680px) {
-      .csi-archive-list {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .csi-archive-card {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    .csi-archive-bar {
-      height: 5px;
-      border-radius: 999px;
-      background: var(--ag-track-bg);
-      overflow: hidden;
-      display: flex;
-    }
-
-    .heat-cell.is-day-filtered {
-      outline: 2px solid #C084FC;
-      outline-offset: 1px;
-    }
-
     /* 宿主设置独立工作区适配 */
     .ctx-settings-fallback-banner {
       display: flex;
@@ -12740,8 +12276,7 @@
 
   <!-- 顶部基本单元 0: 模型额度圆环入口（工具组最左侧） -->
 <button id="badge-quota" class="ag-unit ag-unit-quota" type="button" aria-label="模型剩余额度与重置状态"
-  data-i18n-aria="badge.quota.aria" aria-expanded="false" data-quota-state="unknown" title="模型额度看板"
-  data-i18n-title="quota.panel.aria">
+  data-i18n-aria="badge.quota.aria" aria-expanded="false" data-quota-state="unknown">
   <svg id="quota-ring-svg" class="quota-ring-svg" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
     <circle id="quota-ring-track" class="quota-ring-track" cx="9" cy="9" r="6.5" fill="none" stroke-width="2.1">
     </circle>
@@ -12758,7 +12293,7 @@
 
 <!-- 顶部基本单元 1: 上下文小圆环（与速度入口紧邻） -->
 <button id="badge" class="ag-unit ag-unit-ring" type="button" aria-label="会话与上下文统计" data-i18n-aria="badge.aria"
-  aria-describedby="context-tooltip" aria-expanded="false">
+  aria-expanded="false">
   <span class="ag-ring-morph-wrap">
     <svg id="ring-svg" class="ring-svg" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
       <circle id="ring-track" class="ring-track" cx="9" cy="9" r="6.5" fill="none" stroke-width="2.1"></circle>
@@ -12831,16 +12366,7 @@
   <span data-i18n="settings.dock.exitPage">返回聊天</span>
 </button>
 
-
-
-<!-- 上下文圆环悬停/聚焦信息气泡（参考图三层结构） -->
-<div id="context-tooltip" role="tooltip" data-visible="false" data-placement="bottom">
-  <div id="ctx-tip-title" class="ctx-tip-title" data-i18n="tip.title.default">上下文窗口：</div>
-  <div id="ctx-tip-pct" class="ctx-tip-pct" data-i18n="tip.pct.notReady">数据尚未就绪</div>
-  <div id="ctx-tip-detail" class="ctx-tip-detail" data-i18n="tip.detail.loading">正在读取当前会话上下文用量…</div>
-</div>
-
-<!-- 紧凑面板切换选择器（悬停圆形入口或点击省略号展开） -->
+<!-- 紧凑面板切换选择器（点击省略号或边缘唤醒按钮展开） -->
 <div id="overflow-menu" hidden role="menu" aria-label="切换统计面板" data-i18n-aria="overflow.panelSwitcherAria">
   <button id="overflow-quota-btn" class="overflow-item" type="button" role="menuitem" data-picker-target="quota">
     <span class="overflow-item-label"><span class="overflow-item-dot" aria-hidden="true"></span><span>◔</span><span
@@ -13114,7 +12640,6 @@
               </div>
               <div class="ctx-ov-meta-row">
                 <span id="ctx-ov-model" class="ctx-ov-model-badge">—</span>
-                <span id="ctx-ov-turn-step" class="ctx-ov-meta-pill">—</span>
               </div>
               <div id="ctx-ov-pinned-banner" class="ctx-ov-pinned-banner" hidden></div>
 
@@ -13124,67 +12649,8 @@
                   <span class="ctx-ov-hero-slash">/</span>
                   <span id="key-limit" class="ctx-ov-hero-limit">—</span>
                 </div>
-                <div class="ctx-ov-hero-side">
-                  <span id="ctx-ov-pct-summary" class="ctx-ov-hero-pct">—</span>
-                  <span id="key-remaining" class="ctx-ov-hero-rem">—</span>
-                </div>
               </div>
-              <div id="ctx-ov-limit-source" class="ctx-ov-limit-source" hidden></div>
             </section>
-
-            <section id="key-summary" class="ctx-dual-section ctx-bento-r2-left">
-              <div class="key-header" style="gap:6px;flex-wrap:wrap">
-                <span class="key-title" data-i18n="session.dual.title">上下文组成与双轨结构</span>
-                <span id="ctx-comp-ratio-pill" class="ctx-ov-meta-pill">—</span>
-                <span id="ctx-comp-basis-pill" class="ctx-trend-basis-badge" data-basis="empty">—</span>
-                <div class="ctx-segmented ctx-subtrack-switcher" role="group" aria-label="Subtrack View">
-                  <button id="ctx-subtrack-mode-comp" class="ctx-seg-btn active" type="button" data-subtrack="comp"
-                    aria-pressed="true" data-i18n="session.dual.subModeComp">已用构成 100%</button>
-                  <button id="ctx-subtrack-mode-cache" class="ctx-seg-btn" type="button" data-subtrack="cache"
-                    aria-pressed="false" data-i18n="session.dual.subModeCache">缓存结构</button>
-                </div>
-              </div>
-              <div id="ctx-main-track" class="ctx-main-track key-bar-track">
-                <div id="ctx-main-warn-zone" class="ctx-track-zone-warn" aria-hidden="true"></div>
-                <div id="ctx-main-crit-zone" class="ctx-track-zone-crit" aria-hidden="true"></div>
-                <div id="key-bar-fill" class="key-bar-fill"></div>
-                <div id="ctx-main-segments" class="ctx-main-segments"></div>
-                <div id="ctx-main-unaccounted" class="ctx-main-unaccounted" hidden></div>
-              </div>
-              <div class="ctx-subtrack-wrap">
-                <div id="ctx-subtrack-label" class="ctx-subtrack-label" data-i18n="session.dual.subTitleComp">
-                  副轨：已用内部构成放大至 100%</div>
-                <div id="ctx-subtrack-comp" class="ctx-subtrack-comp" hidden></div>
-                <div id="key-seg-track" class="key-seg-track" hidden title="上下文构成占比：新增输入 / 写缓存 / 读缓存"
-                  data-i18n-title="composer.card.ctxSegmentsTitle">
-                  <span id="key-seg-fresh" class="key-seg-part key-seg-fresh" style="width:0%"></span>
-                  <span id="key-seg-cache-write" class="key-seg-part key-seg-write" style="width:0%"></span>
-                  <span id="key-seg-cache-read" class="key-seg-part key-seg-read" style="width:0%"></span>
-                </div>
-              </div>
-              <div id="ctx-comp-legend" class="ctx-comp-legend"></div>
-              <div id="key-seg-legend" class="key-seg-legend" hidden></div>
-              <div id="key-takeaway" class="key-takeaway" hidden style="display:none"
-                data-i18n="session.keyTakeaway.loading">正在计算核心指标…</div>
-            </section>
-
-            <div class="ctx-ov-kpi-row ctx-ov-kpi-row-bottom">
-              <div class="key-stat ctx-ov-kpi">
-                <div class="key-stat-label" data-i18n="session.ov.lblCache">缓存命中 / 累计</div>
-                <div id="ctx-ov-cache" class="key-stat-val">—</div>
-              </div>
-              <div class="key-stat ctx-ov-kpi">
-                <div class="key-stat-label" data-i18n="session.ov.lblTotalUsed">会话累计 Token</div>
-                <div id="ctx-ov-total" class="key-stat-val">—</div>
-              </div>
-              <div id="round-cost-bar" class="key-stat ctx-ov-kpi ctx-ov-cost-kpi"
-                title="当前模型调用的 API 等值参考金额，按已返回用量或实时生成估算" data-i18n-title="session.costBar.title">
-                <div id="round-cost-text" class="key-stat-val" data-i18n="session.roundCost.dash">本轮估值：—</div>
-                <div id="session-cost-text" class="ctx-ov-cost-sub" data-i18n="session.sessionCost.dash">当前会话合计：—</div>
-              </div>
-            </div>
-            <div id="ctx-ov-scope-note" class="ctx-ov-scope-note" data-i18n="session.ov.scopeCurVsCum">
-              当前占用为单次上下文，累计包含多轮请求输入与输出；配置预算独立于宿主窗口上限。</div>
           </div>
           <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
@@ -13217,7 +12683,7 @@
           <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
 
-        <!-- Widget 3: 耗时与流式效率 (#timing-speed, 原 8 项详细诊断折叠) -->
+        <!-- Widget 3: 耗时与流式效率 (#timing-speed) -->
         <section class="ctx-widget-card ctx-bento-card" data-widget-id="timing-speed" data-span="6"
           data-height-mode="standard">
           <header class="ctx-widget-hdr">
@@ -13230,29 +12696,8 @@
                 <span data-i18n="session.timing.title">耗时与流式效率</span>
               </span>
             </div>
-            <div class="ctx-widget-hdr-actions">
-              <span id="speed-mock-tag" class="key-pill pill-warn" hidden style="font-size:9.5px;padding:1px 5px;"
-                data-i18n="session.speed.mockTag">模拟验收</span>
-              <span id="speed-badge" class="key-pill pill-muted" data-i18n="session.speed.pending">待生成</span>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-span" title="切换卡片跨列宽度"
-                data-i18n-title="session.widget.spanTitle">6列</button>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-height" title="切换卡片高度预设"
-                data-i18n-title="session.widget.heightTitle">标准</button>
-            </div>
           </header>
           <section id="speed-summary" class="ctx-widget-body ctx-bento-r2-right">
-            <div id="ctx-timing-visual" class="ctx-timing-visual">
-              <div id="ctx-timing-donut-wrap" class="ctx-timing-donut-wrap">
-                <svg id="ctx-timing-donut" class="ctx-timing-donut" viewBox="0 0 64 64" width="60" height="60"
-                  aria-hidden="true"></svg>
-              </div>
-              <div class="ctx-timing-bars-col">
-                <div id="ctx-timing-stages-bar" class="tl-timing-bar ctx-timing-bar-10"></div>
-                <div id="ctx-timing-stage-pills" class="ctx-timing-stage-pills"></div>
-                <div id="ctx-timing-concurrency-note" class="ctx-timing-conc-note">—</div>
-              </div>
-            </div>
-
             <div class="key-stats ctx-timing-kpi-top">
               <div class="key-stat">
                 <div class="key-stat-label" id="speed-avg-label" data-i18n="session.speed.avgStreamRate">会话平均速率</div>
@@ -13279,129 +12724,7 @@
                 <div id="speed-tokens" class="key-stat-val">—</div>
               </div>
             </div>
-            <div id="speed-sub-label" class="speed-sub-label" hidden></div>
-
-            <div class="ctx-timing-diag-bar">
-              <button id="btn-ctx-timing-diag-toggle" class="ctx-action-pill" type="button" aria-expanded="false"
-                data-i18n="session.timing.diagToggleOpen">详细诊断评分 ▼</button>
-            </div>
-            <div id="ctx-timing-diag-fold" class="ctx-timing-diag-fold" hidden>
-              <div id="ctx-timing-ts-note" class="ctx-timing-ts-note" data-i18n="session.timing.missingTsNote">
-                说明：Antigravity 当前未导出思考/正文/工具参数三段独立时间戳，因此不拆分该三项.</div>
-              <div id="speed-takeaway" class="key-takeaway" data-i18n="session.speed.wait">等待首次模型输出产生速度统计…</div>
-              <div id="speed-breakdown-details" class="speed-breakdown-details" style="display:none;">
-                <div class="call-detail-grid" id="speed-breakdown-grid"></div>
-              </div>
-            </div>
           </section>
-          <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
-        </section>
-
-        <!-- Widget 4: 全景脉冲趋势 + 三行步骤速览 + 当前步骤条 (#trend-pulse) -->
-        <section class="ctx-widget-card ctx-bento-card" data-widget-id="trend-pulse" data-span="6"
-          data-height-mode="standard">
-          <header class="ctx-widget-hdr">
-            <div class="ctx-widget-hdr-left">
-              <button class="ctx-widget-drag-handle ag-widget-drag-handle" type="button" aria-label="拖拽调整模块位置"
-                data-i18n-aria="session.widget.dragAria" title="拖拽或方向键调整顺序"
-                data-i18n-title="session.widget.dragTitle">⋮⋮</button>
-              <span class="ctx-widget-title" data-i18n="session.trend.title">全景脉冲趋势</span>
-              <span id="ctx-trend-basis-badge" class="ctx-trend-basis-badge" data-basis="server_usage"
-                data-i18n="session.trend.basisServer">服务端用量</span>
-            </div>
-            <div class="ctx-widget-hdr-actions">
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-span" title="切换卡片跨列宽度"
-                data-i18n-title="session.widget.spanTitle">6列</button>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-height" title="切换卡片高度预设"
-                data-i18n-title="session.widget.heightTitle">标准</button>
-            </div>
-          </header>
-          <div class="ctx-widget-body ctx-trend-widget-body">
-            <div id="ctx-trend-card" class="ctx-trend-card" tabindex="0">
-              <div class="ctx-trend-header">
-                <div class="ctx-trend-controls">
-                  <span id="ctx-trend-trunc-note" class="ctx-trend-trunc-note" hidden></span>
-                  <div class="ctx-segmented" role="group" aria-label="Trend Mode">
-                    <button id="ctx-trend-mode-total" class="ctx-seg-btn active" type="button" data-trend-mode="total"
-                      aria-pressed="true" data-i18n="session.trend.modeTotal">总量</button>
-                    <button id="ctx-trend-mode-delta" class="ctx-seg-btn" type="button" data-trend-mode="delta"
-                      aria-pressed="false" data-i18n="session.trend.modeDelta">增量 Δ</button>
-                  </div>
-                  <div class="ctx-segmented" role="group" aria-label="Trend Granularity">
-                    <button id="ctx-trend-gran-step" class="ctx-seg-btn active" type="button" data-trend-gran="step"
-                      aria-pressed="true" data-i18n="session.trend.granStep">按步</button>
-                    <button id="ctx-trend-gran-turn" class="ctx-seg-btn" type="button" data-trend-gran="turn"
-                      aria-pressed="false" data-i18n="session.trend.granTurn">按轮</button>
-                  </div>
-                  <button id="btn-trend-compress-all" class="ctx-action-pill" type="button" aria-pressed="false"
-                    data-i18n="session.trend.compressAll">全景压缩带</button>
-                  <button id="btn-trend-latency-overlay" class="ctx-action-pill" type="button" aria-pressed="false"
-                    data-i18n="session.trend.latencyOverlay">叠加耗时</button>
-                  <button id="btn-save-default-view-ctx" class="save-default-btn" type="button" data-save-default="ctx"
-                    title="将当前时间范围、趋势模式与排序方式保存为默认视图" data-i18n-title="prefs.saveDefaultTitle"
-                    data-i18n="prefs.saveDefault">设为默认</button>
-                </div>
-              </div>
-              <div id="ctx-trend-legend" class="ctx-trend-legend" hidden></div>
-              <div id="ctx-trend-chart-wrap" class="ctx-trend-chart-wrap">
-                <svg id="ctx-trend-svg" class="ctx-trend-svg" role="img" aria-label="上下文总量与增量趋势图"
-                  data-i18n-aria="session.trend.svgAria"></svg>
-                <div id="ctx-trend-pill" class="ctx-trend-pill" hidden></div>
-                <div id="ctx-trend-empty" class="ctx-trend-empty" hidden data-i18n="session.trend.empty">
-                  当前会话暂无上下文趋势点，触发对话后自动生成.</div>
-              </div>
-              <div id="ctx-trend-inspect" class="ctx-trend-inspect" data-i18n="session.trend.inspectHint">
-                悬停或点击柱条核对当步上下文读数与下方请求明细.</div>
-              <div id="ctx-trend-step-quickbar" class="ctx-trend-step-quickbar"></div>
-            </div>
-
-            <!-- 底部常驻当前步骤详情条 -->
-            <div id="latest-call-card" class="latest-call-card" hidden>
-              <div class="latest-call-header">
-                <div class="latest-call-title-wrap">
-                  <span id="latest-call-card-title" class="latest-call-title"
-                    data-i18n="session.stepCard.titleLatest">当前步骤详情</span>
-                  <span id="latest-call-status-pill" class="key-pill pill-muted">--</span>
-                  <span id="latest-call-agent-pill" class="call-agent-badge" hidden
-                    data-i18n="session.latestCall.agentMain">主代理</span>
-                </div>
-                <div class="latest-call-actions">
-                  <div class="ctx-segmented ctx-compare-seg" role="group" aria-label="Compare Baseline">
-                    <button id="btn-ctx-cmp-step" class="ctx-seg-btn active" type="button" data-cmp-base="prev_step"
-                      aria-pressed="true" data-i18n="session.stepCard.compareStep">比前一步</button>
-                    <button id="btn-ctx-cmp-turn" class="ctx-seg-btn" type="button" data-cmp-base="prev_turn"
-                      aria-pressed="false" data-i18n="session.stepCard.compareTurn">比前一轮</button>
-                  </div>
-                  <span id="latest-call-time" class="latest-call-time">—</span>
-                  <button id="btn-session-history-toggle" class="latest-call-link-btn" type="button"
-                    aria-expanded="false" data-i18n="session.timeline.viewHistory">查看历史</button>
-                </div>
-              </div>
-              <button id="latest-call-new-banner" class="latest-call-new-banner" type="button" hidden
-                data-i18n="session.latestCall.newAvailable">有新调用完成 · 点击查看最新</button>
-              <div id="latest-call-body" class="latest-call-body">
-                <div id="latest-call-summary-row" class="latest-call-summary-row" role="button" tabindex="0"
-                  aria-expanded="false">
-                  <div class="latest-call-model-wrap">
-                    <span id="latest-call-model" class="latest-call-model">—</span>
-                    <span id="latest-call-effort" class="call-effort-tag" hidden>—</span>
-                  </div>
-                  <div class="latest-call-metrics">
-                    <span id="latest-call-score-inline" class="call-score-badge" hidden>—</span>
-                    <span id="latest-call-tokens-inline" class="latest-call-metric-item">—</span>
-                    <span id="latest-call-cache-inline" class="latest-call-metric-item">—</span>
-                    <span id="latest-call-duration-inline" class="latest-call-metric-item">—</span>
-                  </div>
-                  <span id="btn-latest-call-toggle" class="latest-call-expand-caret" aria-hidden="true">▾</span>
-                </div>
-                <div id="ctx-step-compare-summary" class="ctx-step-compare-summary" hidden></div>
-                <div id="latest-call-details" class="latest-call-details" style="display:none;">
-                  <div class="call-detail-grid" id="latest-call-detail-grid"></div>
-                  <div id="latest-call-error-box" class="call-detail-error" hidden></div>
-                </div>
-              </div>
-            </div>
-          </div>
           <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
 
@@ -13558,25 +12881,6 @@
                       data-i18n="settings.topbarMode.compact">精简圆环</button>
                     <button id="btn-topbar-hidden" class="ctx-seg-btn" type="button" data-topbar-mode="hidden"
                       data-i18n="settings.topbarMode.hidden">隐藏</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="ctx-prefs-row" id="row-quota-mode">
-                <div class="ctx-prefs-row-main">
-                  <div class="ctx-prefs-row-title" data-i18n="settings.quotaBadgeMode.label">顶栏额度窗口</div>
-                  <div class="ctx-prefs-row-sub" data-i18n="settings.quotaBadgeMode.desc">支持右键或 Alt 加点击切换.</div>
-                </div>
-                <div class="ctx-prefs-row-ctl">
-                  <div id="quota-mode-segmented" class="ctx-segmented ctx-seg-pill" role="group" aria-label="顶栏额度窗口">
-                    <button id="btn-quota-mode-auto" class="ctx-seg-btn active" type="button"
-                      data-quota-window-mode="auto" data-i18n="settings.quotaBadgeMode.auto">自动最紧缩</button>
-                    <button id="btn-quota-mode-5h" class="ctx-seg-btn" type="button" data-quota-window-mode="5h"
-                      data-i18n="settings.quotaBadgeMode.5h">5h 窗口</button>
-                    <button id="btn-quota-mode-weekly" class="ctx-seg-btn" type="button" data-quota-window-mode="weekly"
-                      data-i18n="settings.quotaBadgeMode.weekly">周额度</button>
-                    <button id="btn-quota-mode-both" class="ctx-seg-btn" type="button" data-quota-window-mode="both"
-                      data-i18n="settings.quotaBadgeMode.both">5h 与周双显</button>
                   </div>
                 </div>
               </div>
@@ -13789,7 +13093,6 @@
           data-i18n="tokens.sourceLabel">来源:</span>
         <button id="src-tab-all" class="switch-pill-btn active" type="button" data-i18n="tokens.src.all">全部</button>
         <button id="src-tab-desktop" class="switch-pill-btn" type="button" data-i18n="tokens.src.desktop">桌面端</button>
-        <button id="src-tab-cli" class="switch-pill-btn" type="button" data-i18n="tokens.src.cli">CLI</button>
       </div>
       <div class="view-switch-bar">
         <button id="tok-view-tokens" class="switch-pill-btn active" type="button" data-i18n="tokens.view.tokens">Token
@@ -13799,9 +13102,6 @@
         <button id="tok-view-requests" class="switch-pill-btn" type="button"
           data-i18n="tokens.view.requests">实时请求</button>
       </div>
-      <button id="btn-save-default-view-tokens" class="save-default-btn" type="button" data-save-default="tokens"
-        title="将当前时间范围、趋势模式与排序方式保存为默认视图" data-i18n-title="prefs.saveDefaultTitle"
-        data-i18n="prefs.saveDefault">设为默认</button>
     </div>
 
     <!-- API 费用估算卡片（整个费用面板默认收为小摘要，展开后才显示详情） -->
@@ -14103,14 +13403,6 @@
           <div class="t-card-cost" id="t-month-cost" data-i18n="tokens.card.costPlaceholder">≈ $0.00 (¥0.00) · 日均 $0.00
           </div>
         </div>
-        <div class="t-card">
-          <div class="t-card-lbl"><span data-i18n="tokens.card.year">年度使用</span><span
-              style="color:var(--ag-custom-token-accent,var(--ag-token-accent-default))">Year</span></div>
-          <div class="t-card-val" id="t-year-val">--</div>
-          <div class="t-card-sub" id="t-year-sub" data-i18n="common.loading">读取中...</div>
-          <div class="t-card-cost" id="t-year-cost" data-i18n="tokens.card.costPlaceholder">≈ $0.00 (¥0.00) · 日均 $0.00
-          </div>
-        </div>
       </div>
 
       <!-- 按当前来源汇总的输入/输出/缓存读取占比明细条 -->
@@ -14138,15 +13430,12 @@
         <div class="tcb-ratio-bar-track" id="tcb-ratio-bar-track" aria-hidden="true">
           <div class="tcb-ratio-bar-fill" id="tcb-ratio-bar-fill" style="width:0%"></div>
         </div>
-        <div class="tcb-note" id="tcb-note" hidden></div>
       </div>
 
       <div class="heatmap-section">
         <div class="heat-header">
           <div class="heat-header-left">
             <div class="heat-title" data-i18n="tokens.heat.title">Token 活动</div>
-            <span id="first-use-badge" class="first-use-badge"
-              data-i18n="tokens.heat.firstUsePlaceholder">首次使用：--</span>
             <div class="heat-win-nav">
               <button id="h-page-prev" class="heat-nav-btn" type="button" title="查看更早的 12 个月窗口"
                 data-i18n-title="tokens.heat.prevTitle" disabled>‹</button>
@@ -14164,10 +13453,6 @@
               data-i18n="tokens.heat.weekly">每周</button>
             <button class="heat-tab-btn" id="h-tab-monthly" role="tab" aria-selected="false" type="button" tabindex="-1"
               data-i18n="tokens.heat.monthly">每月</button>
-            <button class="heat-tab-btn" id="h-tab-yearly" role="tab" aria-selected="false" type="button" tabindex="-1"
-              data-i18n="tokens.heat.yearly">今年</button>
-            <button class="heat-tab-btn" id="h-tab-cum" role="tab" aria-selected="false" type="button" tabindex="-1"
-              data-i18n="tokens.heat.cum">累计总量</button>
           </div>
         </div>
         <div class="heat-scroll-box" id="h-scroll-box">
@@ -14177,8 +13462,6 @@
           </div>
           <div id="h-weekly-box" style="display:none"></div>
           <div id="h-monthly-box" style="display:none"></div>
-          <div id="h-yearly-box" style="display:none"></div>
-          <div id="h-cum-box" style="display:none"></div>
         </div>
         <div id="h-summary-bar" class="heat-summary-bar">
           <div id="h-sum-tokens-wrap" class="heat-sum-item">
@@ -14189,22 +13472,9 @@
             <span class="heat-sum-label" data-i18n="tokens.heat.sumCost">预估费用:</span>
             <span id="h-sum-cost" class="heat-sum-val" data-i18n="tokens.heat.costPlaceholder">≈ $0.00 (¥0.00)</span>
           </div>
-          <div class="heat-sum-item">
-            <span class="heat-sum-label" data-i18n="tokens.heat.sumDailyAvg">折合每天:</span>
-            <span id="h-sum-daily-avg" class="heat-sum-val">$0.00</span>
-          </div>
-          <div class="heat-sum-item">
-            <span class="heat-sum-label" data-i18n="tokens.heat.sumActiveAvg">活跃日均:</span>
-            <span id="h-sum-active-avg" class="heat-sum-val" data-i18n="tokens.heat.activeAvgPlaceholder">$0.00
-              (0天)</span>
-          </div>
-        </div>
-        <div class="heat-cost-disclaimer" data-i18n="tokens.heat.disclaimer">
-          注：按日聚合按基础档估算，未拆分长上下文分档，结果偏下限。有逐请求记录时优先精确入账。
         </div>
         <div
-          style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:11px;color:var(--ag-text-muted);flex-wrap:wrap;gap:6px">
-          <span data-i18n="tokens.heat.tip">点击或悬浮格子查看当日详细 Token 构成</span>
+          style="display:flex;justify-content:flex-end;align-items:center;margin-top:10px;font-size:11px;color:var(--ag-text-muted);flex-wrap:wrap;gap:6px">
           <div style="display:flex;align-items:center;gap:6px">
             <div id="heat-legend-scale" style="display:flex;align-items:center;gap:4px">
               <span data-i18n="tokens.heat.less">少</span>
@@ -14219,57 +13489,6 @@
         </div>
       </div>
 
-      <!-- 跨会话全局洞察大盘：7 日成对柱图 + 高频工具/命令/技能三联榜 + 会话档案流 -->
-      <section id="cross-session-insights-section" class="csi-section">
-        <div class="csi-hdr">
-          <div class="csi-hdr-left">
-            <span class="csi-title" data-i18n="tokens.insights.title">跨会话全局洞察大盘</span>
-            <span id="csi-date-filter-pill" class="csi-date-pill" hidden></span>
-            <button id="btn-csi-clear-date" class="ctx-mini-link-btn" type="button" hidden
-              data-i18n="tokens.insights.clearDate">显示全部日期</button>
-          </div>
-          <div id="csi-summary-pills" class="csi-summary-pills"></div>
-        </div>
-
-        <div class="csi-7d-card">
-          <div class="csi-subhdr" data-i18n="tokens.insights.chart7dTitle">近 7 天成对 Token 与估算费用</div>
-          <svg id="csi-7d-chart-svg" class="csi-7d-chart-svg" viewBox="0 0 640 110" aria-label="近 7 天成对 Token 与估算费用"
-            data-i18n-aria="tokens.insights.chart7dTitle"></svg>
-        </div>
-
-        <div class="csi-boards-grid">
-          <div class="csi-board-card">
-            <div class="csi-subhdr" data-i18n="tokens.insights.topTools">高频工具榜</div>
-            <div id="csi-top-tools" class="csi-board-list"></div>
-          </div>
-          <div class="csi-board-card">
-            <div class="csi-subhdr" data-i18n="tokens.insights.topCommands">高频命令榜</div>
-            <div id="csi-top-commands" class="csi-board-list"></div>
-          </div>
-          <div class="csi-board-card">
-            <div class="csi-subhdr" data-i18n="tokens.insights.topSkills">技能加载榜</div>
-            <div id="csi-top-skills" class="csi-board-list"></div>
-          </div>
-        </div>
-
-        <div class="csi-archives-wrap">
-          <div class="csi-archives-toolbar">
-            <span class="csi-subhdr" data-i18n="tokens.insights.archivesTitle">会话档案卡片流</span>
-            <input id="csi-archive-search" class="tl-filter-input" type="text" placeholder="搜索会话标题或工作区…"
-              data-i18n-placeholder="tokens.insights.searchPh">
-            <div id="csi-workspace-filters" class="csi-workspace-filters"></div>
-            <div id="csi-archive-sorts" class="ctx-segmented" role="group">
-              <button class="ctx-seg-btn active" type="button" data-csi-sort="recent"
-                data-i18n="tokens.insights.sortRecent">按最近活跃</button>
-              <button class="ctx-seg-btn" type="button" data-csi-sort="tokens" data-i18n="tokens.insights.sortTokens">按
-                Token 最多</button>
-              <button class="ctx-seg-btn" type="button" data-csi-sort="cost"
-                data-i18n="tokens.insights.sortCost">按估算花费</button>
-            </div>
-          </div>
-          <div id="csi-archive-list" class="csi-archive-list"></div>
-        </div>
-      </section>
     </div><!-- end #tokens-main-view -->
   </div>
 </section>
@@ -14337,7 +13556,7 @@
         data-i18n="quota.restartBtn">重启客户端</button>
     </div>
 
-    <!-- 独立三时间分列展示（数据更新时间 / 下次自动刷新 / 当前额度重置） -->
+    <!-- 双时间分列展示（数据更新时间 / 下次自动刷新） -->
     <div id="quota-times-grid" class="quota-times-grid">
       <div class="quota-time-cell">
         <div class="quota-time-label" data-i18n="quota.time.updated">数据更新时间</div>
@@ -14347,10 +13566,6 @@
         <div class="quota-time-label" data-i18n="quota.time.nextRefresh">下次自动刷新</div>
         <div id="quota-time-next" class="quota-time-val">—</div>
       </div>
-      <div class="quota-time-cell">
-        <div class="quota-time-label" data-i18n="quota.time.reset">当前额度重置</div>
-        <div id="quota-time-reset" class="quota-time-val">—</div>
-      </div>
     </div>
 
     <!-- 当前会话模型额度总览 -->
@@ -14359,14 +13574,7 @@
         <div style="min-width:0;flex:1">
           <div style="font-size:10.5px;color:var(--ag-text-muted)" data-i18n="quota.current.label">当前会话模型</div>
           <div id="quota-cur-model" class="quota-cur-model-name">—</div>
-          <div id="quota-cur-pool" class="quota-cur-pool-sub"></div>
           <div id="quota-cur-est" class="quota-cur-est" hidden></div>
-        </div>
-        <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
-          <button id="quota-basis-help" class="quota-help-btn" type="button" data-i18n-title="quota.basisNote"
-            data-i18n-aria="quota.basisNote" title="百分比与重置时间来自宿主接口；「约剩余 Token」按本机输入+缓存+输出原始 Token 统计。">?</button>
-          <span id="quota-cur-status" class="key-pill pill-muted" data-i18n="quota.state.unknown">未知</span>
-          <span id="quota-cur-pace-pill" class="quota-pace-tier-pill" hidden></span>
         </div>
       </div>
       <div id="quota-cur-alert" class="quota-cur-alert" hidden></div>
@@ -14780,9 +13988,6 @@ const PANEL_I18N = {
   "badge.speed.aria": "当前会话平均生成速度与耗时统计",
   "badge.tokens.aria": "Token 用量一览",
   "badge.overflow.aria": "更多统计指标",
-  "tip.title.default": "上下文窗口：",
-  "tip.pct.notReady": "数据尚未就绪",
-  "tip.detail.loading": "正在读取当前会话上下文用量…",
   "overflow.aria": "切换统计面板菜单",
   "overflow.panelSwitcherAria": "切换统计面板",
   "overflow.context": "当前上下文",
@@ -15275,20 +14480,10 @@ const PANEL_I18N = {
   "badge.compactQuotaTip": "模型剩余额度看板 · 点击打开",
   "badge.compactContextTip": "会话上下文看板 · 点击打开",
   "badge.compactOverflowTip": "插件快捷功能与设置 · 点击打开",
-  "settings.quotaBadgeMode.label": "顶栏额度窗口",
-  "settings.quotaBadgeMode.desc": "左键切换额度窗口，右键或 Alt 加点击打开额度面板。",
-  "settings.quotaBadgeMode.auto": "自动最紧缩",
-  "settings.quotaBadgeMode.5h": "5h 窗口",
-  "settings.quotaBadgeMode.weekly": "周额度",
-  "settings.quotaBadgeMode.both": "5h 与周双显",
   "settings.aboutUpdate.title": "🔄 版本更新与项目链接",
   "settings.aboutUpdate.channelTitle": "🔄 版本更新通道与设置",
   "settings.aboutUpdate.checkBtn": "检查插件更新",
   "settings.aboutUpdate.githubBtn": "打开 GitHub 仓库",
-  "quota.modeTag.auto": "自动最紧缩",
-  "quota.modeTag.5h": "固定 5h",
-  "quota.modeTag.weekly": "固定周额度",
-  "quota.modeTag.both": "5h + 7d 双显",
   "badge.speedWaitTitle": "正在等待模型首字响应 · 已等待 {elapsed}",
   "theme.light": "浅色",
   "theme.dark": "深色",
@@ -15309,35 +14504,6 @@ const PANEL_I18N = {
   "models.linkOpened": "已在系统默认浏览器中打开原作者帖子",
   "models.linkCopyFallback": "无法直接唤起外部浏览器，原作者帖子链接已复制到剪贴板，可直接在浏览器粘贴访问。",
   "models.card.lowSampleParen": "（样本少）",
-  "tip.title.normal": "上下文窗口：",
-  "tip.title.stale": "上下文窗口（数据过期）：",
-  "tip.title.high90": "上下文窗口（高占用告警）：",
-  "tip.title.high75": "上下文窗口（占用偏高）：",
-  "tip.title.est": "上下文窗口（本地估算）：",
-  "tip.title.compacting": "上下文窗口（正在压缩…）：",
-  "tip.title.compacted": "上下文窗口（已压缩 · 预估）：",
-  "tip.pct.compacting": "正在生成压缩摘要，完成后自动更新",
-  "tip.pct.compacted": "约 {used}% 已用（剩余约 {rem}% · 已压缩）",
-  "tip.pct.staleVal": "{used}% 已用（剩余 {rem}% · 统计延迟）",
-  "tip.pct.staleUnknown": "统计读取延迟（剩余未知）",
-  "tip.pct.high90": "{used}% 已用（剩余 {rem}% · 接近上限）",
-  "tip.pct.high75": "{used}% 已用（剩余 {rem}% · 占用偏高）",
-  "tip.pct.normal": "{used}% 已用（剩余 {rem}%）",
-  "tip.pct.noBudget": "容量未知（未返回上限）",
-  "tip.pct.estOnly": "真实占比未知（仅估算）",
-  "tip.pct.waitStats": "等待请求统计（仅归档估算）",
-  "tip.detail.usedOfBudget": "已用 {used} token，共 {budget}{inc}",
-  "tip.detail.usedNoBudget": "已用 {used} token，总容量未知",
-  "tip.detail.estUsed": "已用 ≈ {used} token{budget}",
-  "tip.detail.estBudgetPart": "，共 {budget}",
-  "tip.detail.estNoBudgetPart": "，总容量未知",
-  "tip.detail.sessionEst": "会话估算 ≈ {low}–{high} token",
-  "tip.detail.sessionCum": "会话累计 ≈ {low}–{high} token",
-  "tip.detail.waitBg": "正在等待后台更新统计数据",
-  "tip.detail.readingSession": "正在读取当前会话上下文用量…",
-  "tip.detail.incSuffix": "（含未知附件）",
-  "tip.detail.compacted": "压缩后预估 ≈ {used} / {budget} token（发新消息后切换精确值）",
-  "tip.detail.compactedNoBudget": "压缩后预估 ≈ {used} token（发新消息后切换精确值）",
   "badge.noSession": "未打开会话",
   "badge.clickOpenCli": " · 点击查看或启动 CLI",
   "badge.contexts": "contexts",
@@ -15759,10 +14925,8 @@ const PANEL_I18N = {
   "quota.current.tag": "当前使用",
   "quota.pools.heading": "共享额度池与模型分布",
   "quota.pools.othersHeading": "其他共享额度池",
-  "quota.pace.labelPrefix": "节奏",
   "quota.pools.browseHint": "点击可查看详情（不切换当前会话模型）",
   "quota.pools.empty": "暂未获取到共享额度池数据，请点击刷新。",
-  "quota.basisNote": "百分比与重置时间来自宿主接口；「约剩余 Token」按本机输入+缓存+输出原始 Token 统计，受服务端计费权重、同池模型混用、他端消耗及周期采样覆盖度影响；校准过期或样本不足时不按有效推算展示。",
   "quota.usageTip": "💡 用量提示：使用前可先查看各池剩余额度，优先选择余量充足且适合当前任务的模型。",
   "quota.est.approx": "约剩余 {tokens} Token",
   "quota.est.exhausted": "约剩余 0 Token · 额度已耗尽",
@@ -15770,10 +14934,6 @@ const PANEL_I18N = {
   "quota.est.incomplete": "剩余 Token 暂无法估算，检测到未采集消耗或采样失真",
   "quota.est.expired": "剩余 Token 暂无法估算，历史校准已过期并等待新样本",
   "quota.est.coverageIncomplete": "剩余 Token 暂无法估算，缺少本周期完整覆盖记录",
-  "quota.est.basisDelta": "实耗差值校准 · 估算值",
-  "quota.est.basisCycle": "本周期实耗推算 · 估算值",
-  "quota.est.basisCached": "沿用上周期校准参考，待本周期复核",
-  "quota.est.basisStaleDivergence": "历史校准不可靠（检测到未采集消耗）",
   "quota.est.mixedModels": "同池混用模型",
   "quota.est.cycleUsed": "本周期已记 {used}",
   "quota.state.available": "正常可用",
@@ -15815,11 +14975,7 @@ const PANEL_I18N = {
   "quota.pace.fast": "偏快",
   "quota.pace.overburn": "透支",
   "quota.pace.exhaustedTag": "已耗尽",
-  "quota.pace.timeLeft": "剩余时间 {pct}%",
-  "quota.pace.resetIn": "{countdown}后重置 · 剩余时间 {pct}%",
   "quota.pace.otherPoolsMore": "另有 {count} 个额度池 (点击查看)",
-  "quota.pace.tooltip": "剩余额度 {quotaPct}% · 剩余时间 {timePct}% ({countdown} / {window}) · 节奏差值 {deltaStr} ({tierLabel})",
-  "quota.pace.estRunout": "按当前速率约 {eta} 后耗尽",
   "quota.pace.expandHint": "展开",
   "quota.pace.collapseHint": "收起",
   "scope.bar.aria": "同屏会话视角切换",
@@ -16188,7 +15344,7 @@ function formatPeriodCalendarLabel(currentPeriod) {
     route: null, count: 0, latest: null, requestAt: 0, requestError: '',
     requestBusy: false, requestNext: 0, scanBusy: false, scanNext: 0,
     scanError: '', scan: null, generation: 0, controllers: new Set(),
-    disposed: false, layoutMode: 'wide', tooltipOpen: false,
+    disposed: false, layoutMode: 'wide',
     callsHydrated: false, syncedFinalMap: new Map(), pendingFinalCalls: new Map(),
     quarantinedOversizeMap: new Map(), flushFinalsBusy: false, pendingFlushForceSync: false,
     nextFlushRetryAt: 0, nextOversizeRetryAt: 0,
@@ -16210,7 +15366,6 @@ function formatPeriodCalendarLabel(currentPeriod) {
     timingDiagExpanded: false, trendCompressAll: false, trendLatencyOverlay: false,
     inspectorViewMode: 'tree', inspectorSearchQuery: '', inspectorSortBy: 'size',
     inspectorAsstSubFilter: 'all', inspectorPreviewMode: 'raw',
-    csiSelectedDate: null, csiWorkspaceFilter: 'all', csiSearchQuery: '', csiSortBy: 'recent',
     forcedPanelWidthForTest: null,
     radialMenuOpen: false, radialClosing: false, radialAnchorMode: 'topbar', radialCloseTimer: null, radialAlignTimer: null,
     lastTimelineFetchAt: 0, lastTimelineCallSig: '', callRenderTimer: null,
@@ -17173,8 +16328,6 @@ function refreshActiveChartViews() {
   if (activeHeatView === 'daily' && typeof renderHeatmapGrid === 'function') renderHeatmapGrid(true);
   else if (activeHeatView === 'weekly' && typeof renderHeatmapWeekly === 'function') renderHeatmapWeekly();
   else if (activeHeatView === 'monthly' && typeof renderHeatmapMonthly === 'function') renderHeatmapMonthly();
-  else if (activeHeatView === 'yearly' && typeof renderHeatmapYearly === 'function') renderHeatmapYearly();
-  else if (activeHeatView === 'cum' && typeof renderHeatmapCum === 'function') renderHeatmapCum();
   const modelViewEl = el('model-usage-view');
   if (modelViewEl && modelViewEl.style && modelViewEl.style.display === 'block' && typeof renderModelUsageView === 'function') {
     renderModelUsageView();
@@ -17892,7 +17045,6 @@ applyTheme();
         if (typeof clearBadgeLongPress === 'function') clearBadgeLongPress();
         if (typeof cancelClosePanelPicker === 'function') cancelClosePanelPicker();
         if (typeof closeRadialMenu === 'function') closeRadialMenu(true);
-        state.tooltipOpen = false;
         for (const id of ['panel', 'panel-tokens', 'panel-quota', 'overflow-menu', 'ctx-radial-layer', 'token-five-line-card', 'dock-aux-context-bar', 'composer-status-bar']) {
           const node = el(id);
           if (node) {
@@ -17903,8 +17055,6 @@ applyTheme();
             }
           }
         }
-        const tip = el('context-tooltip');
-        if (tip) tip.setAttribute('data-visible', 'false');
         const upPop = el('update-popover');
         if (upPop && upPop.style) upPop.style.display = 'none';
         if (typeof hidePopover === 'function') hidePopover();
@@ -19524,7 +18674,6 @@ applyTheme();
     const avail = measureAvailableWidth(forceMeasure);
     const nextMode = computeNextLayoutMode(avail, state.layoutMode);
     applyLayoutMode(nextMode);
-    if (state.tooltipOpen) positionContextTooltip();
     if (isAnyPanelOpen() || !el('overflow-menu')?.hidden) positionFloatingPanels();
   }
 
@@ -19539,67 +18688,6 @@ applyTheme();
     } else {
       ensureHostDocked();
     }
-  }
-
-  // 定位上下文悬停气泡：空间足够时优先在圆环上方，顶部空间不足时自动翻转至下方，左右防裁切
-  function positionContextTooltip() {
-    const tip = el('context-tooltip');
-    const badge = el('badge');
-    if (!tip || !badge || !badge.getBoundingClientRect) return;
-    try {
-      const bRect = badge.getBoundingClientRect();
-      if (bRect.width === 0 && bRect.height === 0) return;
-      const tRect = tip.getBoundingClientRect ? tip.getBoundingClientRect() : { width: 190, height: 66 };
-      const tipW = tRect.width || 190;
-      const tipH = tRect.height || 66;
-      const vw = (typeof window !== 'undefined' && window.innerWidth) || 1280;
-      const vh = (typeof window !== 'undefined' && window.innerHeight) || 800;
-      const gap = 7;
-
-      const spaceAbove = bRect.top;
-      const spaceBelow = vh - bRect.bottom;
-      let top;
-      if (spaceAbove >= tipH + gap + 6 || spaceAbove > spaceBelow) {
-        top = bRect.top - tipH - gap;
-        tip.setAttribute('data-placement', 'top');
-      } else {
-        top = bRect.bottom + gap;
-        tip.setAttribute('data-placement', 'bottom');
-      }
-      top = snapToDevicePixel(Math.max(6, Math.min(vh - tipH - 6, top)));
-
-      let left = bRect.left + bRect.width / 2 - tipW / 2;
-      const om = el('overflow-menu');
-      if (om && !om.hidden && typeof om.getBoundingClientRect === 'function') {
-        const omRect = om.getBoundingClientRect();
-        if (omRect && omRect.width > 0 && omRect.left - tipW - 8 >= 8) {
-          left = omRect.left - tipW - 8;
-          if (Number.isFinite(omRect.top) && omRect.top > 0) {
-            top = snapToDevicePixel(Math.max(6, Math.min(vh - tipH - 6, omRect.top)));
-          }
-        }
-      }
-      left = snapToDevicePixel(Math.max(8, Math.min(vw - tipW - 8, left)));
-
-      tip.style.top = `${top}px`;
-      tip.style.left = `${left}px`;
-    } catch { }
-  }
-
-  function showContextTooltip() {
-    if (enforceMarketplaceAvoidance()) return;
-    const tip = el('context-tooltip');
-    if (!tip || isAnyPanelOpen()) return;
-    state.tooltipOpen = true;
-    tip.setAttribute('data-visible', 'true');
-    positionContextTooltip();
-  }
-
-  function hideContextTooltip() {
-    const tip = el('context-tooltip');
-    if (!tip) return;
-    state.tooltipOpen = false;
-    tip.setAttribute('data-visible', 'false');
   }
 
   let elevatedStackAncestor = null;
@@ -19909,7 +18997,6 @@ applyTheme();
 
   const onWindowResize = () => {
     updateResponsiveLayout(true);
-    try { syncCumResponsiveNarrowState(); } catch { }
   };
   const handleDpiOrZoomChange = () => {
     try {
@@ -19923,7 +19010,6 @@ applyTheme();
       if (upPop && upPop.style.display === 'block') {
         positionUpdatePopover();
       }
-      if (state.tooltipOpen) positionContextTooltip();
     } catch { }
   };
   let removeDpiWatcher = null;
@@ -20053,7 +19139,6 @@ applyTheme();
     }
 
     if (target === 'tokens') {
-      hideContextTooltip();
       pContext.hidden = true;
       if (pQuota) pQuota.hidden = true;
       bContext.setAttribute('aria-expanded', 'false');
@@ -20071,7 +19156,6 @@ applyTheme();
         void syncTokenHistoryFromHost(false);
       }
     } else if (target === 'quota') {
-      hideContextTooltip();
       pContext.hidden = true;
       pTokens.hidden = true;
       bContext.setAttribute('aria-expanded', 'false');
@@ -20084,7 +19168,6 @@ applyTheme();
       if (typeof renderQuotaBoard === 'function') renderQuotaBoard();
       if (typeof maybeRefreshQuotaOnOpen === 'function') void maybeRefreshQuotaOnOpen();
     } else if (target === 'context') {
-      hideContextTooltip();
       pTokens.hidden = true;
       if (pQuota) pQuota.hidden = true;
       bContext.setAttribute('aria-expanded', String(activeContextAnchorId === 'badge'));
@@ -20112,8 +19195,7 @@ applyTheme();
         state.ctxAutoExpandedAuxRoute = state.route;
       }
       if (typeof syncContextPanelContainerWidthTier === 'function') syncContextPanelContainerWidthTier();
-      if (activeContextTab === 'session' && !isContextSettingsView && typeof renderContextTrendCard === 'function') {
-        renderContextTrendCard();
+      if (activeContextTab === 'session' && !isContextSettingsView) {
         if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
         if (state.historyDrawerOpen && typeof renderSessionTimeline === 'function') renderSessionTimeline();
         if (state.route && !state.sessionTimeline && !state.timelineLoading && typeof fetchSessionTimeline === 'function') {
@@ -20801,7 +19883,6 @@ applyTheme();
     }
     state.radialClosing = false;
     suppressFocusPickerUntil = Date.now() + 450;
-    hideContextTooltip();
     closePanelPicker();
     syncHostStackingElevation(true);
     hideUpdatePopover();
@@ -21271,11 +20352,6 @@ applyTheme();
       }
     }
   });
-  el('quota-mode-segmented')?.addEventListener('click', e => {
-    const btn = e.target?.closest?.('[data-quota-window-mode]');
-    const mode = btn?.getAttribute?.('data-quota-window-mode');
-    if (mode) setQuotaBadgeWindowMode(mode, { persist: true });
-  });
   const onVersionBadgeActivate = () => {
     openContextSettings?.({ scrollToUpdate: true });
   };
@@ -21344,24 +20420,23 @@ applyTheme();
     return String(n);
   }
 
-  // 数据源切换（全部 / 桌面 / CLI）
+  // 数据源切换（全部 / 桌面端）
   let activeTokenSource = 'all';
   function switchTokenSource(src) {
-    activeTokenSource = src;
-    try { localStorage?.setItem('ag_token_source_v1', src); } catch { }
-    if (typeof resetCumSelectionState === 'function') resetCumSelectionState();
-    setPillActive(el('src-tab-all'), src === 'all');
-    setPillActive(el('src-tab-desktop'), src === 'desktop');
-    setPillActive(el('src-tab-cli'), src === 'cli');
+    const nextSrc = src === 'desktop' ? 'desktop' : 'all';
+    activeTokenSource = nextSrc;
+    try { localStorage?.setItem('ag_token_source_v1', nextSrc); } catch { }
+    setPillActive(el('src-tab-all'), nextSrc === 'all');
+    setPillActive(el('src-tab-desktop'), nextSrc === 'desktop');
 
     if (ANTIGRAVITY_TOKEN_DATA.rawPayload) {
       applyTokenHistoryPayload(ANTIGRAVITY_TOKEN_DATA.rawPayload, { renderTokenSubview: true });
     } else {
       const bySrc = ANTIGRAVITY_TOKEN_DATA.dailyMapBySource || {};
-      const srcMap = bySrc[src] || bySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyMap;
+      const srcMap = bySrc[nextSrc] || bySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyMap;
       ANTIGRAVITY_TOKEN_DATA.dailyMap = srcMap;
       const mBySrc = ANTIGRAVITY_TOKEN_DATA.dailyModelMapBySource || {};
-      ANTIGRAVITY_TOKEN_DATA.dailyModelMap = mBySrc[src] || mBySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyModelMap || {};
+      ANTIGRAVITY_TOKEN_DATA.dailyModelMap = mBySrc[nextSrc] || mBySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyModelMap || {};
       renderActiveHeatView(true);
       renderActiveCostEstimateView();
       renderModelUsageView();
@@ -21372,7 +20447,6 @@ applyTheme();
   }
   el('src-tab-all')?.addEventListener('click', () => switchTokenSource('all'));
   el('src-tab-desktop')?.addEventListener('click', () => switchTokenSource('desktop'));
-  el('src-tab-cli')?.addEventListener('click', () => switchTokenSource('cli'));
 
   // 视图切换（Token 统计 / API 等值估算）
   activeTokenView = 'tokens';
@@ -23334,47 +22408,23 @@ applyTheme();
     renderModelUsageView();
   });
 
-  function syncQuotaWindowModeUi() {
-    const seg = el('quota-mode-segmented');
-    if (seg) {
-      for (const btn of Array.from(seg.children || [])) {
-        const mode = btn.getAttribute?.('data-quota-window-mode');
-        const active = mode === quotaBadgeWindowMode;
-        btn.classList?.toggle?.('active', active);
-        btn.setAttribute?.('aria-pressed', active ? 'true' : 'false');
-      }
-    }
-  }
-
-  function setQuotaBadgeWindowMode(mode, opts = {}) {
-    const next = VALID_QUOTA_WINDOW_MODES.includes(mode) ? mode : 'auto';
-    quotaBadgeWindowMode = next;
+  function setQuotaBadgeWindowMode(_mode, opts = {}) {
+    quotaBadgeWindowMode = 'both';
     try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem('ag_quota_badge_window_mode', next);
+      if (typeof localStorage !== 'undefined') localStorage.setItem('ag_quota_badge_window_mode', 'both');
     } catch { }
-    syncQuotaWindowModeUi();
     if (typeof renderQuotaBoard === 'function') {
       renderQuotaBoard(Date.now(), { animate: false });
     }
     if (opts.persist !== false && (typeof window?.contextMeterAPI?.saveSettings === 'function' || hasLiveHttpBridge())) {
-      void saveSettingsPayloadBridge({ quotaBadgeWindowMode: next });
+      void saveSettingsPayloadBridge({ quotaBadgeWindowMode: 'both' });
     }
     return quotaBadgeWindowMode;
   }
 
-  function cycleQuotaBadgeWindowMode() {
-    const idx = VALID_QUOTA_WINDOW_MODES.indexOf(quotaBadgeWindowMode);
-    const next = VALID_QUOTA_WINDOW_MODES[(idx + 1) % VALID_QUOTA_WINDOW_MODES.length];
-    return setQuotaBadgeWindowMode(next, { persist: true });
-  }
-
   el('badge-quota')?.addEventListener('click', e => {
-    if (e?.altKey || e?.detail === 0) {
-      e?.preventDefault?.();
-      toggleQuota('badge-quota');
-      return;
-    }
-    cycleQuotaBadgeWindowMode();
+    e?.preventDefault?.();
+    toggleQuota('badge-quota');
   });
   let badgeLongPressTimer = null;
   let badgeLongPressTriggered = false;
@@ -23413,7 +22463,6 @@ applyTheme();
   if (overflowMenuEl) {
     overflowMenuEl.addEventListener('mouseenter', () => {
       cancelClosePanelPicker();
-      hideContextTooltip();
     });
     overflowMenuEl.addEventListener('mouseleave', () => scheduleClosePanelPicker());
     overflowMenuEl.addEventListener('focusin', () => cancelClosePanelPicker());
@@ -23434,17 +22483,15 @@ applyTheme();
     });
   }
 
-  for (const pickerTriggerId of ['badge-quota', 'badge-overflow', 'badge-dock-wake']) {
+  for (const pickerTriggerId of ['badge-overflow', 'badge-dock-wake']) {
     const triggerEl = el(pickerTriggerId);
     if (!triggerEl) continue;
     triggerEl.addEventListener('mouseenter', () => {
-      hideContextTooltip();
       openPanelPicker(pickerTriggerId, { viaHover: true });
     });
     triggerEl.addEventListener('mouseleave', () => scheduleClosePanelPicker());
     triggerEl.addEventListener('focus', () => {
       if (!canOpenPickerOnFocus(triggerEl)) return;
-      hideContextTooltip();
       openPanelPicker(pickerTriggerId);
     });
     triggerEl.addEventListener('blur', () => scheduleClosePanelPicker(120));
@@ -23452,11 +22499,6 @@ applyTheme();
   el('close').addEventListener('click', () => showPanel('none'));
   el('close-tokens')?.addEventListener('click', () => showPanel('none'));
   el('close-quota')?.addEventListener('click', () => showPanel('none'));
-  el('badge-quota')?.addEventListener('contextmenu', e => {
-    e.preventDefault();
-    e.stopPropagation();
-    toggleQuota('badge-quota');
-  });
 
   // 输入框紧凑状态条 (Composer Status Bar) 交互事件：四组全部恢复交互、点击首帧直达（二次点击关闭）与顶层居中悬停缩略卡
   const csbSpeedBtn = el('csb-group-speed');
@@ -23793,38 +22835,6 @@ applyTheme();
   for (const upEvt of ['pointerup', 'pointercancel', 'mouseleave']) {
     el('badge').addEventListener(upEvt, clearBadgeLongPress);
   }
-  el('badge').addEventListener('mouseenter', () => {
-    if (enforceMarketplaceAvoidance()) return;
-    if (state.radialMenuOpen || state.radialClosing) return;
-    if (radialTopbarEnabled) {
-      if (!isAnyPanelOpen()) showContextTooltip();
-      return;
-    }
-    openPanelPicker('badge', { viaHover: true });
-    if (!isAnyPanelOpen()) {
-      showContextTooltip();
-    }
-  });
-  el('badge').addEventListener('mouseleave', () => {
-    hideContextTooltip();
-    scheduleClosePanelPicker();
-  });
-  el('badge').addEventListener('focus', () => {
-    if (enforceMarketplaceAvoidance()) return;
-    if (state.radialMenuOpen || state.radialClosing) return;
-    if (Date.now() < suppressFocusPickerUntil) return;
-    if (radialTopbarEnabled) {
-      if (!isAnyPanelOpen()) showContextTooltip();
-      return;
-    }
-    if (!canOpenPickerOnFocus(el('badge'))) return;
-    openPanelPicker('badge');
-    if (!isAnyPanelOpen()) showContextTooltip();
-  });
-  el('badge').addEventListener('blur', () => {
-    hideContextTooltip();
-    scheduleClosePanelPicker(120);
-  });
 
   el('theme-toggle')?.addEventListener('click', cycleTheme);
   el('theme-toggle-tokens')?.addEventListener('click', cycleTheme);
@@ -26415,10 +25425,6 @@ applyTheme();
       renderHeatmapWeekly();
     } else if (activeHeatView === 'monthly') {
       renderHeatmapMonthly();
-    } else if (activeHeatView === 'yearly') {
-      renderHeatmapYearly();
-    } else if (activeHeatView === 'cum') {
-      renderHeatmapCum();
     } else {
       renderHeatmapGrid(forceRebuild);
     }
@@ -26427,10 +25433,10 @@ applyTheme();
   }
 
   function switchHeatView(view, save = true) {
-    if (!['daily', 'weekly', 'monthly', 'yearly', 'cum'].includes(view)) view = 'daily';
+    if (!['daily', 'weekly', 'monthly'].includes(view)) view = 'daily';
     activeHeatView = view;
 
-    const views = ['daily', 'weekly', 'monthly', 'yearly', 'cum'];
+    const views = ['daily', 'weekly', 'monthly'];
     views.forEach(v => {
       const tabBtn = el(`h-tab-${v}`);
       const box = el(`h-${v}-box`);
@@ -26449,14 +25455,12 @@ applyTheme();
       }
       if (box) {
         if (isActive) {
-          box.style.display = (v === 'weekly' || v === 'monthly' || v === 'yearly') ? 'flex' : 'block';
+          box.style.display = (v === 'weekly' || v === 'monthly') ? 'flex' : 'block';
         } else {
           box.style.display = 'none';
         }
       }
     });
-
-    setClassFlag(el('h-scroll-box'), 'is-cum-active', view === 'cum');
 
     hidePopover();
     renderActiveHeatView(true);
@@ -26467,13 +25471,13 @@ applyTheme();
     }
   }
 
-  ['daily', 'weekly', 'monthly', 'yearly', 'cum'].forEach(v => {
+  ['daily', 'weekly', 'monthly'].forEach(v => {
     el(`h-tab-${v}`)?.addEventListener('click', () => switchHeatView(v));
   });
 
   const tabsBarEl = el('heat-tabs-bar');
   tabsBarEl?.addEventListener('keydown', e => {
-    const views = ['daily', 'weekly', 'monthly', 'yearly', 'cum'];
+    const views = ['daily', 'weekly', 'monthly'];
     const curIdx = views.indexOf(activeHeatView);
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
@@ -26491,52 +25495,9 @@ applyTheme();
   // 初始化默认热力图视图状态与药丸滑块
   switchHeatView('daily', false);
 
-  /**
-   * 仅在累计页可见宽度跨过 460px 窄窗阈值时重绘，自动切换 .is-narrow
-   */
-  function syncCumResponsiveNarrowState() {
-    if (state.disposed || activeHeatView !== 'cum') return false;
-    const cumBox = el('h-cum-box');
-    const scrollBox = el('h-scroll-box') || cumBox?.parentElement;
-    const panelTokens = el('panel-tokens');
-    const rect = scrollBox && typeof scrollBox.getBoundingClientRect === 'function' ? scrollBox.getBoundingClientRect() : null;
-    const panelRect = panelTokens && typeof panelTokens.getBoundingClientRect === 'function' ? panelTokens.getBoundingClientRect() : null;
-    let width = (rect && rect.width > 120) ? rect.width : 0;
-    if (!width && panelRect && panelRect.width > 120) {
-      width = Math.max(121, panelRect.width - 56);
-    }
-    if (!width) return false;
-    const nextNarrow = width < 460;
-    const cumRoot = cumBox?.querySelector?.('.cum-root') || (cumBox?.children?.[0] || null);
-    if (!cumRoot) return false;
-    const curNarrow = hasClass(cumRoot, 'is-narrow');
-    if (curNarrow === nextNarrow) return false;
-    renderActiveHeatView(true);
-    return true;
-  }
-
-  let panelTokensResizeObserver = null;
-  if (typeof ResizeObserver === 'function') {
-    const pTokensObsTarget = el('panel-tokens');
-    const hScrollObsTarget = el('h-scroll-box');
-    if (pTokensObsTarget) {
-      panelTokensResizeObserver = new ResizeObserver(() => {
-        syncCumResponsiveNarrowState();
-      });
-      panelTokensResizeObserver.observe(pTokensObsTarget);
-      if (hScrollObsTarget) panelTokensResizeObserver.observe(hScrollObsTarget);
-      earlyDisposeHooks.push(() => {
-        try { panelTokensResizeObserver?.disconnect?.(); } catch { }
-        panelTokensResizeObserver = null;
-      });
-    }
-  }
-
   el('h-page-prev')?.addEventListener('click', () => {
     if (activeHeatView === 'monthly') {
       heatMonthOffset -= 1;
-    } else if (activeHeatView === 'yearly') {
-      heatYearOffset -= 1;
     } else {
       heatPageOffset -= 1;
     }
@@ -26545,8 +25506,6 @@ applyTheme();
   el('h-page-next')?.addEventListener('click', () => {
     if (activeHeatView === 'monthly') {
       if (heatMonthOffset < 0) heatMonthOffset += 1;
-    } else if (activeHeatView === 'yearly') {
-      if (heatYearOffset < 0) heatYearOffset += 1;
     } else {
       if (heatPageOffset < 0) heatPageOffset += 1;
     }
@@ -26601,7 +25560,6 @@ applyTheme();
         toggle(false);
         syncHostStackingElevation(false);
       }
-      hideContextTooltip();
       closePanelPicker();
       closeRadialMenu(false);
       return;
@@ -26636,10 +25594,6 @@ applyTheme();
         }
         return;
       }
-      if (activeHeatView === 'cum' && typeof hasActiveCumLock === 'function' && hasActiveCumLock()) {
-        if (typeof clearCumLockAndRefresh === 'function') clearCumLockAndRefresh();
-        return;
-      }
       const om = el('overflow-menu');
       if (om && !om.hidden) {
         const returnTrigger = el(activePickerAnchorId || 'badge-overflow') || el('badge-overflow');
@@ -26649,7 +25603,6 @@ applyTheme();
         return;
       }
       toggle(false);
-      hideContextTooltip();
       closePanelPicker();
       syncHostStackingElevation(false);
       if (isFocusInsidePlugin()) el('badge')?.focus?.();
@@ -26820,8 +25773,6 @@ applyTheme();
       canNext = heatPageOffset < 0;
     }
 
-    const firstBadge = el('first-use-badge');
-    if (firstBadge) firstBadge.textContent = firstStr ? t('tokens.firstUse', { date: formatZhYmd(firstStr) }) : t('tokens.firstUseNone');
     const rangeEl = el('h-win-range');
     const prevBtn = el('h-page-prev');
     const nextBtn = el('h-page-next');
@@ -26837,15 +25788,6 @@ applyTheme();
       canPrev = targetMonthKey > firstMonthKey;
       canNext = heatMonthOffset < 0;
       if (rangeEl) rangeEl.textContent = t('tokens.range.month', { y: targetY, m: targetM + 1 });
-    } else if (activeHeatView === 'yearly') {
-      const thisY = today.getFullYear();
-      const targetY = thisY + heatYearOffset;
-      const firstY = firstDate.getFullYear();
-      canPrev = targetY > firstY;
-      canNext = heatYearOffset < 0;
-      if (rangeEl) {
-        rangeEl.textContent = (targetY === thisY) ? t('tokens.range.yearToToday', { y: targetY }) : t('tokens.range.year', { y: targetY });
-      }
     } else {
       if (rangeEl) rangeEl.textContent = `${formatDotYmd(winStart)} – ${formatDotYmd(winEnd)}`;
     }
@@ -27057,8 +25999,6 @@ applyTheme();
     const tTodaySub = el('t-today-sub');
     const tMonthVal = el('t-month-val');
     const tMonthSub = el('t-month-sub');
-    const tYearVal = el('t-year-val');
-    const tYearSub = el('t-year-sub');
 
     if (tTotalVal) tTotalVal.textContent = fmtCardM(totalTokens);
     if (tTotalSub) tTotalSub.textContent = `${totalTokens.toLocaleString('en-US')} Tokens`;
@@ -27066,8 +26006,6 @@ applyTheme();
     if (tTodaySub) tTodaySub.textContent = t('tokens.card.todaySub', { n: convCount });
     if (tMonthVal) tMonthVal.textContent = fmtCardM(monthTokens);
     if (tMonthSub) tMonthSub.textContent = t('tokens.card.monthSub', { val: fmtCardM(avgMonth) });
-    if (tYearVal) tYearVal.textContent = fmtCardM(yearTokens);
-    if (tYearSub) tYearSub.textContent = t('tokens.card.yearSub', { n: totalDays });
 
     const cs = sum.cacheReadStats || {
       cacheStatus: (sum.totalInputTokens > 0 || sum.totalCacheTokens > 0) ? 'hit' : 'missing',
@@ -27086,7 +26024,6 @@ applyTheme();
     const tcbOut = el('tcb-output-val');
     const tcbRatio = el('tcb-ratio-val');
     const tcbRatioFill = el('tcb-ratio-bar-fill');
-    const tcbNote = el('tcb-note');
     const unknownText = t('tokens.cache.unknown');
     if (tcbInp) tcbInp.textContent = cs.cacheStatus === 'missing' ? unknownText : fmtCardM(cs.totalUncachedInput);
     if (tcbCache) tcbCache.textContent = cs.cacheStatus === 'missing' ? unknownText : fmtCardM(cs.totalCacheRead);
@@ -27103,43 +26040,22 @@ applyTheme();
         : Math.max(0, Math.min(100, Number(cs.cacheReadPct) || 0));
       tcbRatioFill.style.width = `${pctNum.toFixed(1)}%`;
     }
-    if (tcbNote) {
-      tcbNote.hidden = false;
-      if (cs.cacheStatus === 'missing') {
-        tcbNote.textContent = t('tokens.cache.missingNote');
-      } else if (cs.cacheStatus === 'zero_input') {
-        tcbNote.textContent = t('tokens.cache.zeroInputNote');
-      } else if (cs.missingCount > 0) {
-        tcbNote.textContent = t('tokens.cache.partialNote', { n: cs.missingCount });
-      } else {
-        tcbNote.textContent = t('tokens.cache.weightedNote');
-      }
-    }
 
     // 聚合全周期各区间预估费用
     const allDateKeys = Object.keys(ANTIGRAVITY_TOKEN_DATA.dailyMap || {});
     const nowYmd = todayStr;
     const thisMonthPrefix = nowYmd.slice(0, 7);
-    const thisYearPrefix = nowYmd.slice(0, 4);
 
     const todayCostInfo = getDailyModelCost(ANTIGRAVITY_TOKEN_DATA.dailyMap[nowYmd], nowYmd, activeCostModel, { mode: activeCostMode });
-    const todayCostCny = convertToCNY(todayCostInfo.costUSD, 'USD');
 
     const totalCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, allDateKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
-    const totalCostCny = convertToCNY(totalCostAgg.totalCostUSD, 'USD');
 
     const monthKeys = allDateKeys.filter(k => k.startsWith(thisMonthPrefix) && k <= nowYmd);
     const monthCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, monthKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
-    const monthCostCny = convertToCNY(monthCostAgg.totalCostUSD, 'USD');
-
-    const yearKeys = allDateKeys.filter(k => k.startsWith(thisYearPrefix) && k <= nowYmd);
-    const yearCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, yearKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
-    const yearCostCny = convertToCNY(yearCostAgg.totalCostUSD, 'USD');
 
     const tTotalCost = el('t-total-cost');
     const tTodayCost = el('t-today-cost');
     const tMonthCost = el('t-month-cost');
-    const tYearCost = el('t-year-cost');
 
     if (tTotalCost) {
       tTotalCost.textContent = `${formatUsdMetricDisplay(totalCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: totalCostAgg.dailyAverageUSD.toFixed(2) })}`;
@@ -27153,10 +26069,6 @@ applyTheme();
       tMonthCost.textContent = `${formatUsdMetricDisplay(monthCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: monthCostAgg.dailyAverageUSD.toFixed(2) })}`;
       tMonthCost.title = formatUsdMetricTooltip(monthCostAgg.totalCostUSD);
     }
-    if (tYearCost) {
-      tYearCost.textContent = `${formatUsdMetricDisplay(yearCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: yearCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tYearCost.title = formatUsdMetricTooltip(yearCostAgg.totalCostUSD);
-    }
 
     // 规范化已完整保留输入/缓存/输出分类，执行费用视图渲染
     renderActiveCostEstimateView();
@@ -27165,7 +26077,6 @@ applyTheme();
 
     computeTimelineWindow();
     if (tokenPanelVisible && activeTokenView === 'tokens') renderActiveHeatView();
-    if (typeof renderCrossSessionInsightsSection === 'function') renderCrossSessionInsightsSection();
     if (tokenPanelVisible && activeTokenView === 'requests') {
       renderRequestsLiveView({ force: true });
     }
@@ -27256,12 +26167,11 @@ applyTheme();
       switchHeatView(prefs.heatView, false);
       switchCostScope(prefs.costScope);
       renderModelUsageView();
-      if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
       if (state.historyDrawerOpen) renderSessionTimeline();
       renderRequestsLiveView({ force: true });
     } else {
       activeHeatView = prefs.heatView;
-      ['daily', 'weekly', 'monthly', 'yearly', 'cum'].forEach(v => {
+      ['daily', 'weekly', 'monthly'].forEach(v => {
         const tabBtn = el(`h-tab-${v}`);
         const box = el(`h-${v}-box`);
         const isActive = v === prefs.heatView;
@@ -27271,7 +26181,7 @@ applyTheme();
           tabBtn.setAttribute?.('tabindex', isActive ? '0' : '-1');
         }
         if (box) {
-          box.style.display = isActive ? ((v === 'weekly' || v === 'monthly' || v === 'yearly') ? 'flex' : 'block') : 'none';
+          box.style.display = isActive ? ((v === 'weekly' || v === 'monthly') ? 'flex' : 'block') : 'none';
         }
       });
     }
@@ -27383,7 +26293,7 @@ applyTheme();
           applyDefaultViewPrefs(settingsRes.defaultViewPrefs || explicitDefaults, { rerender: true, persistLocal: true });
         } else {
           const savedView = settingsRes.savedHeatView || settingsRes.uiPreferences?.savedHeatView;
-          if (savedView && ['daily', 'weekly', 'monthly', 'yearly', 'cum'].includes(savedView)) {
+          if (savedView && ['daily', 'weekly', 'monthly'].includes(savedView)) {
             switchHeatView(savedView, false);
           }
           syncAllViewPrefControlsUi();
@@ -27442,12 +26352,6 @@ applyTheme();
           setDockPosition(normalizedSavedDock, { persist: false });
         } else {
           syncDockPositionUi();
-        }
-        const savedQuotaMode = settingsRes.quotaBadgeWindowMode || settingsRes.uiPreferences?.quotaBadgeWindowMode;
-        if (savedQuotaMode && VALID_QUOTA_WINDOW_MODES.includes(savedQuotaMode) && savedQuotaMode !== quotaBadgeWindowMode) {
-          setQuotaBadgeWindowMode(savedQuotaMode, { persist: false });
-        } else {
-          syncQuotaWindowModeUi();
         }
         const savedQuickMenuStyle = settingsRes.quickMenuStyle || settingsRes.uiPreferences?.quickMenuStyle;
         const readSwitchPref = (topKey, nestedKey) => {
@@ -28126,73 +27030,12 @@ applyTheme();
     });
   }
 
-var cumLockedKey = null;
-  var cumHoveredKey = null;
-  var cumExpandedWeekKey = null;
-  var cumLinkedDailyDate = null;
-  var _lastCumSummary = null;
-
-  function resetCumSelectionState() {
-    cumLockedKey = null;
-    cumHoveredKey = null;
-    cumExpandedWeekKey = null;
-    cumLinkedDailyDate = null;
-  }
-
-  function hasActiveCumLock() {
-    return Boolean(cumLockedKey);
-  }
-
-  function clearCumLockAndRefresh() {
-    if (!cumLockedKey) return false;
-    cumLockedKey = null;
-    cumExpandedWeekKey = null;
-    cumLinkedDailyDate = null;
-    if (typeof hidePopover === 'function') hidePopover();
-    if (activeHeatView === 'cum') renderHeatmapCum();
-    return true;
-  }
-
-  function formatCumShortDate(ymd) {
-    const parts = String(ymd || '').split('-');
-    if (parts.length !== 3) return String(ymd || '');
-    return `${parts[1]}.${parts[2]}`;
-  }
-
-  function locateDayInDailyHeatmap(ymd) {
-    if (!ymd) return;
-    cumLinkedDailyDate = ymd;
-    switchHeatView('daily');
-    const colsBox = el('h-grid-cols');
-    if (colsBox) {
-      const cells = [];
-      for (const col of Array.from(colsBox.children || [])) {
-        for (const c of Array.from(col.children || [])) {
-          if (c.getAttribute?.('data-date') === ymd) cells.push(c);
-        }
-      }
-      if (cells.length === 0 && typeof heatPageOffset !== 'undefined') {
-        // 如果目标日因旧分页偏移不在当前页，回到最新页或定位并重绘
-        heatPageOffset = 0;
-        renderHeatmapGrid(true);
-      }
-      const targetCell = (Array.from(colsBox.children || [])
-        .flatMap(col => Array.from(col.children || []))
-        .find(c => c.getAttribute?.('data-date') === ymd));
-      if (targetCell) {
-        targetCell.scrollIntoView?.({ inline: 'center', block: 'nearest' });
-        targetCell.click?.();
-      }
-    }
-  }
-
-  function renderHeatmapGrid(forceRebuild = false) {
+function renderHeatmapGrid(forceRebuild = false) {
     const colsBox = el('h-grid-cols');
     const monthsBox = el('h-months');
     if (!colsBox || !monthsBox) return;
     const win = computeTimelineWindow();
-    const csiSelDate = (typeof state !== 'undefined' && state?.csiSelectedDate) ? state.csiSelectedDate : '';
-    const sig = `${win.firstStr}:${formatLocalYmd(win.winStart)}:${Object.keys(ANTIGRAVITY_TOKEN_DATA.dailyMap).length}:${cumLinkedDailyDate || ''}:${csiSelDate}:${typeof activeCostModel !== 'undefined' ? activeCostModel : ''}:${typeof activeCostMode !== 'undefined' ? activeCostMode : ''}`;
+    const sig = `${win.firstStr}:${formatLocalYmd(win.winStart)}:${Object.keys(ANTIGRAVITY_TOKEN_DATA.dailyMap).length}:${typeof activeCostModel !== 'undefined' ? activeCostModel : ''}:${typeof activeCostMode !== 'undefined' ? activeCostMode : ''}`;
     if (!forceRebuild && colsBox.children.length === 52 && colsBox.getAttribute('data-sig') === sig) return;
 
     monthsBox.replaceChildren();
@@ -28251,14 +27094,7 @@ var cumLockedKey = null;
           };
           cell.addEventListener('mouseenter', showPop);
           cell.addEventListener('mouseleave', hidePopover);
-          cell.addEventListener('click', () => {
-            const meta = cell._meta;
-            if (!meta) return;
-            showPop();
-            if (!meta.isFuture && typeof handleHeatmapDaySelected === 'function') {
-              handleHeatmapDaySelected(meta.key);
-            }
-          });
+          cell.addEventListener('click', showPop);
           col.appendChild(cell);
           colCells.push(cell);
         }
@@ -28289,9 +27125,7 @@ var cumLockedKey = null;
         const cell = colCells[rIdx];
         cell._meta = { ...item, firstStr: win.firstStr };
         const lvl = getLvl(item.tokens);
-        const isLinked = Boolean(cumLinkedDailyDate && item.key === cumLinkedDailyDate);
-        const isDayFiltered = Boolean(csiSelDate && item.key === csiSelDate);
-        cell.className = `heat-cell lvl-${lvl}${item.isFuture ? ' is-future' : ''}${item.isUnactivated ? ' is-unactivated' : ''}${item.isToday ? ' is-today' : ''}${isLinked ? ' is-cum-linked' : ''}${isDayFiltered ? ' is-day-filtered' : ''}`;
+        cell.className = `heat-cell lvl-${lvl}${item.isFuture ? ' is-future' : ''}${item.isUnactivated ? ' is-unactivated' : ''}${item.isToday ? ' is-today' : ''}`;
         if (item.tokens > 0 && typeof getContinuousHeatColor === 'function') {
           const contCol = getContinuousHeatColor(item.tokens, 'heat');
           if (contCol) {
@@ -28428,551 +27262,15 @@ var cumLockedKey = null;
     updateSummaryBar('weekly', allWinDates);
   }
 
-  function renderHeatmapCum() {
-    const box = el('h-cum-box');
-    if (!box) return;
-    box.replaceChildren();
-
-    const core = globalThis.__AGContextMeterCore || {};
-    const win = computeTimelineWindow();
-    const map = ANTIGRAVITY_TOKEN_DATA.dailyMap || {};
-    const todayKey = formatLocalYmd(win.today);
-    // 当前窗口截断到今天；历史翻页窗口展示到该区间末日
-    const activeEnd = win.winEnd.getTime() > win.today.getTime() ? win.today : win.winEnd;
-    const startKey = formatLocalYmd(win.winStart);
-    const endKey = formatLocalYmd(activeEnd);
-
-    const rangeEl = el('h-win-range');
-    if (rangeEl) rangeEl.textContent = `${formatDotYmd(win.winStart)} – ${formatDotYmd(activeEnd)}`;
-
-    const summary = typeof core.computeCumulativeStripSummary === 'function'
-      ? core.computeCumulativeStripSummary(map, startKey, endKey)
-      : {
-        startDate: startKey, endDate: endKey, totalDays: 0, activeDays: 0, zeroDays: 0,
-        intervalTotal: 0, grouping: 'daily', dailyEntries: [], segments: [], topPeaks: [],
-        mergedPeakSpans: [], peakDay: null, peakWeek: null, concentration: null,
-        concentrationOmittedReason: 'empty', ruler: { status: 'zero', pct: 0, value: 0, ticks: [] }
-      };
-    _lastCumSummary = summary;
-
-    // 切换账号/区间后若锁定键不再属于当前窗口，自动清理失效选中项
-    if (cumLockedKey && !summary.segments.some(s => s.key === cumLockedKey)) {
-      cumLockedKey = null;
-      cumExpandedWeekKey = null;
-    }
-    if (cumHoveredKey && !summary.segments.some(s => s.key === cumHoveredKey)) {
-      cumHoveredKey = null;
-    }
-
-    const rangeDates = summary.dailyEntries.map(d => d.date);
-    const costAgg = calculateIntervalCost(map, rangeDates, activeCostModel, {
-      mode: activeCostMode,
-      todayStr: todayKey
-    });
-    const costText = formatUsdMetricDisplay(costAgg.totalCostUSD);
-
-    const scrollBox = el('h-scroll-box') || box.parentElement;
-    const rect = scrollBox && typeof scrollBox.getBoundingClientRect === 'function' ? scrollBox.getBoundingClientRect() : null;
-    const W = (rect && rect.width > 120) ? rect.width : 670;
-    const isNarrow = W < 460;
-
-    const rootEl = document.createElement('div');
-    rootEl.className = `cum-root${isNarrow ? ' is-narrow' : ''}`;
-    rootEl.setAttribute('data-grouping', summary.grouping);
-    rootEl.setAttribute('data-total-days', String(summary.totalDays));
-    rootEl.setAttribute('data-interval-total', String(summary.intervalTotal));
-
-    // 1. 顶部数字行（总量与参考金额各只在此处显示一次）
-    const headRow = document.createElement('div');
-    headRow.className = 'cum-summary-head';
-
-    const headLeft = document.createElement('div');
-    headLeft.className = 'cum-head-left';
-
-    const totalBig = document.createElement('span');
-    totalBig.className = 'cum-total-big';
-    totalBig.id = 'cum-head-total';
-    totalBig.textContent = `${fmtYi(summary.intervalTotal)} Tokens`;
-    totalBig.title = `${summary.intervalTotal.toLocaleString()} Tokens`;
-
-    const metaText = document.createElement('span');
-    metaText.className = 'cum-meta-text';
-    metaText.id = 'cum-head-meta';
-    const rangeTxt = t('tokens.cum.daysMeta', {
-      start: formatCumShortDate(summary.startDate),
-      end: formatCumShortDate(summary.endDate),
-      total: summary.totalDays
-    });
-    const activeTxt = t('tokens.cum.activeMeta', { active: summary.activeDays, zero: summary.zeroDays });
-    metaText.textContent = summary.totalDays < 7
-      ? `${rangeTxt} · ${t('tokens.cum.recordDaysShort', { total: summary.totalDays })} · ${activeTxt}`
-      : `${rangeTxt} · ${activeTxt}`;
-
-    headLeft.appendChild(totalBig);
-    headLeft.appendChild(metaText);
-
-    const headCost = document.createElement('span');
-    headCost.className = 'cum-head-cost';
-    headCost.id = 'cum-head-cost';
-    headCost.textContent = costText;
-    headCost.title = formatUsdMetricTooltip(costAgg.totalCostUSD);
-
-    headRow.appendChild(headLeft);
-    headRow.appendChild(headCost);
-    rootEl.appendChild(headRow);
-
-    // 2. 跨账号共用的对数量级尺 (10M / 100M / 1B / 10B / 100B)
-    const rulerCard = document.createElement('div');
-    rulerCard.className = 'cum-ruler-card';
-    rulerCard.setAttribute('data-ruler-status', summary.ruler.status);
-
-    const rulerTop = document.createElement('div');
-    rulerTop.className = 'cum-ruler-top';
-    const rulerLbl = document.createElement('span');
-    rulerLbl.textContent = t('tokens.cum.rulerLabel');
-    const rulerBadge = document.createElement('span');
-    rulerBadge.className = 'cum-ruler-badge';
-    rulerBadge.id = 'cum-ruler-badge';
-    if (summary.ruler.status === 'zero') {
-      rulerBadge.classList.add('is-zero');
-      rulerBadge.textContent = t('tokens.cum.zeroVal');
-    } else if (summary.ruler.status === 'below_min') {
-      rulerBadge.classList.add('is-below-min');
-      rulerBadge.textContent = t('tokens.cum.belowMin', { val: fmtYi(summary.intervalTotal) });
-    } else if (summary.ruler.status === 'above_max') {
-      rulerBadge.classList.add('is-above-max');
-      rulerBadge.textContent = t('tokens.cum.aboveMax', { val: fmtYi(summary.intervalTotal) });
-    } else {
-      rulerBadge.textContent = fmtYi(summary.intervalTotal);
-    }
-    rulerTop.appendChild(rulerLbl);
-    rulerTop.appendChild(rulerBadge);
-    rulerCard.appendChild(rulerTop);
-
-    const rulerWrap = document.createElement('div');
-    rulerWrap.className = 'cum-ruler-track-wrap';
-    const rulerTrack = document.createElement('div');
-    rulerTrack.className = 'cum-ruler-track';
-    rulerWrap.appendChild(rulerTrack);
-
-    (summary.ruler.ticks || []).forEach((tk, idx, arr) => {
-      const tickEl = document.createElement('div');
-      tickEl.className = 'cum-ruler-tick';
-      tickEl.style.left = `${tk.pct}%`;
-      if (idx === 0) tickEl.setAttribute('data-edge', 'start');
-      else if (idx === arr.length - 1) tickEl.setAttribute('data-edge', 'end');
-      if (idx === 1 || idx === 3) tickEl.setAttribute('data-mid', 'true');
-      const tickLbl = document.createElement('span');
-      tickLbl.className = 'cum-ruler-tick-lbl';
-      tickLbl.textContent = tk.label;
-      tickEl.appendChild(tickLbl);
-      rulerWrap.appendChild(tickEl);
-    });
-
-    const marker = document.createElement('div');
-    marker.className = `cum-ruler-marker${summary.ruler.status === 'below_min' ? ' is-below-min' : ''}${summary.ruler.status === 'above_max' ? ' is-above-max' : ''}${summary.ruler.status === 'zero' ? ' is-zero' : ''}`;
-    marker.id = 'cum-ruler-marker';
-    marker.style.left = `${summary.ruler.pct.toFixed(2)}%`;
-    marker.setAttribute('data-ruler-pct', summary.ruler.pct.toFixed(2));
-    marker.setAttribute('data-ruler-status', summary.ruler.status);
-    const tri = document.createElement('div');
-    tri.className = 'cum-ruler-tri';
-    marker.appendChild(tri);
-    rulerWrap.appendChild(marker);
-    rulerCard.appendChild(rulerWrap);
-    rootEl.appendChild(rulerCard);
-
-    // 3. 空态处理（总量为 0，避免除零）
-    if (summary.intervalTotal <= 0) {
-      const emptyBox = document.createElement('div');
-      emptyBox.className = 'cum-empty-state';
-      emptyBox.id = 'cum-empty-state';
-      const emptyTitle = document.createElement('div');
-      emptyTitle.className = 'cum-empty-title';
-      emptyTitle.textContent = t('tokens.cum.emptyTitle');
-      const emptySub = document.createElement('div');
-      emptySub.className = 'cum-empty-sub';
-      emptySub.textContent = t('tokens.cum.emptySub', { days: summary.totalDays });
-      emptyBox.appendChild(emptyTitle);
-      emptyBox.appendChild(emptySub);
-      rootEl.appendChild(emptyBox);
-      box.appendChild(rootEl);
-      updateSummaryBar('cum', rangeDates);
-      return;
-    }
-
-    // 4. 主图：比例时间带 + 高峰标签 + 连接线 + 等距日期轴
-    const stripSection = document.createElement('div');
-    stripSection.className = 'cum-strip-section';
-
-    const peakChipsRow = document.createElement('div');
-    peakChipsRow.className = 'cum-peak-chips';
-    peakChipsRow.id = 'cum-peak-chips';
-    summary.mergedPeakSpans.forEach(sp => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = `cum-peak-chip${cumLockedKey && sp.itemKeys.includes(cumLockedKey) ? ' is-active' : ''}`;
-      const rangeStr = sp.startDate === sp.endDate
-        ? formatCumShortDate(sp.startDate)
-        : `${formatCumShortDate(sp.startDate)}–${formatCumShortDate(sp.endDate)}`;
-      chip.textContent = t('tokens.cum.peakSpanFmt', {
-        range: rangeStr,
-        pct: sp.sharePct >= 10 ? sp.sharePct.toFixed(0) : sp.sharePct.toFixed(1)
-      });
-      chip.addEventListener('click', () => {
-        const firstKey = sp.itemKeys[0];
-        cumLockedKey = (cumLockedKey === firstKey) ? null : firstKey;
-        if (summary.grouping === 'weekly') cumExpandedWeekKey = cumLockedKey;
-        renderHeatmapCum();
-      });
-      peakChipsRow.appendChild(chip);
-    });
-    if (summary.grouping === 'weekly') {
-      const grpHint = document.createElement('span');
-      grpHint.className = 'cum-group-hint';
-      grpHint.textContent = t('tokens.cum.weekGroupHint', { n: summary.segments.length });
-      peakChipsRow.appendChild(grpHint);
-    }
-    stripSection.appendChild(peakChipsRow);
-
-    const stripEl = document.createElement('div');
-    stripEl.className = 'cum-strip';
-    stripEl.id = 'cum-strip';
-
-    const createSvgNode = tag => {
-      if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
-        return document.createElementNS('http://www.w3.org/2000/svg', tag);
-      }
-      return document.createElement(tag);
-    };
-    const connSvg = createSvgNode('svg');
-    connSvg.setAttribute('class', 'cum-connectors-svg');
-    connSvg.setAttribute('viewBox', '0 0 1000 18');
-    connSvg.setAttribute('preserveAspectRatio', 'none');
-
-    const axisRow = document.createElement('div');
-    axisRow.className = 'cum-axis-row';
-    axisRow.id = 'cum-axis-row';
-
-    const isLight = typeof resolveEffectiveTheme === 'function' && resolveEffectiveTheme() === 'light';
-    const segPaletteDark = ['#4c1d95', '#5b21b6', '#6d28d9', '#7c3aed'];
-    const segPaletteLight = ['#7c3aed', '#6d28d9', '#8b5cf6', '#5b21b6'];
-    const segPalette = isLight ? segPaletteLight : segPaletteDark;
-
-    const showSegPop = (seg, anchorNode) => {
-      const segDates = seg.days.map(d => d.date);
-      const segCost = calculateIntervalCost(map, segDates, activeCostModel, { mode: activeCostMode, todayStr: todayKey });
-      const costSuffix = segCost.totalCostUSD > 0 ? ` · ${formatUsdMetricDisplay(segCost.totalCostUSD, { detail: true })}` : '';
-      const dateTitle = seg.startDate === seg.endDate
-        ? seg.startDate
-        : `${seg.startDate} – ${seg.endDate} (${seg.daysCount}d)`;
-      heatPopDate.textContent = `${dateTitle}${t('heat.cumSuffix')}`;
-      const deltaPrefix = summary.grouping === 'weekly' ? t('tokens.cum.weekSumLbl') : t('tokens.heat.cumDeltaLbl');
-      heatPopVal.textContent = seg.tokens > 0
-        ? `${deltaPrefix}: +${fmtYi(seg.tokens)} (${seg.sharePct.toFixed(1)}%)${costSuffix}`
-        : `0 Tokens (0.0%)`;
-      heatPopDet.innerHTML = `<span>${t('tokens.heat.cumTotalLbl')}: ${fmtYi(seg.cumulativeTokens)} Tokens (${summary.intervalTotal > 0 ? ((seg.cumulativeTokens / summary.intervalTotal) * 100).toFixed(1) : '0.0'}%)</span>`;
-      heatPopDet.style.display = 'block';
-      const r = anchorNode && anchorNode.getBoundingClientRect ? anchorNode.getBoundingClientRect() : { left: 100, top: 100, width: 20 };
-      heatPop.style.left = `${r.left + (r.width || 0) / 2}px`;
-      heatPop.style.top = `${r.top - 6}px`;
-      heatPop.style.opacity = '1';
-    };
-
-    const segNodeMap = new Map();
-    const axisNodeMap = new Map();
-    const connNodeMap = new Map();
-
-    const syncCumActiveVisuals = () => {
-      const focusKey = cumHoveredKey || cumLockedKey || null;
-      summary.segments.forEach(s => {
-        const segEl = segNodeMap.get(s.key);
-        const axEl = axisNodeMap.get(s.key);
-        const lnEl = connNodeMap.get(s.key);
-        const isAct = Boolean(focusKey && s.key === focusKey);
-        const isDim = Boolean(focusKey && s.key !== focusKey);
-        if (segEl) {
-          segEl.classList?.toggle?.('is-active', isAct);
-          if (!segEl.classList?.toggle) {
-            if (isAct) segEl.classList?.add?.('is-active'); else segEl.classList?.remove?.('is-active');
-          }
-          if (isDim) segEl.classList?.add?.('is-dimmed'); else segEl.classList?.remove?.('is-dimmed');
-        }
-        if (axEl) {
-          if (isAct) axEl.classList?.add?.('is-active'); else axEl.classList?.remove?.('is-active');
-        }
-        if (lnEl) {
-          const curCls = lnEl.getAttribute('class') || 'cum-conn-line';
-          lnEl.setAttribute('class', isAct ? 'cum-conn-line is-active' : 'cum-conn-line');
-        }
-      });
-    };
-
-    let activeBarIdx = 0;
-    let lastShownLblPct = -999;
-    const totalSegs = summary.segments.length;
-
-    summary.segments.forEach((seg, sIdx) => {
-      const isActiveFocus = Boolean((cumHoveredKey || cumLockedKey) === seg.key);
-
-      // 横带仅含非零日/周；零用量日不占宽
-      if (seg.tokens > 0 && seg.stripWidthPct > 0) {
-        const segBtn = document.createElement('button');
-        segBtn.type = 'button';
-        segBtn.className = `cum-seg${seg.isPeak ? ' is-peak' : ''}${isActiveFocus ? ' is-active' : ''}`;
-        segBtn.style.width = `${seg.stripWidthPct.toFixed(6)}%`;
-        const colBg = seg.isPeak
-          ? (isLight ? '#7c3aed' : '#9333ea')
-          : segPalette[(seg.weekIdx * 2 + (activeBarIdx % 2)) % segPalette.length];
-        segBtn.style.backgroundColor = colBg;
-        segBtn.setAttribute('data-cum-key', seg.key);
-        segBtn.setAttribute('data-tokens', String(seg.tokens));
-        segBtn.setAttribute('data-width-pct', seg.stripWidthPct.toFixed(4));
-        segBtn.setAttribute('data-cum-tokens', String(seg.cumulativeTokens));
-        segBtn.setAttribute('aria-label', `${seg.startDate === seg.endDate ? seg.startDate : `${seg.startDate}–${seg.endDate}`}: ${fmtYi(seg.tokens)} (${seg.sharePct.toFixed(1)}%), ${t('tokens.heat.cumTotalLbl')} ${fmtYi(seg.cumulativeTokens)}`);
-
-        if (!isNarrow && seg.stripWidthPct >= 10) {
-          const lbl = document.createElement('span');
-          lbl.className = 'cum-seg-lbl';
-          lbl.textContent = seg.isPeak
-            ? `${formatCumShortDate(seg.startDate)} ${seg.sharePct.toFixed(0)}%`
-            : formatCumShortDate(seg.startDate);
-          segBtn.appendChild(lbl);
-        }
-
-        const onEnter = () => {
-          cumHoveredKey = seg.key;
-          syncCumActiveVisuals();
-          showSegPop(seg, segBtn);
-        };
-        const onLeave = () => {
-          if (cumHoveredKey === seg.key) cumHoveredKey = null;
-          syncCumActiveVisuals();
-          hidePopover();
-        };
-        const onClick = () => {
-          cumLockedKey = (cumLockedKey === seg.key) ? null : seg.key;
-          cumExpandedWeekKey = cumLockedKey && summary.grouping === 'weekly' ? cumLockedKey : null;
-          renderHeatmapCum();
-        };
-        segBtn.addEventListener('mouseenter', onEnter);
-        segBtn.addEventListener('focus', onEnter);
-        segBtn.addEventListener('mouseleave', onLeave);
-        segBtn.addEventListener('blur', onLeave);
-        segBtn.addEventListener('click', onClick);
-
-        stripEl.appendChild(segBtn);
-        segNodeMap.set(seg.key, segBtn);
-        activeBarIdx += 1;
-
-        // 细连接线（仅连接非零有效段到等距刻度点）
-        const connLine = createSvgNode('line');
-        connLine.setAttribute('class', `cum-conn-line${isActiveFocus ? ' is-active' : ''}`);
-        connLine.setAttribute('data-cum-key', seg.key);
-        connLine.setAttribute('x1', (seg.stripCenterPct * 10).toFixed(2));
-        connLine.setAttribute('y1', '0');
-        connLine.setAttribute('x2', (seg.equidistantPct * 10).toFixed(2));
-        connLine.setAttribute('y2', '18');
-        connSvg.appendChild(connLine);
-        connNodeMap.set(seg.key, connLine);
-      }
-
-      // 等距日期轴（含 0 用量日 ✕ 标记）
-      const slotBtn = document.createElement('button');
-      slotBtn.type = 'button';
-      slotBtn.className = `cum-axis-slot${seg.isZero ? ' is-zero' : ''}${isActiveFocus ? ' is-active' : ''}`;
-      slotBtn.style.left = `${seg.equidistantPct.toFixed(4)}%`;
-      slotBtn.setAttribute('data-cum-key', seg.key);
-      if (seg.isZero) slotBtn.setAttribute('data-zero', 'true');
-      slotBtn.setAttribute('aria-label', `${seg.startDate}: ${seg.isZero ? '0 Tokens' : fmtYi(seg.tokens)}`);
-
-      if (seg.isZero) {
-        const zMark = document.createElement('span');
-        zMark.className = 'cum-axis-zero';
-        zMark.textContent = '✕';
-        slotBtn.appendChild(zMark);
-      } else {
-        const dot = document.createElement('span');
-        dot.className = `cum-axis-dot${seg.isPeak ? ' is-peak' : ''}`;
-        slotBtn.appendChild(dot);
-      }
-
-      const isFirst = sIdx === 0;
-      const isLast = sIdx === totalSegs - 1;
-      const canPlaceMid = !isFirst && !isLast && (seg.equidistantPct - lastShownLblPct >= 14) && (100 - seg.equidistantPct >= 11);
-      if (isFirst || isLast || (canPlaceMid && (seg.isZero || seg.isPeak))) {
-        const lbl = document.createElement('span');
-        lbl.className = 'cum-axis-lbl';
-        lbl.textContent = seg.isZero ? `${formatCumShortDate(seg.startDate)}(0)` : formatCumShortDate(seg.startDate);
-        slotBtn.appendChild(lbl);
-        lastShownLblPct = seg.equidistantPct;
-      }
-
-      const onAxisEnter = () => {
-        cumHoveredKey = seg.key;
-        syncCumActiveVisuals();
-        showSegPop(seg, slotBtn);
-      };
-      const onAxisLeave = () => {
-        if (cumHoveredKey === seg.key) cumHoveredKey = null;
-        syncCumActiveVisuals();
-        hidePopover();
-      };
-      const onAxisClick = () => {
-        cumLockedKey = (cumLockedKey === seg.key) ? null : seg.key;
-        cumExpandedWeekKey = cumLockedKey && summary.grouping === 'weekly' ? cumLockedKey : null;
-        renderHeatmapCum();
-      };
-      slotBtn.addEventListener('mouseenter', onAxisEnter);
-      slotBtn.addEventListener('focus', onAxisEnter);
-      slotBtn.addEventListener('mouseleave', onAxisLeave);
-      slotBtn.addEventListener('blur', onAxisLeave);
-      slotBtn.addEventListener('click', onAxisClick);
-
-      axisRow.appendChild(slotBtn);
-      axisNodeMap.set(seg.key, slotBtn);
-    });
-
-    stripSection.appendChild(stripEl);
-    stripSection.appendChild(connSvg);
-    stripSection.appendChild(axisRow);
-    rootEl.appendChild(stripSection);
-
-    // 5. 结论行（基于真实数据计算，不写死）
-    const concRow = document.createElement('div');
-    concRow.className = `cum-conclusion-row${summary.concentrationOmittedReason === 'insufficient_days' ? ' is-insufficient' : ''}`;
-    concRow.id = 'cum-conclusion-row';
-    const concParts = [];
-    if (summary.concentration) {
-      concParts.push(t('tokens.cum.concLine', {
-        start: formatCumShortDate(summary.concentration.startDate),
-        end: formatCumShortDate(summary.concentration.endDate),
-        n: summary.concentration.daysCount,
-        pct: summary.concentration.sharePct.toFixed(1)
-      }));
-    } else if (summary.concentrationOmittedReason === 'insufficient_days') {
-      concParts.push(t('tokens.cum.concInsufficient'));
-    }
-    if (summary.grouping === 'weekly' && summary.peakWeek) {
-      concParts.push(t('tokens.cum.peakWeekFmt', {
-        range: `${formatCumShortDate(summary.peakWeek.startDate)}–${formatCumShortDate(summary.peakWeek.endDate)}`,
-        val: fmtYi(summary.peakWeek.tokens),
-        pct: summary.peakWeek.sharePct.toFixed(1)
-      }));
-    } else if (summary.peakDay) {
-      concParts.push(t('tokens.cum.peakDayFmt', {
-        date: formatCumShortDate(summary.peakDay.date),
-        val: fmtYi(summary.peakDay.tokens),
-        pct: summary.peakDay.sharePct.toFixed(1)
-      }));
-    }
-    concRow.textContent = concParts.join(' · ');
-    rootEl.appendChild(concRow);
-
-    // 6. 锁定详情与联动「每天」热力图 / 周展开到日
-    const lockedSeg = cumLockedKey ? summary.segments.find(s => s.key === cumLockedKey) : null;
-    if (lockedSeg) {
-      const insp = document.createElement('div');
-      insp.className = 'cum-inspector';
-      insp.id = 'cum-inspector';
-
-      const inspTop = document.createElement('div');
-      inspTop.className = 'cum-insp-top';
-
-      const metrics = document.createElement('div');
-      metrics.className = 'cum-insp-metrics';
-      const titleDate = lockedSeg.startDate === lockedSeg.endDate
-        ? lockedSeg.startDate
-        : `${lockedSeg.startDate} – ${lockedSeg.endDate}`;
-      const deltaTitle = summary.grouping === 'weekly' ? t('tokens.cum.weekSumLbl') : t('tokens.heat.cumDeltaLbl');
-      metrics.innerHTML = `<strong>${titleDate}</strong><span>${deltaTitle}: <strong>+${fmtYi(lockedSeg.tokens)}</strong></span><span>${t('tokens.cum.shareLbl')}: <strong>${lockedSeg.sharePct.toFixed(1)}%</strong></span><span>${t('tokens.heat.cumTotalLbl')}: <strong>${fmtYi(lockedSeg.cumulativeTokens)}</strong></span>`;
-
-      const actions = document.createElement('div');
-      actions.className = 'cum-insp-actions';
-
-      if (summary.grouping === 'weekly' && lockedSeg.days.length > 0) {
-        const isExpanded = cumExpandedWeekKey === lockedSeg.key;
-        const expBtn = document.createElement('button');
-        expBtn.type = 'button';
-        expBtn.className = 'cum-mini-btn';
-        expBtn.id = 'cum-btn-expand-days';
-        expBtn.textContent = isExpanded
-          ? t('tokens.cum.collapseDays')
-          : t('tokens.cum.expandDays', { n: lockedSeg.days.length });
-        expBtn.addEventListener('click', () => {
-          cumExpandedWeekKey = isExpanded ? null : lockedSeg.key;
-          renderHeatmapCum();
-        });
-        actions.appendChild(expBtn);
-      }
-
-      const locBtn = document.createElement('button');
-      locBtn.type = 'button';
-      locBtn.className = 'cum-mini-btn';
-      locBtn.id = 'cum-btn-locate-daily';
-      locBtn.textContent = t('tokens.cum.locateDaily');
-      locBtn.addEventListener('click', () => {
-        const targetDay = lockedSeg.days && lockedSeg.days.length
-          ? lockedSeg.days.slice().sort((a, b) => b.tokens - a.tokens)[0].date
-          : lockedSeg.startDate;
-        locateDayInDailyHeatmap(targetDay);
-      });
-      actions.appendChild(locBtn);
-
-      const clrBtn = document.createElement('button');
-      clrBtn.type = 'button';
-      clrBtn.className = 'cum-mini-btn';
-      clrBtn.id = 'cum-btn-clear-lock';
-      clrBtn.textContent = t('tokens.cum.clearLock');
-      clrBtn.addEventListener('click', () => { clearCumLockAndRefresh(); });
-      actions.appendChild(clrBtn);
-
-      inspTop.appendChild(metrics);
-      inspTop.appendChild(actions);
-      insp.appendChild(inspTop);
-
-      if (summary.grouping === 'weekly' && cumExpandedWeekKey === lockedSeg.key && lockedSeg.days.length > 0) {
-        const daysList = document.createElement('div');
-        daysList.className = 'cum-week-days';
-        daysList.id = 'cum-week-days';
-        lockedSeg.days.forEach(dayObj => {
-          const dayBtn = document.createElement('button');
-          dayBtn.type = 'button';
-          dayBtn.className = `cum-day-row-btn${cumLinkedDailyDate === dayObj.date ? ' is-active' : ''}`;
-          dayBtn.setAttribute('data-day-date', dayObj.date);
-          const leftD = document.createElement('span');
-          leftD.textContent = formatCumShortDate(dayObj.date);
-          const rightD = document.createElement('span');
-          rightD.textContent = dayObj.tokens > 0
-            ? `${fmtYi(dayObj.tokens)} (${dayObj.sharePct.toFixed(1)}%)`
-            : t('tokens.cum.zeroDayBadge');
-          dayBtn.appendChild(leftD);
-          dayBtn.appendChild(rightD);
-          dayBtn.addEventListener('click', () => locateDayInDailyHeatmap(dayObj.date));
-          daysList.appendChild(dayBtn);
-        });
-        insp.appendChild(daysList);
-      }
-
-      rootEl.appendChild(insp);
-    }
-
-    box.appendChild(rootEl);
-    updateSummaryBar('cum', rangeDates);
-  }
-
   function updateSummaryBar(viewType, dateKeys = []) {
     const sumTokensEl = el('h-sum-tokens');
     const sumCostEl = el('h-sum-cost');
     const sumTokensWrap = el('h-sum-tokens-wrap');
     const sumCostWrap = el('h-sum-cost-wrap');
-    const sumDailyAvgEl = el('h-sum-daily-avg');
-    const sumActiveAvgEl = el('h-sum-active-avg');
     if (!sumTokensEl || !sumCostEl) return;
 
-    const isCum = viewType === 'cum';
-    if (sumTokensWrap) sumTokensWrap.style.display = isCum ? 'none' : '';
-    if (sumCostWrap) sumCostWrap.style.display = isCum ? 'none' : '';
+    if (sumTokensWrap) sumTokensWrap.style.display = '';
+    if (sumCostWrap) sumCostWrap.style.display = '';
 
     const win = computeTimelineWindow();
     const todayStr = formatLocalYmd(win.today);
@@ -28984,8 +27282,6 @@ var cumLockedKey = null;
     sumTokensEl.textContent = `${fmtYi(costAgg.totalTokens)} Tokens`;
     sumCostEl.textContent = formatUsdMetricDisplay(costAgg.totalCostUSD);
     sumCostEl.title = formatUsdMetricTooltip(costAgg.totalCostUSD);
-    sumDailyAvgEl.textContent = `$${costAgg.dailyAverageUSD.toFixed(2)}`;
-    sumActiveAvgEl.textContent = t('heat.activeDays', { avg: costAgg.activeDailyAverageUSD.toFixed(2), days: costAgg.activeDays });
   }
 
   function renderHeatmapMonthly() {
@@ -29049,9 +27345,8 @@ var cumLockedKey = null;
         ? getContinuousHeatColor(tokens, 'heat')
         : null;
 
-      const isDayFiltered = Boolean(typeof state !== 'undefined' && state?.csiSelectedDate && k === state.csiSelectedDate);
       const cell = document.createElement('div');
-      cell.className = `heat-month-cell heat-cell lvl-${lvl}${isFuture ? ' is-future' : ''}${isUnactivated ? ' is-unactivated' : ''}${isToday ? ' is-today' : ''}${isDayFiltered ? ' is-day-filtered' : ''}`;
+      cell.className = `heat-month-cell heat-cell lvl-${lvl}${isFuture ? ' is-future' : ''}${isUnactivated ? ' is-unactivated' : ''}${isToday ? ' is-today' : ''}`;
       cell.style.width = `${bestS}px`;
       cell.style.height = `${bestS}px`;
       cell.style.backgroundColor = contCol || scale[lvl];
@@ -29092,277 +27387,13 @@ var cumLockedKey = null;
 
       cell.addEventListener('mouseenter', showPop);
       cell.addEventListener('mouseleave', hidePopover);
-      cell.addEventListener('click', () => {
-        showPop();
-        if (!isFuture && typeof handleHeatmapDaySelected === 'function') {
-          handleHeatmapDaySelected(k);
-        }
-      });
+      cell.addEventListener('click', showPop);
 
       grid.appendChild(cell);
     }
 
     box.appendChild(grid);
     updateSummaryBar('monthly', dateKeys);
-  }
-
-  function renderHeatmapYearly() {
-    const box = el('h-yearly-box');
-    if (!box) return;
-    box.replaceChildren();
-
-    const scrollBox = el('h-scroll-box') || box.parentElement;
-    const rect = scrollBox && typeof scrollBox.getBoundingClientRect === 'function' ? scrollBox.getBoundingClientRect() : null;
-    const W = (rect && rect.width > 200) ? Math.floor(rect.width - 16) : 670;
-    const H = 98;
-
-    const scale = getEffectiveHeatmapScale();
-    const win = computeTimelineWindow();
-    const today = win.today;
-    const thisYear = today.getFullYear();
-    const thisMonth = today.getMonth();
-    const targetYear = thisYear + heatYearOffset;
-    const firstYm = (win.firstStr && win.firstStr.length >= 7 && win.firstStr !== '--') ? win.firstStr.slice(0, 7) : '';
-
-    const monthsData = [];
-    const allYearDates = [];
-    let maxMonthTokens = 0;
-
-    for (let m = 0; m < 12; m++) {
-      const daysCount = new Date(targetYear, m + 1, 0).getDate();
-      let mTokens = 0;
-      const mDates = [];
-      for (let d = 1; d <= daysCount; d++) {
-        const dateObj = new Date(targetYear, m, d);
-        const k = formatLocalYmd(dateObj);
-        mDates.push(k);
-        allYearDates.push(k);
-        const rec = ANTIGRAVITY_TOKEN_DATA.dailyMap[k];
-        if (rec) mTokens += rec.total;
-      }
-      const isCurrent = (targetYear === thisYear && m === thisMonth);
-      const isFuture = (targetYear > thisYear || (targetYear === thisYear && m > thisMonth));
-      const ym = `${targetYear}-${String(m + 1).padStart(2, '0')}`;
-      const isUnactivated = !isFuture && mTokens === 0 && Boolean(firstYm && ym < firstYm);
-      if (!isFuture && mTokens > maxMonthTokens) {
-        maxMonthTokens = mTokens;
-      }
-      monthsData.push({
-        monthIndex: m,
-        monthName: `${m + 1}月`,
-        tokens: mTokens,
-        dates: mDates,
-        isCurrent,
-        isFuture,
-        isUnactivated
-      });
-    }
-
-    const core = globalThis.__AGContextMeterCore || {};
-    const env = typeof core.resolveScaleEnvelope === 'function'
-      ? core.resolveScaleEnvelope(maxMonthTokens, 'yearly')
-      : { tier: '1B', label: '1B', anchor: 1e9, dCap: 58, refRings: [1e6, 10e6, 100e6, 1e9], overflowThreshold: 1e9 };
-    box.setAttribute('data-scale-tier', env.tier || '');
-
-    const createSvgNode = tag => {
-      if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
-        return document.createElementNS('http://www.w3.org/2000/svg', tag);
-      }
-      return document.createElement(tag);
-    };
-
-    const svg = createSvgNode('svg');
-    svg.setAttribute('class', 'heat-yearly-svg');
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    svg.setAttribute('width', String(W));
-    svg.setAttribute('height', String(H));
-
-    // 右侧留出同心参考环独立区域，保证窄窗不挤压或遮挡任何月份标签
-    const refZoneW = Math.min(70, Math.max(52, Math.round(W * 0.11)));
-    const monthsWidth = Math.max(200, W - refZoneW);
-    const colW = monthsWidth / 12;
-    const cy = 40;
-    const labelY = H - 7;
-
-    // 判定双门槛 Peak 徽标（活跃非零月 >= 2 且最大值 >= 10M）
-    const nonFutureTokens = monthsData.filter(x => !x.isFuture).map(x => x.tokens);
-    const allowPeak = typeof core.shouldShowYearlyPeakBadge === 'function'
-      ? core.shouldShowYearlyPeakBadge(nonFutureTokens)
-      : false;
-
-    let rawPeakIdx = -1;
-    let peakTokens = 0;
-    monthsData.forEach(item => {
-      if (!item.isFuture && item.tokens > peakTokens) {
-        peakTokens = item.tokens;
-        rawPeakIdx = item.monthIndex;
-      }
-    });
-    const peakMonthIndex = allowPeak ? rawPeakIdx : -1;
-
-    // 1. 先渲染右侧背景同心参考圆（1M / 10M / 100M / 1B 中匹配当前包络的物理大小）
-    const refGroup = createSvgNode('g');
-    refGroup.setAttribute('class', 'yearly-ref-rings');
-    const refCx = monthsWidth + refZoneW / 2;
-    const ringsList = Array.isArray(env.refRings) && env.refRings.length ? env.refRings : [env.anchor];
-    ringsList.forEach(ringVal => {
-      const rInfo = typeof core.mapBubbleDiameter === 'function'
-        ? core.mapBubbleDiameter(ringVal, env)
-        : { radius: 20 };
-      const ringCircle = createSvgNode('circle');
-      ringCircle.setAttribute('cx', String(refCx));
-      ringCircle.setAttribute('cy', String(cy));
-      ringCircle.setAttribute('r', rInfo.radius.toFixed(2));
-      ringCircle.setAttribute('fill', 'none');
-      ringCircle.setAttribute('stroke', 'rgba(148,163,184,0.28)');
-      ringCircle.setAttribute('stroke-width', '1');
-      ringCircle.setAttribute('stroke-dasharray', '2,2');
-      refGroup.appendChild(ringCircle);
-    });
-    const refCaption = createSvgNode('text');
-    refCaption.setAttribute('x', String(refCx));
-    refCaption.setAttribute('y', String(labelY));
-    refCaption.setAttribute('text-anchor', 'middle');
-    refCaption.setAttribute('font-size', '9');
-    refCaption.setAttribute('fill', 'var(--ag-text-muted)');
-    refCaption.textContent = env.label || '';
-    refGroup.appendChild(refCaption);
-    svg.appendChild(refGroup);
-
-    // 2. 渲染 12 个月气泡、状态描边与全列点击热区
-    monthsData.forEach((item, idx) => {
-      const cx = colW * idx + colW / 2;
-      const g = createSvgNode('g');
-      g.setAttribute('class', 'heat-yearly-bubble-group');
-      g.setAttribute('data-month', String(item.monthIndex + 1));
-      g.setAttribute('data-tokens', String(item.tokens));
-      g.style.animationDelay = `${idx * 20}ms`;
-
-      // 全列交互热区，确保 5px 零值点或极小气泡可轻松悬浮与点击
-      const hitRect = createSvgNode('rect');
-      hitRect.setAttribute('class', 'bubble-hit-area');
-      hitRect.setAttribute('x', String(colW * idx));
-      hitRect.setAttribute('y', '0');
-      hitRect.setAttribute('width', String(colW));
-      hitRect.setAttribute('height', String(H));
-      hitRect.setAttribute('fill', 'transparent');
-      g.appendChild(hitRect);
-
-      let radius = 2.5;
-      let fillCol = scale[0] || '#27272a';
-      let isOverflow = false;
-      if (item.isFuture) {
-        radius = 8.0;
-        fillCol = 'transparent';
-      } else if (item.tokens > 0) {
-        const bInfo = typeof core.mapBubbleDiameter === 'function'
-          ? core.mapBubbleDiameter(item.tokens, env)
-          : { radius: 14, diameter: 28, overflow: false };
-        radius = bInfo.radius;
-        isOverflow = Boolean(bInfo.overflow);
-        fillCol = (typeof getContinuousHeatColor === 'function' ? getContinuousHeatColor(item.tokens, 'yearly') : null) || scale[2];
-      }
-
-      if (isOverflow) {
-        const glowRing = createSvgNode('circle');
-        glowRing.setAttribute('class', 'bubble-overflow-glow');
-        glowRing.setAttribute('cx', String(cx));
-        glowRing.setAttribute('cy', String(cy));
-        glowRing.setAttribute('r', (radius + 2.5).toFixed(2));
-        glowRing.setAttribute('fill', 'none');
-        glowRing.setAttribute('stroke', '#E879F9');
-        glowRing.setAttribute('stroke-width', '2');
-        glowRing.setAttribute('opacity', '0.88');
-        g.appendChild(glowRing);
-      }
-
-      const circle = createSvgNode('circle');
-      circle.setAttribute('class', 'bubble-main');
-      circle.setAttribute('cx', String(cx));
-      circle.setAttribute('cy', String(cy));
-      circle.setAttribute('r', radius.toFixed(2));
-      circle.setAttribute('data-diameter', (radius * 2).toFixed(2));
-      circle.setAttribute('fill', fillCol);
-      if (item.isUnactivated) {
-        circle.setAttribute('opacity', '0.35');
-      }
-      circle.setAttribute('stroke', item.isFuture
-        ? '#3F3F46'
-        : (item.monthIndex === peakMonthIndex ? 'var(--ag-text-primary)' : 'rgba(255,255,255,0.10)'));
-      circle.setAttribute('stroke-width', item.monthIndex === peakMonthIndex ? '2' : '1');
-
-      if (item.isFuture) {
-        circle.setAttribute('stroke-dasharray', '2,2');
-      }
-
-      g.appendChild(circle);
-
-      if (item.isCurrent) {
-        const activeRing = createSvgNode('circle');
-        activeRing.setAttribute('class', 'bubble-current-ring');
-        activeRing.setAttribute('cx', String(cx));
-        activeRing.setAttribute('cy', String(cy));
-        activeRing.setAttribute('r', (radius + 3.5).toFixed(2));
-        activeRing.setAttribute('fill', 'none');
-        activeRing.setAttribute('stroke', 'var(--ag-custom-token-accent,var(--ag-token-accent-default,#a78bfa))');
-        activeRing.setAttribute('stroke-width', '1.5');
-        activeRing.setAttribute('stroke-dasharray', '3,3');
-        g.appendChild(activeRing);
-      }
-
-      if (item.monthIndex === peakMonthIndex && item.tokens > 0) {
-        const peakBadge = createSvgNode('text');
-        peakBadge.setAttribute('class', 'bubble-peak-badge');
-        peakBadge.setAttribute('x', String(cx));
-        peakBadge.setAttribute('y', String(Math.max(8, cy - radius - 4)));
-        peakBadge.setAttribute('text-anchor', 'middle');
-        peakBadge.setAttribute('font-size', '8.5');
-        peakBadge.setAttribute('font-weight', '600');
-        peakBadge.setAttribute('fill', 'var(--ag-custom-token-accent,var(--ag-token-accent-default,#a78bfa))');
-        peakBadge.textContent = t('tokens.heat.peakBadge');
-        g.appendChild(peakBadge);
-      }
-
-      const text = createSvgNode('text');
-      text.setAttribute('class', 'bubble-month-lbl');
-      text.setAttribute('x', String(cx));
-      text.setAttribute('y', String(labelY));
-      text.setAttribute('text-anchor', 'middle');
-      text.setAttribute('font-size', colW < 34 ? '8.5' : '10');
-      text.setAttribute('fill', item.isCurrent ? 'var(--ag-text-primary)' : 'var(--ag-text-muted)');
-      text.setAttribute('font-weight', item.isCurrent ? '600' : '400');
-      text.textContent = item.monthName;
-      g.appendChild(text);
-
-      const showPop = () => {
-        const costAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, item.dates, activeCostModel, {
-          mode: activeCostMode,
-          todayStr: formatLocalYmd(win.today)
-        });
-        const costStr = costAgg.totalCostUSD > 0 ? ` · ${formatUsdMetricDisplay(costAgg.totalCostUSD, { detail: true })}` : '';
-        const yearMonthLabel = `${targetYear}年${item.monthName}`;
-        heatPopDate.textContent = `${yearMonthLabel}${item.isCurrent ? t('heatmap.pop.inProgress') : (item.monthIndex === peakMonthIndex ? t('heatmap.pop.peak') : '')}`;
-        heatPopVal.textContent = item.tokens > 0
-          ? `${fmtYi(item.tokens)} Tokens${costStr}`
-          : (item.isFuture ? t('heatmap.pop.future') : (item.isUnactivated ? t('tokens.heat.unactivatedTip') : '0 Tokens'));
-        heatPopDet.innerHTML = `<span>${t('heatmap.pop.monthlyDet', { avg: costAgg.dailyAverageUSD.toFixed(2), days: costAgg.activeDays })}</span>`;
-        heatPopDet.style.display = 'block';
-
-        const r = g.getBoundingClientRect ? g.getBoundingClientRect() : { left: cx, top: cy, width: radius * 2 };
-        heatPop.style.left = `${r.left + (r.width || 0) / 2}px`;
-        heatPop.style.top = `${r.top - 6}px`;
-        heatPop.style.opacity = '1';
-      };
-
-      g.addEventListener('mouseenter', showPop);
-      g.addEventListener('mouseleave', hidePopover);
-      g.addEventListener('click', showPop);
-
-      svg.appendChild(g);
-    });
-
-    box.appendChild(svg);
-    updateSummaryBar('yearly', allYearDates);
   }
 
   // 初始化首次使用日与时间轴显示并触发后台完整历史同步
@@ -29553,8 +27584,7 @@ const SESSION_COCKPIT_STORAGE_KEY = 'ag_session_cockpit_layout_v1';
 const COCKPIT_WIDGET_DEFS = Object.freeze([
   { id: 'overview-kpi', titleKey: 'session.widget.overviewKpi', defaultSpan: 12, defaultHeight: 'standard', fixedCompact: false },
   { id: 'token-breakdown', titleKey: 'session.widget.tokenBreakdown', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'timing-speed', titleKey: 'session.widget.timingSpeed', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'trend-pulse', titleKey: 'session.widget.trendPulse', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false }
+  { id: 'timing-speed', titleKey: 'session.widget.timingSpeed', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false }
 ]);
 
 const COCKPIT_VALID_WIDGET_IDS = new Set(COCKPIT_WIDGET_DEFS.map(d => d.id));
@@ -29664,8 +27694,7 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     items: [
       { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
       { id: 'token-breakdown', span: 6, height: 'standard', visible: true },
-      { id: 'timing-speed', span: 6, height: 'standard', visible: true },
-      { id: 'trend-pulse', span: 12, height: 'standard', visible: true }
+      { id: 'timing-speed', span: 6, height: 'standard', visible: true }
     ]
   },
   minimal: {
@@ -29673,7 +27702,6 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     labelKey: 'session.preset.minimal',
     items: [
       { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
-      { id: 'trend-pulse', span: 6, height: 'standard', visible: true },
       { id: 'timing-speed', span: 6, height: 'standard', visible: true },
       { id: 'token-breakdown', span: 6, height: 'standard', visible: false }
     ]
@@ -29684,7 +27712,6 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     items: [
       { id: 'timing-speed', span: 6, height: 'expanded', visible: true },
       { id: 'token-breakdown', span: 6, height: 'expanded', visible: true },
-      { id: 'trend-pulse', span: 12, height: 'standard', visible: true },
       { id: 'overview-kpi', span: 12, height: 'standard', visible: true }
     ]
   }
@@ -30389,8 +28416,6 @@ function applyCockpitPreset(presetId, { persist = true, customPresets = getCockp
   } else {
     state.timingDiagExpanded = false;
   }
-  syncTimingDiagFoldUi?.();
-
   applyCockpitLayoutToDom();
   if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
   if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
@@ -33154,21 +31179,6 @@ const {
 
       <div class="ag-ns-row">
         <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="settings.quotaBadgeMode.label">顶栏额度窗口</div>
-          <div class="ag-ns-row-desc" data-i18n="settings.quotaBadgeMode.desc">支持右键或 Alt 加点击切换</div>
-        </div>
-        <div class="ag-ns-control">
-          <div class="ag-ns-seg" role="radiogroup" data-ag-ns-seg="quotaWindowMode">
-            <button type="button" class="ag-ns-seg-btn is-active" role="radio" aria-checked="true" data-val="auto" data-i18n="settings.quotaBadgeMode.auto">自动最紧缩</button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="5h" data-i18n="settings.quotaBadgeMode.5h">5h 窗口</button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="weekly" data-i18n="settings.quotaBadgeMode.weekly">周额度</button>
-            <button type="button" class="ag-ns-seg-btn" role="radio" aria-checked="false" data-val="both" data-i18n="settings.quotaBadgeMode.both">5h 与周双显</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
           <div class="ag-ns-row-title" data-i18n="ns.autoHideTopbarOnDock.title">辅助栏与独立页展开时自动隐藏顶栏入口</div>
           <div class="ag-ns-row-desc" data-i18n="ns.autoHideTopbarOnDock.desc">展开停靠面板时自动收起顶栏冗余入口</div>
         </div>
@@ -35293,7 +33303,6 @@ function createHostSettingsController(deps = {}) {
             themeMode: typeof currentThemeMode !== 'undefined' ? currentThemeMode : 'auto',
             topbarMode,
             panelDockMode,
-            quotaWindowMode: quotaBadgeWindowMode,
             autoHideTopbarOnDock: Boolean(autoHideTopbarOnDockedPanel),
             radialTopbar: Boolean(radialTopbarEnabled),
             radialBottombar: Boolean(radialBottombarEnabled),
@@ -35340,7 +33349,6 @@ function createHostSettingsController(deps = {}) {
         }
         if (key === 'topbarMode') { setTopbarMode(value, { persist: true }); syncHostSettingsUi(); return; }
         if (key === 'panelDockMode') { setPanelDockMode(value, { persist: true }); syncHostSettingsUi(); return; }
-        if (key === 'quotaWindowMode') { setQuotaBadgeWindowMode(value, { persist: true }); syncHostSettingsUi(); return; }
         if (key === 'autoHideTopbarOnDock') {
           const prev = autoHideTopbarOnDockedPanel;
           void persistBooleanPreferenceToggle({
@@ -35527,244 +33535,6 @@ function createHostSettingsController(deps = {}) {
     activeDisposers.add(() => hostSettingsCtrl?.dispose?.());
     earlyDisposeHooks.push(() => hostSettingsCtrl?.dispose?.());
   }
-// =========================================================================
-// 模块 3A: 全景脉冲趋势增强 · 全会话压缩带 / 耗时叠加 / 事件标旗 / Hover Scrub 与三行摘要
-// =========================================================================
-
-/**
- * 在步骤快览条中匹配并渲染当前悬停或选中点的三行语义摘要。
- */
-function resolveTrendStepQuickSummary(pt, timelineSrc) {
-  if (!pt) return null;
-  const trace = timelineSrc?.executionTrace || null;
-  const quickList = Array.isArray(trace?.stepQuickSummaries) ? trace.stepQuickSummaries : [];
-  let matched = null;
-  if (pt.stepIndex != null) {
-    matched = quickList.find(q => Number(q.stepIndex) === Number(pt.stepIndex))
-      || quickList.find(q => q.stepIndex != null && Number(q.stepIndex) <= Number(pt.stepIndex) && q.turnIndex === pt.turnIndex);
-  }
-  if (!matched && pt.turnIndex != null) {
-    const turnItems = quickList.filter(q => Number(q.turnIndex) === Number(pt.turnIndex));
-    if (turnItems.length) matched = turnItems[turnItems.length - 1];
-  }
-  if (matched) return matched;
-
-  const calls = Array.isArray(timelineSrc?.turns)
-    ? timelineSrc.turns.flatMap(turn => Array.isArray(turn?.calls) ? turn.calls : [])
-    : [];
-  const callRec = calls.find(c =>
-    (pt.callId && c.callId === pt.callId)
-    || (pt.stepIndex != null && Number(c.stepIndex) === Number(pt.stepIndex))
-  ) || null;
-  const toolsList = Array.isArray(callRec?.toolNames) && callRec.toolNames.length
-    ? callRec.toolNames.slice(0, 4).join(' · ')
-    : '';
-  const intent = callRec?.userPromptPreview || pt.modelLabel || pt.label || '—';
-  const loadedParts = [];
-  if (Number(pt.cacheReadTokens) > 0) loadedParts.push(`${t('session.dual.cacheRead')} ${short(pt.cacheReadTokens)}`);
-  if (Number(pt.freshInputTokens) > 0) loadedParts.push(`${t('session.dual.cacheFresh')} ${short(pt.freshInputTokens)}`);
-  if (toolsList) loadedParts.push(toolsList);
-  const loaded = loadedParts.join(' · ') || '—';
-  const actionParts = [];
-  if (Number(pt.outputTokens) > 0) actionParts.push(`${t('heat.output')} ${short(pt.outputTokens)}`);
-  if (pt.durationSec != null && Number(pt.durationSec) > 0) actionParts.push(`${Number(pt.durationSec).toFixed(2)}s`);
-  const action = actionParts.join(' · ') || (pt.modelLabel || '—');
-  return {
-    stepIndex: pt.stepIndex ?? null,
-    turnIndex: pt.turnIndex ?? null,
-    intent,
-    loaded,
-    action
-  };
-}
-
-/**
- * 渲染趋势图下方 3 行一步语义快览条，点击可平滑定位上下文解剖台。
- */
-function renderTrendStepQuickbar(pt, timelineSrc) {
-  const bar = el('ctx-trend-step-quickbar');
-  if (!bar) return;
-  bar.replaceChildren();
-  const quick = resolveTrendStepQuickSummary(pt, timelineSrc);
-  if (!quick) {
-    const emptyEl = document.createElement('div');
-    emptyEl.className = 'timeline-turn-meta';
-    emptyEl.textContent = t('session.trend.quickEmpty');
-    bar.appendChild(emptyEl);
-    return;
-  }
-
-  const rows = [
-    { keyLabel: t('session.trend.quickIntent'), val: quick.intent || '—' },
-    { keyLabel: t('session.trend.quickLoaded'), val: quick.loaded || '—' },
-    { keyLabel: t('session.trend.quickAction'), val: quick.action || '—' }
-  ];
-  for (const r of rows) {
-    const rowEl = document.createElement('div');
-    rowEl.className = 'ctx-trend-quick-row';
-    const kEl = document.createElement('span');
-    kEl.className = 'ctx-trend-quick-k';
-    kEl.textContent = r.keyLabel;
-    const vEl = document.createElement('span');
-    vEl.className = 'ctx-trend-quick-v';
-    vEl.textContent = String(r.val || '—').slice(0, 120);
-    vEl.title = String(r.val || '');
-    rowEl.appendChild(kEl);
-    rowEl.appendChild(vEl);
-    bar.appendChild(rowEl);
-  }
-  bar.setAttribute('data-step-index', quick.stepIndex != null ? String(quick.stepIndex) : '');
-}
-
-/**
- * 悬停趋势节点时的实时 Scrub：联动检查文本、快览条及预览窗高亮，不改动持久化固定步骤。
- */
-function handleTrendPointHover(pt, timelineSrc) {
-  if (!pt) return;
-  const inspectEl = el('ctx-trend-inspect');
-  if (inspectEl && typeof formatTrendInspectText === 'function') {
-    inspectEl.textContent = formatTrendInspectText(pt);
-  }
-  const pillEl = el('ctx-trend-pill');
-  if (pillEl) {
-    const pillDelta = pt.deltaTokens != null ? ` · Δ${pt.deltaTokens > 0 ? '+' : ''}${short(pt.deltaTokens)}` : '';
-    const durSuffix = pt.durationSec != null && Number(pt.durationSec) > 0 ? ` · ${Number(pt.durationSec).toFixed(1)}s` : '';
-    pillEl.hidden = false;
-    pillEl.textContent = `${pt.label || `#${(pt.index || 0) + 1}`} · ${short(pt.totalContextTokens || 0)}${pillDelta}${durSuffix}`;
-  }
-  renderTrendStepQuickbar(pt, timelineSrc);
-}
-
-/**
- * 在趋势图基础 SVG 之上叠加全会话压缩态标识、右轴耗时折线、事件标旗交互与 3 行步骤快览。
- */
-function renderTrendPulseExtras(series, pts, svg, timelineSrc, layoutMeta) {
-  const compressBtn = el('btn-trend-compress-all');
-  if (compressBtn) {
-    const isAct = Boolean(state.trendCompressAll);
-    compressBtn.classList?.toggle?.('active', isAct);
-    compressBtn.setAttribute?.('aria-pressed', isAct ? 'true' : 'false');
-  }
-  const latencyBtn = el('btn-trend-latency-overlay');
-  if (latencyBtn) {
-    const isLat = Boolean(state.trendLatencyOverlay);
-    latencyBtn.classList?.toggle?.('active', isLat);
-    latencyBtn.setAttribute?.('aria-pressed', isLat ? 'true' : 'false');
-  }
-
-  const displayPt = layoutMeta?.displayPt || (Array.isArray(pts) && pts.length ? pts[pts.length - 1] : null);
-  renderTrendStepQuickbar(displayPt, timelineSrc);
-
-  if (!svg || !Array.isArray(pts) || !pts.length || !layoutMeta) return;
-
-  const { width, padL, padR, padT, plotW, plotH, slotW } = layoutMeta;
-  const baseBottomY = padT + plotH;
-
-  // 若开启耗时叠加，在同一画布右轴绘制步骤耗时折线与峰值标注
-  if (state.trendLatencyOverlay) {
-    const durValues = pts.map(p => (p.durationSec != null && Number(p.durationSec) > 0) ? Number(p.durationSec) : null);
-    const validDurs = durValues.filter(v => v != null && v > 0);
-    if (validDurs.length > 0) {
-      const maxDur = Math.max(0.5, ...validDurs);
-      const latCoords = [];
-      for (let i = 0; i < pts.length; i++) {
-        const dVal = durValues[i];
-        if (dVal == null) continue;
-        const cx = padL + (i + 0.5) * slotW;
-        const ratio = Math.min(1, Math.max(0, dVal / maxDur));
-        const cy = baseBottomY - ratio * Math.max(12, plotH - 8);
-        latCoords.push({ x: cx, y: cy, dur: dVal, pt: pts[i] });
-      }
-      if (latCoords.length >= 2) {
-        const pathD = latCoords.map((lp, idx) => `${idx === 0 ? 'M' : 'L'} ${lp.x.toFixed(1)} ${lp.y.toFixed(1)}`).join(' ');
-        const latPath = createSvgEl('path', {
-          d: pathD,
-          fill: 'none',
-          stroke: '#A855F7',
-          'stroke-width': '1.6',
-          'stroke-dasharray': '4 2',
-          style: 'pointer-events:none'
-        });
-        if (latPath) svg.appendChild?.(latPath);
-      }
-      for (const lp of latCoords) {
-        const dot = createSvgEl('circle', {
-          cx: lp.x.toFixed(1),
-          cy: lp.y.toFixed(1),
-          r: '2.5',
-          fill: '#C084FC',
-          stroke: 'var(--ctx-ck-card, #151517)',
-          'stroke-width': '1',
-          'data-latency-sec': String(lp.dur)
-        });
-        const titleNode = createSvgEl('title', {});
-        if (titleNode) {
-          titleNode.textContent = `${lp.pt?.label || ''} · ${lp.dur.toFixed(2)}s`;
-          dot?.appendChild?.(titleNode);
-        }
-        if (dot) svg.appendChild?.(dot);
-      }
-      const maxLbl = createSvgEl('text', {
-        x: (width - padR).toFixed(1),
-        y: (padT + 9).toFixed(1),
-        'text-anchor': 'end',
-        fill: '#C084FC',
-        'font-size': '8.5',
-        style: 'pointer-events:none'
-      });
-      if (maxLbl) {
-        maxLbl.textContent = `${maxDur >= 10 ? Math.round(maxDur) : maxDur.toFixed(1)}s`;
-        svg.appendChild?.(maxLbl);
-      }
-    }
-  }
-
-  // 全会话压缩带模式下保留左右全跨度标记徽标
-  if (state.trendCompressAll && series?.totalPoints > pts.length) {
-    const truncEl = el('ctx-trend-trunc-note');
-    if (truncEl) {
-      truncEl.hidden = false;
-      truncEl.textContent = `${t('session.trend.compressAll')} · ${pts.length} / ${series.totalPoints}`;
-    }
-  }
-}
-
-/**
- * 绑定全景脉冲趋势卡片交互控件。
- */
-function initTrendPulseControls() {
-  const compressBtn = el('btn-trend-compress-all');
-  if (compressBtn && !compressBtn._trendPulseBound) {
-    compressBtn._trendPulseBound = true;
-    compressBtn.addEventListener('click', () => {
-      state.trendCompressAll = !state.trendCompressAll;
-      if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
-    });
-  }
-
-  const latencyBtn = el('btn-trend-latency-overlay');
-  if (latencyBtn && !latencyBtn._trendPulseBound) {
-    latencyBtn._trendPulseBound = true;
-    latencyBtn.addEventListener('click', () => {
-      state.trendLatencyOverlay = !state.trendLatencyOverlay;
-      if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
-    });
-  }
-
-  const quickbar = el('ctx-trend-step-quickbar');
-  if (quickbar && !quickbar._trendPulseBound) {
-    quickbar._trendPulseBound = true;
-    quickbar.addEventListener('click', () => {
-      const stepRaw = quickbar.getAttribute('data-step-index');
-      if (stepRaw !== null && stepRaw !== '') {
-        const sNum = Number(stepRaw);
-        if (Number.isInteger(sNum) && typeof jumpToStepOrTurn === 'function') {
-          jumpToStepOrTurn({ stepIndex: sNum });
-        }
-      }
-    });
-  }
-}
   /**
    * 渲染 Token 构成环形图与缓存命中成本摘要。
    */
@@ -35861,467 +33631,8 @@ function initTrendPulseControls() {
     }
     stripEl.textContent = stripParts.join(' · ') || '—';
   }
-// =========================================================================
-// 模块 3F: 跨会话全局洞察大盘 · 热力图日期联动 / 近 7 天双指标 / 高频榜 / 会话档案流
-// =========================================================================
-
-/**
- * 热力图格点击回调：切换选中日期过滤状态，刷新热力图紫色外环并重绘跨会话洞察大盘。
- */
-function handleHeatmapDaySelected(dateStr) {
-  const clean = typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())
-    ? dateStr.trim()
-    : null;
-  if (!clean) return false;
-  state.csiSelectedDate = state.csiSelectedDate === clean ? null : clean;
-  if (typeof renderActiveHeatView === 'function') renderActiveHeatView(true);
-  renderCrossSessionInsightsSection();
-  return true;
-}
-
-/**
- * 从当前已加载历史载荷与 dailyMap 规范化提取近 7 天日期切片与榜单项。
- */
-function buildEffectiveCrossSessionInsights() {
-  const rawCsi = ANTIGRAVITY_TOKEN_DATA?.crossSessionInsights || null;
-  const rawDailyInsights = (rawCsi && rawCsi.dailyInsights && typeof rawCsi.dailyInsights === 'object')
-    ? rawCsi.dailyInsights
-    : {};
-  const fallbackDailyMap = ANTIGRAVITY_TOKEN_DATA?.dailyMap || {};
-  const mergedDaily = { ...rawDailyInsights };
-  for (const [dk, rec] of Object.entries(fallbackDailyMap)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !rec) continue;
-    if (!mergedDaily[dk]) {
-      const inp = Number(rec.input || 0) + Number(rec.cache || 0);
-      mergedDaily[dk] = {
-        tokens: Number(rec.total || 0),
-        input: Number(rec.input || 0),
-        cache: Number(rec.cache || 0),
-        output: Number(rec.output || 0),
-        costUSD: 0,
-        calls: Number(rec.steps || 0),
-        sessions: 0,
-        cacheReadPct: inp > 0 ? Math.round((Number(rec.cache || 0) / inp) * 1000) / 10 : 0
-      };
-    }
-  }
-  return {
-    dailyInsights: mergedDaily,
-    topTools: Array.isArray(rawCsi?.topTools) ? rawCsi.topTools : [],
-    topCommands: Array.isArray(rawCsi?.topCommands) ? rawCsi.topCommands : [],
-    topSkills: Array.isArray(rawCsi?.topSkills) ? rawCsi.topSkills : [],
-    sessionArchives: Array.isArray(rawCsi?.sessionArchives) ? rawCsi.sessionArchives : []
-  };
-}
-
-/**
- * 渲染高频工具 / 高频命令 / 技能加载榜，支持按热力图选中日期过滤计数。
- */
-function renderCsiRankBoard(containerEl, list, selectedDate, kind) {
-  if (!containerEl) return;
-  containerEl.replaceChildren();
-  const rows = (Array.isArray(list) ? list : [])
-    .map(item => {
-      const count = selectedDate
-        ? Number(item?.byDate?.[selectedDate] || 0)
-        : Number(item?.count || 0);
-      const name = kind === 'cmd' ? (item?.program || item?.command || item?.name || 'cmd') : (item?.name || 'item');
-      return { name, count, raw: item };
-    })
-    .filter(r => r.count > 0)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
-
-  if (!rows.length) {
-    const em = document.createElement('div');
-    em.className = 'timeline-turn-meta';
-    em.textContent = t('tokens.insights.empty');
-    containerEl.appendChild(em);
-    return;
-  }
-
-  const maxCnt = Math.max(1, ...rows.map(r => r.count));
-  for (const r of rows) {
-    const row = document.createElement('div');
-    row.className = 'csi-board-row';
-    const left = document.createElement('span');
-    left.style.cssText = 'min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-    left.textContent = r.name;
-    const barWrap = document.createElement('span');
-    barWrap.className = 'ctx-cmd-prog-bar';
-    barWrap.style.maxWidth = '64px';
-    const barFill = document.createElement('span');
-    barFill.className = 'ctx-cmd-prog-fill';
-    barFill.style.display = 'block';
-    barFill.style.width = `${Math.max(8, (r.count / maxCnt) * 100).toFixed(1)}%`;
-    barWrap.appendChild(barFill);
-    const valEl = document.createElement('strong');
-    valEl.style.fontVariantNumeric = 'tabular-nums';
-    valEl.textContent = String(r.count);
-    row.appendChild(left);
-    row.appendChild(barWrap);
-    row.appendChild(valEl);
-    containerEl.appendChild(row);
-  }
-}
-
-/**
- * 渲染近 7 天成对 Token 与估算费用图，支持点击日柱反向筛选日期。
- */
-function renderCsi7dChart(svg, dailyInsights, selectedDate) {
-  if (!svg) return;
-  const allDates = Object.keys(dailyInsights).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
-  let windowDates = [];
-  if (allDates.length > 0) {
-    if (selectedDate && allDates.includes(selectedDate)) {
-      const idx = allDates.indexOf(selectedDate);
-      const start = Math.max(0, Math.min(allDates.length - 7, idx - 3));
-      windowDates = allDates.slice(start, start + 7);
-    } else {
-      windowDates = allDates.slice(-7);
-    }
-  }
-
-  const width = 640;
-  const height = 110;
-  const padL = 36;
-  const padR = 38;
-  const padT = 14;
-  const padB = 22;
-  const plotW = width - padL - padR;
-  const plotH = height - padT - padB;
-  svg.setAttribute?.('viewBox', `0 0 ${width} ${height}`);
-
-  const nodes = [];
-  if (!windowDates.length) {
-    const em = createSvgEl('text', {
-      x: String(width / 2), y: String(height / 2),
-      'text-anchor': 'middle', fill: 'var(--ag-text-muted, #8a8a94)', 'font-size': '11'
-    });
-    if (em) {
-      em.textContent = t('tokens.insights.empty');
-      nodes.push(em);
-    }
-    if (typeof svg.replaceChildren === 'function') svg.replaceChildren(...nodes);
-    return;
-  }
-
-  const items = windowDates.map(dk => ({
-    date: dk,
-    tokens: Number(dailyInsights[dk]?.tokens || 0),
-    costUSD: Number(dailyInsights[dk]?.costUSD || 0)
-  }));
-  const maxTok = Math.max(1000, ...items.map(i => i.tokens));
-  const maxCost = Math.max(0.01, ...items.map(i => i.costUSD));
-  const slotW = plotW / items.length;
-  const subBarW = Math.max(6, Math.min(18, slotW * 0.28));
-
-  [0, 1].forEach(r => {
-    const y = padT + plotH * (1 - r);
-    const gl = createSvgEl('line', {
-      x1: padL, y1: y.toFixed(1), x2: width - padR, y2: y.toFixed(1),
-      stroke: 'rgba(148,163,184,0.18)', 'stroke-width': '1'
-    });
-    if (gl) nodes.push(gl);
-    if (r === 1) {
-      const lt = createSvgEl('text', {
-        x: padL - 4, y: (y + 3).toFixed(1), 'text-anchor': 'end',
-        fill: '#10B981', 'font-size': '8.5'
-      });
-      if (lt) { lt.textContent = short(maxTok); nodes.push(lt); }
-      const rt = createSvgEl('text', {
-        x: width - padR + 4, y: (y + 3).toFixed(1), 'text-anchor': 'start',
-        fill: '#C084FC', 'font-size': '8.5'
-      });
-      if (rt) { rt.textContent = `$${maxCost.toFixed(2)}`; nodes.push(rt); }
-    }
-  });
-
-  items.forEach((it, idx) => {
-    const cx = padL + (idx + 0.5) * slotW;
-    const isSel = selectedDate === it.date;
-    const tokH = Math.max(2, (it.tokens / maxTok) * plotH);
-    const costH = it.costUSD > 0 ? Math.max(2, (it.costUSD / maxCost) * plotH) : 0;
-
-    const tokRect = createSvgEl('rect', {
-      x: (cx - subBarW - 1.5).toFixed(1),
-      y: (padT + plotH - tokH).toFixed(1),
-      width: subBarW.toFixed(1),
-      height: tokH.toFixed(1),
-      rx: '2',
-      fill: '#10B981',
-      stroke: isSel ? '#FFFFFF' : 'none',
-      'stroke-width': isSel ? '1.2' : '0',
-      style: 'cursor:pointer',
-      'data-csi-day': it.date
-    });
-    if (tokRect) {
-      tokRect.addEventListener?.('click', () => handleHeatmapDaySelected(it.date));
-      nodes.push(tokRect);
-    }
-
-    if (costH > 0) {
-      const costRect = createSvgEl('rect', {
-        x: (cx + 1.5).toFixed(1),
-        y: (padT + plotH - costH).toFixed(1),
-        width: subBarW.toFixed(1),
-        height: costH.toFixed(1),
-        rx: '2',
-        fill: '#C084FC',
-        stroke: isSel ? '#FFFFFF' : 'none',
-        'stroke-width': isSel ? '1.2' : '0',
-        style: 'cursor:pointer',
-        'data-csi-day': it.date
-      });
-      if (costRect) {
-        costRect.addEventListener?.('click', () => handleHeatmapDaySelected(it.date));
-        nodes.push(costRect);
-      }
-    }
-
-    const dLbl = createSvgEl('text', {
-      x: cx.toFixed(1),
-      y: String(height - 6),
-      'text-anchor': 'middle',
-      fill: isSel ? '#C084FC' : 'var(--ag-text-muted, #8a8a94)',
-      'font-size': '9',
-      'font-weight': isSel ? '700' : '400'
-    });
-    if (dLbl) {
-      dLbl.textContent = it.date.slice(5);
-      nodes.push(dLbl);
-    }
-  });
-
-  if (typeof svg.replaceChildren === 'function') svg.replaceChildren(...nodes);
-  else {
-    svg.innerHTML = '';
-    nodes.forEach(n => svg.appendChild?.(n));
-  }
-}
-
-/**
- * 渲染 #panel-tokens 跨会话全局洞察大盘全部模块与会话档案列表。
- */
-function renderCrossSessionInsightsSection() {
-  const sec = el('cross-session-insights-section');
-  if (!sec) return;
-  const datePill = el('csi-date-filter-pill');
-  const clearBtn = el('btn-csi-clear-date');
-  const summaryPills = el('csi-summary-pills');
-  const chartSvg = el('csi-7d-chart-svg');
-  const topToolsEl = el('csi-top-tools');
-  const topCmdsEl = el('csi-top-commands');
-  const topSkillsEl = el('csi-top-skills');
-  const wsFiltersEl = el('csi-workspace-filters');
-  const sortsEl = el('csi-archive-sorts');
-  const archiveListEl = el('csi-archive-list');
-
-  const data = buildEffectiveCrossSessionInsights();
-  const selDate = state.csiSelectedDate || null;
-  const wsFilter = state.csiWorkspaceFilter || 'all';
-  const sortBy = state.csiSortBy || 'recent';
-  const query = String(state.csiSearchQuery || '').trim().toLowerCase();
-
-  if (datePill) {
-    if (selDate) {
-      datePill.hidden = false;
-      datePill.textContent = t('tokens.insights.filteredDate', { date: selDate });
-    } else {
-      datePill.hidden = true;
-      datePill.textContent = '';
-    }
-  }
-  if (clearBtn) clearBtn.hidden = !selDate;
-
-  // 统计摘要胶囊
-  if (summaryPills) {
-    summaryPills.replaceChildren();
-    let totalTok = 0;
-    let totalCost = 0;
-    let totalCalls = 0;
-    let sessionsCount = 0;
-    if (selDate && data.dailyInsights[selDate]) {
-      const dr = data.dailyInsights[selDate];
-      totalTok = Number(dr.tokens || 0);
-      totalCost = Number(dr.costUSD || 0);
-      totalCalls = Number(dr.calls || 0);
-      sessionsCount = Number(dr.sessions || 0);
-    } else {
-      const vals = Object.values(data.dailyInsights);
-      for (const dr of vals) {
-        totalTok += Number(dr?.tokens || 0);
-        totalCost += Number(dr?.costUSD || 0);
-        totalCalls += Number(dr?.calls || 0);
-      }
-      sessionsCount = data.sessionArchives.length;
-    }
-    const items = [
-      `${sessionsCount} 会话`,
-      `${totalCalls} 请求`,
-      `${short(totalTok)} tok`,
-      ...(totalCost > 0 ? [`$${totalCost.toFixed(2)}`] : [])
-    ];
-    for (const txt of items) {
-      const sp = document.createElement('span');
-      sp.className = 'ctx-ov-meta-pill';
-      sp.textContent = txt;
-      summaryPills.appendChild(sp);
-    }
-  }
-
-  renderCsi7dChart(chartSvg, data.dailyInsights, selDate);
-  renderCsiRankBoard(topToolsEl, data.topTools, selDate, 'tool');
-  renderCsiRankBoard(topCmdsEl, data.topCommands, selDate, 'cmd');
-  renderCsiRankBoard(topSkillsEl, data.topSkills, selDate, 'skill');
-
-  // 工作区动态筛选胶囊
-  if (wsFiltersEl) {
-    wsFiltersEl.replaceChildren();
-    const workspaces = Array.from(new Set(data.sessionArchives.map(a => a.workspaceTag).filter(Boolean))).slice(0, 8);
-    const tags = ['all', ...workspaces];
-    for (const tag of tags) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `tl-filter-chip${wsFilter === tag ? ' active' : ''}`;
-      btn.setAttribute('data-csi-ws', tag);
-      btn.textContent = tag === 'all' ? t('tokens.insights.allWorkspaces') : tag;
-      btn.addEventListener('click', () => {
-        state.csiWorkspaceFilter = tag;
-        renderCrossSessionInsightsSection();
-      });
-      wsFiltersEl.appendChild(btn);
-    }
-  }
-
-  if (sortsEl) {
-    for (const b of Array.from(sortsEl.querySelectorAll?.('[data-csi-sort]') || [])) {
-      const act = b.getAttribute('data-csi-sort') === sortBy;
-      b.classList?.toggle?.('active', act);
-      b.setAttribute?.('aria-pressed', act ? 'true' : 'false');
-    }
-  }
-
-  // 会话档案流渲染
-  if (archiveListEl) {
-    archiveListEl.replaceChildren();
-    let archives = data.sessionArchives.filter(sa => {
-      if (!sa) return false;
-      if (selDate && sa.date !== selDate) return false;
-      if (wsFilter !== 'all' && sa.workspaceTag !== wsFilter) return false;
-      if (!query) return true;
-      return `${sa.title || ''} ${sa.workspaceTag || ''} ${sa.modelLabel || ''} ${sa.cascadeId || ''}`.toLowerCase().includes(query);
-    });
-
-    if (sortBy === 'tokens') archives = archives.slice().sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0));
-    else if (sortBy === 'cost') archives = archives.slice().sort((a, b) => (b.costUSD || 0) - (a.costUSD || 0));
-    else archives = archives.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-
-    if (!archives.length) {
-      const em = document.createElement('div');
-      em.className = 'timeline-turn-meta';
-      em.textContent = t('tokens.insights.empty');
-      archiveListEl.appendChild(em);
-      return;
-    }
-
-    for (const sa of archives.slice(0, 36)) {
-      const card = document.createElement('div');
-      card.className = 'csi-archive-card';
-      card.setAttribute('data-archive-cid', sa.cascadeId || '');
-
-      const top = document.createElement('div');
-      top.className = 'ctx-radar-top';
-      const titleEl = document.createElement('strong');
-      titleEl.style.cssText = 'font-size:11.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-      titleEl.textContent = sa.title || (sa.cascadeId ? sa.cascadeId.slice(0, 12) : 'session');
-      const dateSp = document.createElement('span');
-      dateSp.style.cssText = 'font-size:10px;color:var(--ag-text-muted);flex-shrink:0;';
-      dateSp.textContent = sa.date || '—';
-      top.appendChild(titleEl);
-      top.appendChild(dateSp);
-
-      const meta = document.createElement('div');
-      meta.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;font-size:10px;color:var(--ag-text-secondary);';
-      if (sa.workspaceTag) {
-        const wsPill = document.createElement('span');
-        wsPill.className = 'ctx-ov-meta-pill';
-        wsPill.textContent = sa.workspaceTag;
-        meta.appendChild(wsPill);
-      }
-      if (sa.modelLabel) {
-        const mSp = document.createElement('span');
-        mSp.textContent = sa.modelLabel;
-        meta.appendChild(mSp);
-      }
-
-      const bar = document.createElement('div');
-      bar.className = 'csi-archive-bar';
-      const ratios = sa.compositionRatios || { inputPct: 0, cachePct: 0, outputPct: 0 };
-      for (const [col, pct] of [['#10B981', ratios.inputPct], ['#FB923C', ratios.cachePct], ['#C084FC', ratios.outputPct]]) {
-        if (!(pct > 0)) continue;
-        const seg = document.createElement('div');
-        seg.style.cssText = `width:${Math.max(2, pct)}%;background:${col};height:100%;`;
-        bar.appendChild(seg);
-      }
-
-      const foot = document.createElement('div');
-      foot.style.cssText = 'display:flex;justify-content:space-between;font-size:10.5px;color:var(--ag-text-secondary);font-variant-numeric:tabular-nums;';
-      const leftF = document.createElement('span');
-      leftF.textContent = `${short(sa.totalTokens || 0)} · Cache ${sa.cacheReadPct ?? 0}%`;
-      const rightF = document.createElement('span');
-      rightF.textContent = sa.costUSD > 0 ? `$${Number(sa.costUSD).toFixed(3)}` : `${sa.callCount || 0} calls`;
-      foot.appendChild(leftF);
-      foot.appendChild(rightF);
-
-      card.appendChild(top);
-      card.appendChild(meta);
-      card.appendChild(bar);
-      card.appendChild(foot);
-      archiveListEl.appendChild(card);
-    }
-  }
-}
-
-/**
- * 绑定跨会话全局洞察大盘日期清除、搜索与排序控件。
- */
-function initCrossSessionInsightsControls() {
-  const clearBtn = el('btn-csi-clear-date');
-  if (clearBtn && !clearBtn._csiBound) {
-    clearBtn._csiBound = true;
-    clearBtn.addEventListener('click', () => {
-      state.csiSelectedDate = null;
-      if (typeof renderActiveHeatView === 'function') renderActiveHeatView(true);
-      renderCrossSessionInsightsSection();
-    });
-  }
-
-  const searchInp = el('csi-archive-search');
-  if (searchInp && !searchInp._csiBound) {
-    searchInp._csiBound = true;
-    searchInp.addEventListener('input', () => {
-      state.csiSearchQuery = searchInp.value || '';
-      renderCrossSessionInsightsSection();
-    });
-  }
-
-  const sortsEl = el('csi-archive-sorts');
-  if (sortsEl && !sortsEl._csiBound) {
-    sortsEl._csiBound = true;
-    sortsEl.addEventListener('click', (ev) => {
-      const btn = ev?.target?.closest?.('[data-csi-sort]');
-      if (!btn) return;
-      state.csiSortBy = btn.getAttribute('data-csi-sort') || 'recent';
-      renderCrossSessionInsightsSection();
-    });
-  }
-}
   function updateRingAndBubble(d, session, pct, danger, stale, incomplete, dispArg, isCompactingNow) {
     const ringFill = el('ring-fill');
-    const tipTitle = el('ctx-tip-title');
-    const tipPct = el('ctx-tip-pct');
-    const tipDetail = el('ctx-tip-detail');
 
     // 区分常态颜色与高占用告警状态
     let occupancy = 'normal';
@@ -36355,90 +33666,6 @@ function initCrossSessionInsightsControls() {
         ringFill.style.opacity = '0.55';
       }
     }
-
-    // 2. 悬停信息气泡三层文案（标题 — 使用比例 — 用量与容量）
-    if (!tipTitle || !tipPct || !tipDetail) return;
-
-    const disp = dispArg || resolveDisplayStatus(d, session);
-    if (disp.isError || disp.kind === 'canceled') {
-      tipTitle.textContent = disp.tipTitle;
-      tipPct.textContent = disp.tipPct;
-      tipDetail.textContent = disp.tipDetail;
-    } else if (isCompactingNow) {
-      tipTitle.textContent = t('tip.title.compacting');
-      tipPct.textContent = t('tip.pct.compacting');
-      if (d?.actual != null && d?.budget) {
-        tipDetail.textContent = t('tip.detail.usedOfBudget', { used: fmtBubbleToken(d.actual), budget: fmtBubbleToken(d.budget), inc: '' });
-      } else if (d?.compacted && d?.postCompactEstimate != null && d?.budget) {
-        tipDetail.textContent = t('tip.detail.compacted', { used: fmtBubbleToken(d.postCompactEstimate), budget: fmtBubbleToken(d.budget) });
-      } else {
-        tipDetail.textContent = t('tip.detail.waitBg');
-      }
-    } else if (stale && d?.actual != null && d?.budget) {
-      const usedRound = Math.min(100, Math.max(0, Math.round((d.actual / d.budget) * 100)));
-      const remRound = Math.max(0, 100 - usedRound);
-      tipTitle.textContent = t('tip.title.stale');
-      tipPct.textContent = t('tip.pct.staleVal', { used: usedRound, rem: remRound });
-      tipDetail.textContent = t('tip.detail.usedOfBudget', { used: fmtBubbleToken(d.actual), budget: fmtBubbleToken(d.budget), inc: '' });
-    } else if (stale) {
-      tipTitle.textContent = t('tip.title.stale');
-      tipPct.textContent = t('tip.pct.staleUnknown');
-      tipDetail.textContent = session?.total
-        ? t('tip.detail.sessionEst', { low: fmtBubbleToken(session.total.low), high: fmtBubbleToken(session.total.high) })
-        : t('tip.detail.waitBg');
-    } else if (d?.compacted && d?.postCompactEstimate != null && d?.budget) {
-      const rawPct = pct != null ? pct : (d.postCompactEstimate / d.budget) * 100;
-      const usedRound = rawPct > 0 && rawPct < 1 ? 1 : Math.min(100, Math.max(0, Math.round(rawPct)));
-      const remRound = Math.max(0, 100 - usedRound);
-      tipTitle.textContent = t('tip.title.compacted');
-      tipPct.textContent = t('tip.pct.compacted', { used: usedRound, rem: remRound });
-      tipDetail.textContent = t('tip.detail.compacted', {
-        used: fmtBubbleToken(d.postCompactEstimate),
-        budget: fmtBubbleToken(d.budget)
-      });
-    } else if (d?.compacted && d?.postCompactEstimate != null && !d?.budget) {
-      tipTitle.textContent = t('tip.title.compacted');
-      tipPct.textContent = t('tip.pct.noBudget');
-      tipDetail.textContent = t('tip.detail.compactedNoBudget', { used: fmtBubbleToken(d.postCompactEstimate) });
-    } else if (d?.actual != null && d?.budget) {
-      const rawPct = pct != null ? pct : (d.actual / d.budget) * 100;
-      const usedRound = rawPct > 0 && rawPct < 1 ? 1 : Math.min(100, Math.max(0, Math.round(rawPct)));
-      const remRound = Math.max(0, 100 - usedRound);
-      if (rawPct >= 90) {
-        tipTitle.textContent = t('tip.title.high90');
-        tipPct.textContent = t('tip.pct.high90', { used: usedRound, rem: remRound });
-      } else if (rawPct >= 75) {
-        tipTitle.textContent = t('tip.title.high75');
-        tipPct.textContent = t('tip.pct.high75', { used: usedRound, rem: remRound });
-      } else {
-        tipTitle.textContent = t('tip.title.normal');
-        tipPct.textContent = t('tip.pct.normal', { used: usedRound, rem: remRound });
-      }
-      tipDetail.textContent = t('tip.detail.usedOfBudget', {
-        used: fmtBubbleToken(d.actual),
-        budget: fmtBubbleToken(d.budget),
-        inc: incomplete ? t('tip.detail.incSuffix') : ''
-      });
-    } else if (d?.actual != null && !d?.budget) {
-      tipTitle.textContent = t('tip.title.normal');
-      tipPct.textContent = t('tip.pct.noBudget');
-      tipDetail.textContent = t('tip.detail.usedNoBudget', { used: fmtBubbleToken(d.actual) });
-    } else if (d?.estimated || d?.estimate != null) {
-      tipTitle.textContent = t('tip.title.est');
-      tipPct.textContent = t('tip.pct.estOnly');
-      const budgetPart = d.budget ? t('tip.detail.estBudgetPart', { budget: fmtBubbleToken(d.budget) }) : t('tip.detail.estNoBudgetPart');
-      tipDetail.textContent = t('tip.detail.estUsed', { used: fmtBubbleToken(d.estimate), budget: budgetPart });
-    } else if (session?.total) {
-      tipTitle.textContent = t('tip.title.est');
-      tipPct.textContent = t('tip.pct.waitStats');
-      tipDetail.textContent = t('tip.detail.sessionCum', { low: fmtBubbleToken(session.total.low), high: fmtBubbleToken(session.total.high) });
-    } else {
-      tipTitle.textContent = t('tip.title.normal');
-      tipPct.textContent = t('tip.pct.notReady');
-      tipDetail.textContent = t('tip.detail.readingSession');
-    }
-
-    if (state.tooltipOpen) positionContextTooltip();
   }
 
   function stopLiveWaitTickTimer() {
@@ -36705,21 +33932,8 @@ function initCrossSessionInsightsControls() {
     }
   }
 
-  function syncTimingDiagFoldUi() {
-    const fold = el('ctx-timing-diag-fold');
-    const btn = el('btn-ctx-timing-diag-toggle');
-    const open = Boolean(state.timingDiagExpanded);
-    state.speedBreakdownOpen = open;
-    if (fold) fold.hidden = !open;
-    if (btn) {
-      btn.setAttribute?.('aria-expanded', open ? 'true' : 'false');
-      btn.textContent = open ? t('session.timing.diagToggleClose') : t('session.timing.diagToggleOpen');
-    }
-  }
-
   function renderSpeedExperienceInPlace(evalRes) {
     if (!evalRes) return;
-    syncTimingDiagFoldUi();
     const activeColor = evalRes.badge?.color || '';
     const avgSp = getSessionAverageSpeed(evalRes);
 
@@ -36790,23 +34004,12 @@ function initCrossSessionInsightsControls() {
       updateSpeedBadgeHoverTitle(evalRes, avgSp);
     }
 
-    const spBadge = el('speed-badge');
     const spAvgVal = el('speed-avg-val');
     const spVal = el('speed-val');
     const spDur = el('speed-duration');
     const spTtft = el('speed-ttft');
     const spTokens = el('speed-tokens');
-    const spSub = el('speed-sub-label');
-    const spTakeaway = el('speed-takeaway');
-    const spBreakdownDet = el('speed-breakdown-details');
-    const spBreakdownGrid = el('speed-breakdown-grid');
 
-    const spMockTag = el('speed-mock-tag');
-    if (spMockTag) {
-      spMockTag.hidden = !(state.speedOverrideForTest && typeof state.speedOverrideForTest === 'object');
-      if (!spMockTag.hidden) spMockTag.textContent = t('session.speed.mockTag');
-    }
-    if (spBadge) applyElv91PillTone(spBadge, evalRes);
     if (spAvgVal) {
       if (avgSp?.avgTps != null) {
         spAvgVal.textContent = `${avgSp.avgTps} tok/s`;
@@ -36845,130 +34048,6 @@ function initCrossSessionInsightsControls() {
     if (spDur) spDur.textContent = evalRes.durationFormatted || '—';
     if (spTtft) spTtft.textContent = evalRes.ttftFormatted || '—';
     if (spTokens) spTokens.textContent = evalRes.outputTokens != null ? `${fmt(evalRes.outputTokens)} tok` : '—';
-
-    if (spSub) {
-      if (evalRes.subLabel && evalRes.phase !== 'idle') {
-        spSub.hidden = false;
-        spSub.textContent = evalRes.subLabel;
-      } else {
-        spSub.hidden = true;
-        spSub.textContent = '';
-      }
-    }
-    if (spTakeaway) {
-      const avgNote = (evalRes.phase === 'final' && evalRes.overallTps != null && (evalRes.isSampleSparse || (evalRes.streamSpeed != null && Math.abs(evalRes.overallTps - evalRes.streamSpeed) >= 5)))
-        ? `（整体均速 ${evalRes.overallTps} tok/s）`
-        : '';
-      const sessionAvgNote = avgSp?.avgTps != null
-        ? t('speed.takeaway.avgInline', { avgTps: avgSp.avgTps, count: avgSp.count })
-        : '';
-      spTakeaway.textContent = `${evalRes.comment || ''}${avgNote}${sessionAvgNote}`;
-    }
-
-    const canShowBreakdown = evalRes.phase === 'final' || evalRes.phase === 'streaming';
-    const breakdownVisible = Boolean(canShowBreakdown && (state.timingDiagExpanded || state.speedBreakdownOpen));
-    if (spBreakdownDet) {
-      spBreakdownDet.style.display = breakdownVisible ? 'block' : 'none';
-    }
-    if (spBreakdownGrid && breakdownVisible) {
-      spBreakdownGrid.replaceChildren();
-      const unk = t('session.latestCall.unknownVal');
-      const eText = evalRes.efficiency?.available
-        ? `${evalRes.efficiency.score} 分 · ${evalRes.efficiency.tier?.title || evalRes.efficiency.grade}`
-        : (evalRes.efficiency?.skippedReason === 'insufficient_sample' ? t('session.speed.scoreSkippedSparse') : t('session.speed.scoreSkippedMissing'));
-      const stabText = evalRes.stability?.isStable
-        ? t('session.speed.stabilityOk', { n: evalRes.stability.chunks, cv: evalRes.stability.intervalCv })
-        : (evalRes.stability?.reason === 'high_variance'
-          ? t('session.speed.stabilityHighVar', { n: evalRes.stability.chunks, cv: evalRes.stability.intervalCv })
-          : t('session.speed.stabilityUnverified'));
-      const fmtTierComment = (tier, elapsed) => (tier && tier.comment) ? String(tier.comment).replace('{elapsed}', elapsed || '—') : '';
-      const streamCellVal = evalRes.isSampleSparse
-        ? `${shortSampleText}${evalRes.shortWindowEstimateSpeed != null ? ` (${evalRes.shortWindowEstimateSpeed} tok/s)` : ''}`
-        : (evalRes.speedTier ? `${evalRes.streamSpeed} tok/s · ${evalRes.speedTier.title}` : unk);
-      const cells = [
-        {
-          k: t('session.speed.breakdown.eScore'),
-          v: eText,
-          color: evalRes.efficiency?.tier?.color || null,
-          note: evalRes.efficiency?.tier?.comment || ''
-        },
-        {
-          k: t('session.speed.breakdown.ttft'),
-          v: evalRes.ttftTier ? `${evalRes.ttftFormatted} · ${evalRes.ttftTier.title}${evalRes.ttftRatioPct != null ? ` (${evalRes.ttftRatioPct}%)` : ''}` : unk,
-          color: evalRes.ttftTier?.color || null,
-          note: fmtTierComment(evalRes.ttftTier, evalRes.ttftFormatted)
-        },
-        {
-          k: t('session.speed.breakdown.stream'),
-          v: streamCellVal,
-          color: evalRes.isSampleSparse ? null : (evalRes.speedTier?.color || null),
-          note: evalRes.isSampleSparse ? t('session.speed.shortWindowNote') : (evalRes.speedTier?.comment || '')
-        },
-        {
-          k: t('session.speed.breakdown.duration'),
-          v: evalRes.durationTier ? `${evalRes.durationFormatted} · ${evalRes.durationTier.title}` : unk,
-          color: evalRes.durationTier?.color || null,
-          note: evalRes.durationTier?.comment || ''
-        },
-        { k: t('session.speed.breakdown.overall'), v: evalRes.overallTps != null ? `${evalRes.overallTps} tok/s` : unk, color: null, note: '' },
-        {
-          k: t('session.speed.breakdown.sessionAvg'),
-          v: avgSp?.avgTps != null ? `${avgSp.avgTps} tok/s` : unk,
-          color: null,
-          note: avgSp?.avgTps != null
-            ? `共 ${avgSp.count} 轮 · 累计 ${fmt(avgSp.totalOutputTokens)} tok / ${avgSp.totalDurationSec ?? '—'}s`
-            : ''
-        },
-        { k: t('session.speed.breakdown.stability'), v: stabText, color: evalRes.stability?.isStable ? '#10B981' : null, note: '' }
-      ];
-      if (evalRes.isSampleSparse && evalRes.shortWindowEstimateSpeed != null) {
-        cells.splice(3, 0, {
-          k: t('session.speed.shortWindowEst'),
-          v: `${evalRes.shortWindowEstimateSpeed} tok/s`,
-          color: null,
-          note: t('session.speed.shortWindowNote')
-        });
-      }
-      if (evalRes.efficiency?.basis) {
-        const b = evalRes.efficiency.basis;
-        cells.push({
-          k: t('session.speed.breakdown.basis'),
-          v: `N=${b.N_work} · γ=${b.gamma} · w=[${b.w1}/${b.w2}/${b.w3}]`,
-          color: null,
-          note: ''
-        });
-      }
-      for (const item of cells) {
-        const cell = document.createElement('div');
-        cell.className = 'call-detail-cell';
-        const kEl = document.createElement('span');
-        kEl.className = 'call-detail-k';
-        kEl.textContent = item.k;
-        const vEl = document.createElement('span');
-        vEl.className = 'call-detail-v';
-        if (item.color) {
-          const dot = document.createElement('span');
-          dot.className = 'tier-color-swatch';
-          dot.style.backgroundColor = item.color;
-          dot.setAttribute('aria-hidden', 'true');
-          vEl.appendChild(dot);
-          const txtEl = document.createElement('span');
-          txtEl.textContent = item.v;
-          vEl.appendChild(txtEl);
-        } else {
-          vEl.textContent = item.v;
-        }
-        cell.appendChild(kEl);
-        cell.appendChild(vEl);
-        if (item.note) {
-          const noteEl = document.createElement('span');
-          noteEl.className = 'call-detail-note';
-          noteEl.textContent = item.note;
-          cell.appendChild(noteEl);
-        }
-        spBreakdownGrid.appendChild(cell);
-      }
-    }
     state.lastSpeedEval = evalRes;
   }
 
@@ -38241,126 +35320,6 @@ function initCrossSessionInsightsControls() {
     return tlComp;
   }
 
-  function renderTimingSummaryCardVisual(tl) {
-    const donut = el('ctx-timing-donut');
-    const concEl = el('ctx-timing-concurrency-note');
-    const barEl = el('ctx-timing-stages-bar');
-    const pillsEl = el('ctx-timing-stage-pills');
-    const tsNoteEl = el('ctx-timing-ts-note');
-    const tm = tl?.timingSummary || null;
-    const sp = state.liveSpeed || state.turnState || null;
-
-    let ttftSec = tm ? Number(tm.totalTtftSec || 0) : Number(sp?.ttft || 0);
-    let streamSec = tm ? Number(tm.totalStreamingSec || 0) : Math.max(0, Number(sp?.duration || 0) - Number(sp?.ttft || 0));
-    let toolSec = tm ? Number(tm.totalToolExecSec || 0) : 0;
-    const sumStages = ttftSec + streamSec + toolSec;
-    const wallSec = tm?.wallClockActiveSec > 0 ? Number(tm.wallClockActiveSec) : (tm?.activeWallSec > 0 ? Number(tm.activeWallSec) : sumStages);
-    const cumSec = tm?.cumulativeTaskSec > 0 ? Number(tm.cumulativeTaskSec) : sumStages;
-
-    const fmtSec = (v) => (typeof formatHumanDuration === 'function' ? formatHumanDuration(v, currentPanelLanguage) : `${Number(v || 0).toFixed(1)}s`);
-    if (concEl) {
-      const parts = [];
-      if (wallSec > 0) {
-        if (tm?.hasConcurrentCalls && cumSec > wallSec + 0.05) {
-          parts.push(t('session.timing.wallVsCum', { wall: fmtSec(wallSec), cum: fmtSec(cumSec) }));
-        } else {
-          parts.push(t('session.timing.wallOnly', { wall: fmtSec(wallSec) }));
-        }
-      } else {
-        parts.push('—');
-      }
-      if (tm?.concurrencySavedSec > 0.05 && tm?.hasConcurrentCalls) {
-        parts.push(t('session.timing.savedConcurrent', { saved: fmtSec(tm.concurrencySavedSec) }));
-      }
-      if (tm?.isShortSample) {
-        parts.push(t('session.timing.shortSample'));
-      }
-      concEl.textContent = parts.join(' · ');
-    }
-
-    const ttftPct = sumStages > 0 ? Math.round((ttftSec / sumStages) * 1000) / 10 : 0;
-    const streamPct = sumStages > 0 ? Math.round((streamSec / sumStages) * 1000) / 10 : 0;
-    const toolPct = sumStages > 0 ? Math.max(0, Math.round((100 - ttftPct - streamPct) * 10) / 10) : 0;
-
-    if (barEl) {
-      barEl.replaceChildren();
-      const mkSeg = (cls, p) => {
-        const s = document.createElement('div');
-        s.className = cls;
-        s.style.width = `${Math.max(0, Math.min(100, p))}%`;
-        return s;
-      };
-      barEl.appendChild(mkSeg('tl-timing-seg-ttft', ttftPct));
-      barEl.appendChild(mkSeg('tl-timing-seg-stream', streamPct));
-      barEl.appendChild(mkSeg('tl-timing-seg-tool', toolPct));
-    }
-
-    if (pillsEl) {
-      pillsEl.replaceChildren();
-      const entries = [
-        ['#FB923C', `${t('session.timeline.timingTtft')} ${ttftSec > 0 ? fmtSec(ttftSec) : '0s'} · ${ttftPct}%`],
-        ['#A855F7', `${t('session.timeline.timingStream')} ${streamSec > 0 ? fmtSec(streamSec) : '0s'} · ${streamPct}%`],
-        ['#10B981', `${t('session.timeline.timingTool')} ${toolSec > 0 ? fmtSec(toolSec) : '0s'} · ${toolPct}%`]
-      ];
-      for (const [col, txt] of entries) {
-        const span = document.createElement('span');
-        span.style.cssText = 'display:inline-flex;align-items:center;gap:4px;';
-        const dot = document.createElement('i');
-        dot.style.cssText = `width:6px;height:6px;border-radius:2px;background:${col};display:inline-block;`;
-        const lbl = document.createElement('span');
-        lbl.textContent = txt;
-        span.appendChild(dot);
-        span.appendChild(lbl);
-        pillsEl.appendChild(span);
-      }
-    }
-
-    if (donut) {
-      const r = 22;
-      const circ = 2 * Math.PI * r;
-      const slices = [];
-      const bgCircle = createSvgEl('circle', {
-        cx: '32', cy: '32', r: String(r), fill: 'none',
-        stroke: 'rgba(148,163,184,0.22)', 'stroke-width': '8'
-      });
-      if (bgCircle) slices.push(bgCircle);
-      if (sumStages > 0) {
-        let offsetAcc = 0;
-        for (const [col, p] of [['#FB923C', ttftPct], ['#A855F7', streamPct], ['#10B981', toolPct]]) {
-          if (p <= 0) continue;
-          const dashLen = (p / 100) * circ;
-          const arc = createSvgEl('circle', {
-            cx: '32', cy: '32', r: String(r), fill: 'none',
-            stroke: col, 'stroke-width': '8',
-            'stroke-dasharray': `${dashLen.toFixed(2)} ${circ.toFixed(2)}`,
-            'stroke-dashoffset': (-offsetAcc).toFixed(2),
-            transform: 'rotate(-90 32 32)'
-          });
-          if (arc) slices.push(arc);
-          offsetAcc += dashLen;
-        }
-      }
-      const centerText = createSvgEl('text', {
-        x: '32', y: '35', 'text-anchor': 'middle',
-        fill: 'var(--ag-text-primary, #ececef)', 'font-size': '10', 'font-weight': '600'
-      });
-      if (centerText) {
-        centerText.textContent = wallSec > 0 ? (wallSec >= 60 ? `${Math.round(wallSec)}s` : `${Number(wallSec.toFixed(1))}s`) : '—';
-        slices.push(centerText);
-      }
-      if (typeof donut.replaceChildren === 'function') donut.replaceChildren(...slices);
-      else {
-        donut.innerHTML = '';
-        slices.forEach(s => donut.appendChild?.(s));
-      }
-    }
-
-    if (tsNoteEl) {
-      tsNoteEl.textContent = t('session.timing.missingTsNote');
-      tsNoteEl.hidden = false;
-    }
-  }
-
   function getContextUsageThresholds() {
     return {
       warnThreshold: state.customWarnThreshold ?? 75,
@@ -38369,7 +35328,7 @@ function initCrossSessionInsightsControls() {
   }
 
   /**
-   * 阈值与分档的唯一来源：顶栏进度条与「会话总览与关键指标」#ctx-ov-pct-summary 共用。
+   * 阈值与分档的唯一来源：顶栏进度条与上下文状态共用。
    * 6 档：unknown（无数据） / safe <warn / moderate >=50 / warn >=warnThreshold / danger >=dangerThreshold / full >=100
    */
   const CONTEXT_USAGE_TIERS = ['unknown', 'safe', 'moderate', 'warn', 'danger', 'full'];
@@ -38393,12 +35352,10 @@ function initCrossSessionInsightsControls() {
     const isTest = (typeof process !== 'undefined' && Boolean(process.env?.NODE_TEST_CONTEXT)) ||
       Boolean(state.forceRenderForTest);
     if (!options?.force && !isTest && (!pContext || pContext.hidden || activeContextTab !== 'session' || isContextSettingsView)) return;
-    const prevScrollTop = (pContext && typeof pContext.scrollTop === 'number') ? pContext.scrollTop : 0;
     const d = state.latest;
     const session = state.scan?.session || null;
-    const { tl, activeCall, baseCall, isPinned, targetStepIndex, compareStepIndex } = resolveSelectedAndBaselineCall();
+    const { tl, activeCall, isPinned } = resolveSelectedAndBaselineCall();
 
-    // 1. Row 1 会话总览与严格区分口径
     const ovTitle = el('ctx-ov-title');
     if (ovTitle) {
       const titleStr = session?.title || tl?.sessionTitle || (state.route ? state.route.slice(0, 8) : t('session.ov.noTitle'));
@@ -38410,14 +35367,6 @@ function initCrossSessionInsightsControls() {
       const mName = (activeCall ? formatCallModelTitle(activeCall) : '') || d?.model || '—';
       const eff = activeCall?.effort || d?.effort || '';
       ovModel.textContent = eff && !String(mName).toLowerCase().includes(eff.toLowerCase()) ? `${mName} · ${eff}` : mName;
-    }
-    const ovTurnStep = el('ctx-ov-turn-step');
-    if (ovTurnStep) {
-      const turnN = Array.isArray(tl?.turns) && tl.turns.length > 0 ? tl.turns.length : (session?.userMessages ?? 0);
-      const stepN = session?.steps ?? activeCall?.stepIndex ?? state.count ?? null;
-      ovTurnStep.textContent = stepN != null
-        ? t('session.ov.turnsSteps', { turns: turnN || 0, steps: stepN })
-        : t('session.ov.turnsOnly', { turns: turnN || 0 });
     }
 
     const pinnedBanner = el('ctx-ov-pinned-banner');
@@ -38435,341 +35384,14 @@ function initCrossSessionInsightsControls() {
       }
     }
 
-    const activeContextTokens = isPinned && activeCall
-      ? (activeCall.contextWindowTokens ?? (activeCall.hasInputCacheFields ? activeCall.totalInputTokens : null))
-      : (d?.actual ?? d?.postCompactEstimate ?? d?.estimate ?? null);
     const limitVal = d?.budget || d?.serviceLimit || null;
     const isHostConfirmedWindow = Boolean(d?.serviceLimit || state.hostContextWindowUsage?.limit || (d?.actual != null && d?.budget));
-    const limitSourceEl = el('ctx-ov-limit-source');
-    if (limitSourceEl) {
-      if (limitVal) {
-        limitSourceEl.hidden = false;
-        limitSourceEl.textContent = isHostConfirmedWindow ? '宿主确认窗口' : '模型默认窗口';
-      } else {
-        limitSourceEl.hidden = true;
-        limitSourceEl.textContent = '';
-      }
-    }
     const keyLimitEl = el('key-limit');
     if (keyLimitEl && limitVal && !d?.exceeded) {
       keyLimitEl.title = t(isHostConfirmedWindow ? 'session.ov.limitHost' : 'session.ov.limitPref', { val: short(limitVal) });
     }
 
-    const ovCacheEl = el('ctx-ov-cache');
-    if (ovCacheEl) {
-      const stepHitTxt = activeCall ? formatCallCachePctText(activeCall) : '—';
-      let cumHitTxt = '—';
-      if (tl?.cacheSummary) {
-        if (tl.cacheSummary.cacheStatus === 'zero_input') cumHitTxt = '0%';
-        else if (tl.cacheSummary.cacheStatus !== 'missing' && tl.cacheSummary.cacheReadPct != null) cumHitTxt = `${tl.cacheSummary.cacheReadPct}%`;
-      }
-      ovCacheEl.textContent = `${stepHitTxt} / ${cumHitTxt}`;
-    }
-
-    const ovTotalEl = el('ctx-ov-total');
-    if (ovTotalEl) {
-      const cumTot = tl?.sessionTokenTotals?.totalTokens ?? (Array.isArray(state.sessionCalls) && state.sessionCalls.length
-        ? state.sessionCalls.reduce((s, c) => s + Number(c?.totalTokens || 0), 0)
-        : null);
-      ovTotalEl.textContent = cumTot != null && cumTot > 0 ? short(cumTot) : (cumTot === 0 && tl?.totalCalls > 0 ? '0' : '—');
-    }
-
-    // 2. Row 2 Left: 双轨进度条与组成图例
-    const effSession = buildEffectiveSessionForComposition();
-    const targetSummaryForComp = {
-      actual: activeContextTokens,
-      budget: limitVal
-    };
-    const breakdown = (effSession && typeof buildSessionCompositionBreakdown === 'function')
-      ? buildSessionCompositionBreakdown(effSession, targetSummaryForComp, {
-        targetStepIndex: isPinned ? targetStepIndex : null,
-        compareStepIndex: isPinned ? compareStepIndex : null,
-        budgetTokens: limitVal
-      })
-      : null;
-
-    const mainSegmentsEl = el('ctx-main-segments');
-    const mainUnaccEl = el('ctx-main-unaccounted');
-    const subCompEl = el('ctx-subtrack-comp');
-    const subLabelEl = el('ctx-subtrack-label');
-    const keySegTrack = el('key-seg-track');
-    const keySegLegend = el('key-seg-legend');
-    const compLegendEl = el('ctx-comp-legend');
-    const ratioPill = el('ctx-comp-ratio-pill');
-    const basisPill = el('ctx-comp-basis-pill');
-
-    const { warnThreshold, dangerThreshold } = getContextUsageThresholds();
-
-    const usedPctRaw = (activeContextTokens != null && limitVal > 0)
-      ? (activeContextTokens / limitVal) * 100
-      : ((d?.percent != null && Number.isFinite(Number(d.percent))) ? Number(d.percent) : null);
-    const usedPctForBar = usedPctRaw != null ? Math.min(100, Math.max(0, usedPctRaw)) : null;
-
-    let usageTier = 'unknown';
-    const isExceeded = Boolean(d?.exceeded) || (usedPctRaw != null && usedPctRaw > 100);
-    usageTier = computeContextUsageTier(usedPctRaw, { warnThreshold, dangerThreshold }, {
-      exceeded: isExceeded,
-      limitValid: limitVal > 0
-    });
-
-    const ovPctSummaryEl = el('ctx-ov-pct-summary');
-    if (ovPctSummaryEl) {
-      ovPctSummaryEl.setAttribute('data-usage-tier', usageTier);
-      if (usedPctRaw != null && Number.isFinite(usedPctRaw) && limitVal > 0) {
-        const remPct = Math.max(0, 100 - usedPctRaw);
-        const tierKey = `session.ov.tier.${usageTier}`;
-        ovPctSummaryEl.textContent = usageTier === 'full'
-          ? `${usedPctRaw.toFixed(1)}% · ${t(tierKey)}`
-          : `${usedPctRaw.toFixed(1)}% · ${t(tierKey, { pct: remPct.toFixed(1) })}`;
-      } else {
-        ovPctSummaryEl.textContent = '—';
-      }
-    }
-
-    if (ratioPill) {
-      ratioPill.textContent = usedPctForBar != null ? `${usedPctForBar.toFixed(1)}%` : '—';
-    }
-
-    const estMid = breakdown?.estimatedTotalMedian || 0;
-    const unaccTok = breakdown?.unaccountedTokens || 0;
-    if (basisPill) {
-      if (activeContextTokens != null && estMid > 0) {
-        basisPill.setAttribute('data-basis', 'mixed');
-        basisPill.textContent = t('session.dual.basisHostPlusEst', { actual: short(activeContextTokens), est: short(estMid) });
-      } else if (estMid > 0) {
-        basisPill.setAttribute('data-basis', 'local_estimate');
-        basisPill.textContent = t('session.dual.basisEstOnly');
-      } else if (activeContextTokens != null) {
-        basisPill.setAttribute('data-basis', 'server_usage');
-        basisPill.textContent = t('session.dual.basisHostOnly');
-      } else {
-        basisPill.setAttribute('data-basis', 'empty');
-        basisPill.textContent = '—';
-      }
-    }
-
-    const nonOverlapItems = (breakdown?.items || []).filter(it => !it.overlapped);
-    const totalWindowDenom = limitVal > 0 ? limitVal : Math.max(1, activeContextTokens || estMid || 1);
-    const usedDenom = Math.max(1, (activeContextTokens != null && activeContextTokens >= estMid) ? activeContextTokens : (estMid + unaccTok));
-
-    if (mainSegmentsEl) {
-      mainSegmentsEl.replaceChildren();
-      const segs = [];
-      let totalMainPct = 0;
-      for (const it of nonOverlapItems) {
-        if (!it.median || it.median <= 0) continue;
-        const wPct = (it.median / totalWindowDenom) * 100;
-        totalMainPct += wPct;
-        const block = document.createElement('div');
-        block.className = 'ctx-seg-block';
-        block.setAttribute('data-comp-cat', it.key);
-        block.style.width = `${Math.max(0.4, Math.min(100, wPct)).toFixed(2)}%`;
-        block.style.background = CTX_COMP_COLOR_MAP[it.key] || '#94a3b8';
-        block.title = `${t(`session.comp.cat.${it.key}`)}: ${short(it.median)} (${it.pctOfUsed ?? it.pct}%)`;
-        block.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
-        block.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-        segs.push(block);
-      }
-      mainSegmentsEl.style.width = `${Math.min(100, totalMainPct).toFixed(2)}%`;
-      for (const b of segs) mainSegmentsEl.appendChild(b);
-    }
-
-    if (mainUnaccEl) {
-      if (unaccTok > 0 && limitVal > 0) {
-        const uPct = Math.min(100, (unaccTok / totalWindowDenom) * 100);
-        mainUnaccEl.hidden = false;
-        mainUnaccEl.style.width = `${Math.max(0.4, uPct).toFixed(2)}%`;
-        mainUnaccEl.title = `${t('session.dual.unaccounted')}: ${short(unaccTok)}`;
-      } else {
-        mainUnaccEl.hidden = true;
-        mainUnaccEl.style.width = '0%';
-      }
-    }
-
-    // 副轨模式决策：低占用 (<25%) 默认开启「已用构成 100%」，可随时切至「缓存结构」
-    const cacheTotalCheck = activeCall ? ((Number(activeCall.inputTokens) || 0) + (Number(activeCall.cacheReadTokens) || 0)) : 0;
-    const effSubMode = state.ctxSubtrackMode || ((usedPctForBar !== null && usedPctForBar < 25) ? 'comp' : (cacheTotalCheck > 0 ? 'cache' : 'comp'));
-    setPillActive(el('ctx-subtrack-mode-comp'), effSubMode === 'comp');
-    setPillActive(el('ctx-subtrack-mode-cache'), effSubMode === 'cache');
-    el('ctx-subtrack-mode-comp')?.setAttribute?.('aria-pressed', String(effSubMode === 'comp'));
-    el('ctx-subtrack-mode-cache')?.setAttribute?.('aria-pressed', String(effSubMode === 'cache'));
-
-    if (effSubMode === 'cache') {
-      if (subLabelEl) subLabelEl.textContent = t('session.dual.subTitleCache');
-      if (subCompEl) subCompEl.hidden = true;
-      if (compLegendEl) compLegendEl.hidden = true;
-      if (keySegTrack) keySegTrack.hidden = false;
-      if (keySegLegend) keySegLegend.hidden = false;
-      const segCall = activeCall || {};
-      const segInfo = typeof computeContextSegments === 'function'
-        ? computeContextSegments({
-          inputTokens: segCall.inputTokens ?? 0,
-          cacheCreationInputTokens: segCall.cacheCreationInputTokens ?? segCall.cache_creation_input_tokens ?? null,
-          cacheReadTokens: segCall.cacheReadTokens ?? segCall.cacheTokens ?? 0,
-          outputTokens: segCall.outputTokens ?? 0,
-          actual: activeContextTokens ?? segCall.totalTokens ?? 0
-        }, limitVal || 0)
-        : null;
-      if (segInfo && segInfo.usedTokens > 0) {
-        if (el('key-seg-fresh')) el('key-seg-fresh').style.width = `${segInfo.freshPct}%`;
-        if (el('key-seg-cache-write')) el('key-seg-cache-write').style.width = `${segInfo.cacheWritePct}%`;
-        if (el('key-seg-cache-read')) el('key-seg-cache-read').style.width = `${segInfo.cacheReadPct}%`;
-        if (keySegLegend) {
-          keySegLegend.replaceChildren();
-          const addLeg = (cHex, txt) => {
-            const sp = document.createElement('span');
-            sp.className = 'key-seg-legend-item';
-            if (cHex) {
-              const sw = document.createElement('i');
-              sw.className = 'key-seg-swatch';
-              sw.style.background = cHex;
-              sp.appendChild(sw);
-            }
-            const tSpan = document.createElement('span');
-            tSpan.textContent = txt;
-            sp.appendChild(tSpan);
-            keySegLegend.appendChild(sp);
-          };
-          addLeg('#38bdf8', `${t('session.dual.cacheFresh')} ${short(segInfo.freshInputTokens)}`);
-          if (segInfo.hasCacheWrite && segInfo.cacheWriteTokens > 0) addLeg('#f59e0b', `${t('session.dual.cacheWrite')} ${short(segInfo.cacheWriteTokens)}`);
-          addLeg('#34d399', `${t('session.dual.cacheRead')} ${short(segInfo.cacheReadTokens)}`);
-        }
-      } else if (keySegTrack) {
-        keySegTrack.hidden = true;
-      }
-    } else {
-      if (subLabelEl) subLabelEl.textContent = t('session.dual.subTitleComp');
-      if (keySegTrack) keySegTrack.hidden = true;
-      if (keySegLegend) keySegLegend.hidden = true;
-      if (subCompEl) {
-        subCompEl.hidden = false;
-        subCompEl.replaceChildren();
-        for (const it of nonOverlapItems) {
-          if (!it.median || it.median <= 0) continue;
-          const part = document.createElement('div');
-          part.className = 'ctx-seg-block';
-          part.setAttribute('data-comp-cat', it.key);
-          part.style.width = `${Math.max(1, (it.median / usedDenom) * 100).toFixed(2)}%`;
-          part.style.background = CTX_COMP_COLOR_MAP[it.key] || '#94a3b8';
-          part.title = `${t(`session.comp.cat.${it.key}`)}: ${short(it.median)} (${it.pctOfUsed}%)`;
-          part.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
-          part.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-          subCompEl.appendChild(part);
-        }
-        if (unaccTok > 0) {
-          const uPart = document.createElement('div');
-          uPart.className = 'ctx-main-unaccounted';
-          uPart.style.width = `${Math.max(1, (unaccTok / usedDenom) * 100).toFixed(2)}%`;
-          uPart.title = `${t('session.dual.unaccounted')}: ${short(unaccTok)}`;
-          subCompEl.appendChild(uPart);
-        }
-      }
-      if (compLegendEl) {
-        compLegendEl.hidden = false;
-        compLegendEl.replaceChildren();
-        const nonZeroList = [];
-        const zeroList = [];
-        for (const it of (breakdown?.items || [])) {
-          if (it.median > 0 || it.chars > 0 || it.count > 0) nonZeroList.push(it);
-          else zeroList.push(it);
-        }
-        const toShow = state.ctxZerosExpanded ? [...nonZeroList, ...zeroList] : nonZeroList;
-        for (const it of toShow) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'ctx-comp-leg-item';
-          btn.setAttribute('data-comp-cat', it.key);
-          const left = document.createElement('span');
-          left.className = 'ctx-comp-leg-left';
-          const dot = document.createElement('i');
-          dot.className = 'key-seg-swatch';
-          dot.style.background = CTX_COMP_COLOR_MAP[it.key] || '#94a3b8';
-          const lbl = document.createElement('span');
-          lbl.textContent = t(`session.comp.cat.${it.key}`);
-          left.appendChild(dot);
-          left.appendChild(lbl);
-
-          const val = document.createElement('span');
-          val.className = 'ctx-comp-leg-val';
-          val.textContent = it.median > 0 ? `${short(it.median)} · ${it.pctOfUsed}%` : '0';
-
-          btn.appendChild(left);
-          btn.appendChild(val);
-          btn.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
-          btn.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-          compLegendEl.appendChild(btn);
-        }
-        if (unaccTok > 0) {
-          const uBtn = document.createElement('button');
-          uBtn.type = 'button';
-          uBtn.className = 'ctx-comp-leg-item';
-          uBtn.title = t('session.dual.unaccountedTip');
-          const uPct = usedDenom > 0 ? Math.round((unaccTok / usedDenom) * 1000) / 10 : 0;
-          const uLeft = document.createElement('span');
-          uLeft.className = 'ctx-comp-leg-left';
-          const uDot = document.createElement('i');
-          uDot.className = 'key-seg-swatch';
-          uDot.style.background = 'repeating-linear-gradient(-45deg, #94a3b8, #94a3b8 2px, transparent 2px, transparent 4px)';
-          const uLbl = document.createElement('span');
-          uLbl.textContent = t('session.dual.unaccounted');
-          uLeft.appendChild(uDot);
-          uLeft.appendChild(uLbl);
-          const uVal = document.createElement('span');
-          uVal.className = 'ctx-comp-leg-val';
-          uVal.textContent = `${short(unaccTok)} · ${uPct}%`;
-          uBtn.appendChild(uLeft);
-          uBtn.appendChild(uVal);
-          compLegendEl.appendChild(uBtn);
-        }
-        if (zeroList.length > 0) {
-          const zBtn = document.createElement('button');
-          zBtn.type = 'button';
-          zBtn.id = 'btn-ctx-legend-zeros';
-          zBtn.className = 'ctx-comp-zeros-btn';
-          zBtn.textContent = state.ctxZerosExpanded ? t('session.dual.zerosHide') : t('session.dual.zerosBtn', { n: zeroList.length });
-          zBtn.addEventListener('click', () => {
-            state.ctxZerosExpanded = !state.ctxZerosExpanded;
-            renderSessionBentoSections();
-          });
-          compLegendEl.appendChild(zBtn);
-        }
-      }
-    }
-
-    // 3. Row 2 Right: 耗时并发图表
-    renderTimingSummaryCardVisual(tl);
-
-    // 4. Row 3 Left: 选中步骤详情与前一轮/前一步比较
-    const stepCardTitleEl = el('latest-call-card-title');
-    if (stepCardTitleEl) {
-      stepCardTitleEl.textContent = isPinned ? t('session.stepCard.titlePinned') : t('session.stepCard.titleLatest');
-    }
-    setPillActive(el('btn-ctx-cmp-step'), state.ctxCompareBase !== 'prev_turn');
-    setPillActive(el('btn-ctx-cmp-turn'), state.ctxCompareBase === 'prev_turn');
-    const cmpSummaryEl = el('ctx-step-compare-summary');
-    if (cmpSummaryEl) {
-      if (activeCall && baseCall) {
-        const aCtx = activeCall.contextWindowTokens ?? activeCall.totalInputTokens ?? null;
-        const bCtx = baseCall.contextWindowTokens ?? baseCall.totalInputTokens ?? null;
-        const ctxDelta = (aCtx != null && bCtx != null) ? aCtx - bCtx : null;
-        const outDelta = (activeCall.outputTokens != null && baseCall.outputTokens != null) ? (activeCall.outputTokens - baseCall.outputTokens) : null;
-        const baseTag = baseCall.stepIndex != null ? `S${baseCall.stepIndex}` : (baseCall.turnIndex != null ? `T${baseCall.turnIndex}` : '#');
-        const parts = [`vs ${baseTag}`];
-        if (ctxDelta !== null) parts.push(`ΔCtx ${ctxDelta > 0 ? '+' : ''}${short(ctxDelta)}`);
-        if (outDelta !== null) parts.push(`ΔOut ${outDelta > 0 ? '+' : ''}${short(outDelta)}`);
-        if (activeCall.cacheReadPct != null && baseCall.cacheReadPct != null) {
-          const cDiff = Math.round((activeCall.cacheReadPct - baseCall.cacheReadPct) * 10) / 10;
-          parts.push(`ΔCache ${cDiff > 0 ? '+' : ''}${cDiff}%`);
-        }
-        cmpSummaryEl.hidden = false;
-        cmpSummaryEl.textContent = parts.join(' · ');
-      } else {
-        cmpSummaryEl.hidden = true;
-        cmpSummaryEl.textContent = '';
-      }
-    }
-
-    // 5. Token 构成与缓存命中摘要
+    // Token 构成与缓存命中摘要
     renderTokenBreakdownWidget(tl, activeCall);
   }
 
@@ -39606,7 +36228,6 @@ function initCrossSessionInsightsControls() {
     } finally {
       if (seq === timelineFetchSeq && !state.disposed && sameRouteId(id, state.route)) {
         state.timelineLoading = false;
-        if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
         if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
         if (state.historyDrawerOpen) renderSessionTimeline();
         renderComposerStatusBar();
@@ -39639,7 +36260,6 @@ function initCrossSessionInsightsControls() {
     renderConversationScopeUI();
     if (!state.route) {
       host.setAttribute('data-compacting', 'false');
-      hideContextTooltip();
       const barFill = el('bar-fill');
       if (barFill) barFill.style.width = '0%';
       const badgePctVal = el('badge-pct-val');
@@ -39769,15 +36389,10 @@ function initCrossSessionInsightsControls() {
       updateSpeedBadgeHoverTitle(state.lastSpeedEval || null, avgSpForRender);
     }
 
-    if (el('key-summary')) {
-      const keyBar = el('key-bar-fill');
+    if (el('ctx-session-overview-card') || el('key-used') || el('key-badge')) {
       const keyBadge = el('key-badge');
       const keyUsed = el('key-used');
       const keyLimit = el('key-limit');
-      const keyRemaining = el('key-remaining');
-      const keyTakeaway = el('key-takeaway');
-
-      if (keyBar) keyBar.style.width = pct != null ? `${pct}%` : (d?.exceeded ? '100%' : '0%');
 
       if (disp.isError || disp.kind === 'canceled') {
         if (keyBadge) {
@@ -39791,28 +36406,12 @@ function initCrossSessionInsightsControls() {
         if (disp.isOverflow) {
           if (keyUsed) keyUsed.textContent = d.serviceLimit ? `>${short(d.serviceLimit)}` : t('key.overflowUsed');
           if (keyLimit) keyLimit.textContent = d.serviceLimit ? short(d.serviceLimit) : short(budgetTokenCount);
-          if (keyRemaining) keyRemaining.textContent = t('key.overflowRem');
         } else {
           // 非超限错误：保留已有上下文用量，标明其状态，不归零、不清空
           if (keyUsed) {
             keyUsed.textContent = usedTokenCount != null ? (d?.actual != null ? `${short(usedTokenCount)}${pct != null ? ` (${pct.toFixed(1)}%)` : ''}` : t('key.estShort', { val: short(usedTokenCount) })) : '—';
           }
           if (keyLimit) keyLimit.textContent = budgetTokenCount ? short(budgetTokenCount) : '—';
-          if (keyRemaining) {
-            if (usedTokenCount != null && budgetTokenCount) {
-              const rem = Math.max(0, budgetTokenCount - usedTokenCount);
-              const remP = Math.max(0, 100 - (pct || ((usedTokenCount / budgetTokenCount) * 100)));
-              keyRemaining.textContent = `${short(rem)} (${remP.toFixed(1)}%)`;
-            } else {
-              keyRemaining.textContent = t('key.pending');
-            }
-          }
-        }
-        if (keyTakeaway) {
-          keyTakeaway.textContent = disp.keyTakeaway;
-          const showErrTakeaway = Boolean(disp.isError);
-          keyTakeaway.hidden = !showErrTakeaway;
-          keyTakeaway.style.display = showErrTakeaway ? '' : 'none';
         }
       } else if (isCompactingNow) {
         if (keyBadge) {
@@ -39826,37 +36425,15 @@ function initCrossSessionInsightsControls() {
             : '—';
         }
         if (keyLimit) keyLimit.textContent = d?.budget ? short(d.budget) : '—';
-        if (keyRemaining) {
-          if (curUsed != null && d?.budget && pct != null) {
-            const rem = Math.max(0, d.budget - curUsed);
-            const remPct = Math.max(0, 100 - pct);
-            keyRemaining.textContent = `${short(rem)} (${remPct.toFixed(1)}%)`;
-          } else {
-            keyRemaining.textContent = t('key.pending');
-          }
-        }
-        if (keyTakeaway) {
-          keyTakeaway.textContent = t('key.takeaway.compacting');
-          keyTakeaway.hidden = false;
-          keyTakeaway.style.display = '';
-        }
       } else if (d?.compacted && d?.postCompactEstimate != null) {
         if (pct != null) {
           const limitVal = d.budget || 256000;
-          const remainVal = Math.max(0, limitVal - d.postCompactEstimate);
-          const remainPct = Math.max(0, 100 - pct);
           if (keyBadge) {
             keyBadge.textContent = t('key.pill.compacted');
             keyBadge.className = pct >= 90 ? 'key-pill pill-danger' : (pct >= 75 ? 'key-pill pill-warn' : 'key-pill pill-good');
           }
           if (keyUsed) keyUsed.textContent = `~${short(d.postCompactEstimate)} (${pct.toFixed(1)}%)`;
           if (keyLimit) keyLimit.textContent = short(limitVal);
-          if (keyRemaining) keyRemaining.textContent = `~${short(remainVal)} (${remainPct.toFixed(1)}%)`;
-          if (keyTakeaway) {
-            keyTakeaway.textContent = t('key.takeaway.compacted', { pct: pct.toFixed(1), rem: short(remainVal) });
-            keyTakeaway.hidden = false;
-            keyTakeaway.style.display = '';
-          }
         } else {
           if (keyBadge) {
             keyBadge.textContent = t('key.pill.compacted');
@@ -39864,18 +36441,9 @@ function initCrossSessionInsightsControls() {
           }
           if (keyUsed) keyUsed.textContent = `~${short(d.postCompactEstimate)}`;
           if (keyLimit) keyLimit.textContent = d?.budget ? short(d.budget) : '—';
-          if (keyRemaining) keyRemaining.textContent = t('key.pending');
-          if (keyTakeaway) {
-            keyTakeaway.textContent = t('badge.status.compacted');
-            keyTakeaway.hidden = false;
-            keyTakeaway.style.display = '';
-          }
         }
       } else if (d?.actual != null && pct != null) {
         const limitVal = d.budget || 256000;
-        const remainVal = Math.max(0, limitVal - d.actual);
-        const remainPct = Math.max(0, 100 - pct);
-
         if (keyBadge) {
           if (pct >= 90) { keyBadge.textContent = t('key.pill.tight'); keyBadge.className = 'key-pill pill-danger'; }
           else if (pct >= 75) { keyBadge.textContent = t('key.pill.elevated'); keyBadge.className = 'key-pill pill-warn'; }
@@ -39883,32 +36451,10 @@ function initCrossSessionInsightsControls() {
         }
         if (keyUsed) keyUsed.textContent = `${short(d.actual)} (${pct.toFixed(1)}%)`;
         if (keyLimit) keyLimit.textContent = short(limitVal);
-        if (keyRemaining) keyRemaining.textContent = `${short(remainVal)} (${remainPct.toFixed(1)}%)`;
-        if (keyTakeaway) {
-          if (pct >= 90) {
-            keyTakeaway.textContent = t('key.takeaway.90', { pct: pct.toFixed(1), rem: short(remainVal) });
-            keyTakeaway.hidden = false;
-            keyTakeaway.style.display = '';
-          } else if (pct >= 75) {
-            keyTakeaway.textContent = t('key.takeaway.75', { pct: pct.toFixed(1), rem: short(remainVal) });
-            keyTakeaway.hidden = false;
-            keyTakeaway.style.display = '';
-          } else {
-            keyTakeaway.textContent = t('key.takeaway.ok', { pct: pct.toFixed(1), rem: short(remainVal) });
-            keyTakeaway.hidden = true;
-            keyTakeaway.style.display = 'none';
-          }
-        }
       } else {
         if (keyBadge) { keyBadge.textContent = d?.estimated ? t('key.pill.est') : t('key.pill.reading'); keyBadge.className = 'key-pill pill-muted'; }
         if (keyUsed) keyUsed.textContent = d?.estimate ? t('key.estPrefix', { val: short(d.estimate) }) : (session?.total ? short(session.total.low) : '—');
         if (keyLimit) keyLimit.textContent = d?.budget ? short(d.budget) : '—';
-        if (keyRemaining) keyRemaining.textContent = t('key.pending');
-        if (keyTakeaway) {
-          keyTakeaway.textContent = t('key.takeaway.est');
-          keyTakeaway.hidden = true;
-          keyTakeaway.style.display = 'none';
-        }
       }
     }
 
@@ -39917,56 +36463,25 @@ function initCrossSessionInsightsControls() {
         const evalRes = state.lastSpeedEval || evaluateGenerationExperience(resolveSpeedEvaluationInput(), currentPanelLanguage);
         renderSpeedExperienceInPlace(evalRes);
       } else {
-        const spBadge = el('speed-badge');
         const spAvgVal = el('speed-avg-val');
         const spVal = el('speed-val');
         const spDur = el('speed-duration');
         const spTtft = el('speed-ttft');
         const spTokens = el('speed-tokens');
-        const spTakeaway = el('speed-takeaway');
         if (spAvgVal) {
           spAvgVal.textContent = avgSpForRender?.avgTps != null ? `${avgSpForRender.avgTps} tok/s` : '—';
         }
 
         if (sp?.tps != null) {
-          if (spBadge) {
-            if (sp.tps >= 80) { spBadge.textContent = t('speed.pill.fast'); spBadge.className = 'key-pill pill-good'; }
-            else if (sp.tps >= 35) { spBadge.textContent = t('speed.pill.smooth'); spBadge.className = 'key-pill pill-good'; }
-            else if (sp.tps >= 15) { spBadge.textContent = t('speed.pill.good'); spBadge.className = 'key-pill pill-warn'; }
-            else { spBadge.textContent = t('speed.pill.slow'); spBadge.className = 'key-pill pill-danger'; }
-          }
           if (spVal) spVal.textContent = `${sp.tps} tok/s`;
           if (spDur) spDur.textContent = sp.duration ? `${sp.duration}s` : '—';
           if (spTtft) spTtft.textContent = sp.ttft ? `${sp.ttft}s` : '—';
           if (spTokens) spTokens.textContent = `${fmt(sp.outputTokens)} tok`;
-          if (spTakeaway) {
-            const modelStr = d?.model ? `（${d.model}）` : '';
-            const streamInfo = sp.streamingTps ? t('speed.streamPart', { tps: sp.streamingTps }) : '';
-            const avgPart = avgSpForRender?.avgTps != null
-              ? t('speed.avgPart', {
-                avgTps: avgSpForRender.avgTps,
-                count: avgSpForRender.count,
-                totalTok: fmt(avgSpForRender.totalOutputTokens),
-                totalDur: avgSpForRender.totalDurationSec ?? '—'
-              })
-              : '';
-            spTakeaway.textContent = t('speed.takeaway.ok', {
-              tone: sp.tps >= 35 ? t('speed.tone.smooth') : t('speed.tone.steady'),
-              tps: sp.tps,
-              stream: streamInfo,
-              dur: sp.duration,
-              tok: fmt(sp.outputTokens),
-              model: modelStr,
-              avgPart
-            });
-          }
         } else {
-          if (spBadge) { spBadge.textContent = state.requestBusy ? t('speed.pill.calc') : t('speed.pill.idle'); spBadge.className = 'key-pill pill-muted'; }
           if (spVal) spVal.textContent = '—';
           if (spDur) spDur.textContent = '—';
           if (spTtft) spTtft.textContent = '—';
           if (spTokens) spTokens.textContent = '—';
-          if (spTakeaway) spTakeaway.textContent = t('speed.takeaway.idle');
         }
       }
     }
@@ -40042,7 +36557,6 @@ function initCrossSessionInsightsControls() {
     if (refreshBtn) refreshBtn.disabled = state.scanBusy;
     scheduleLatestCallRefresh({ allowTimelineRefresh: false });
     if (typeof syncContextPanelContainerWidthTier === 'function') syncContextPanelContainerWidthTier();
-    if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
     if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
     if (state.historyDrawerOpen) renderSessionTimeline();
     renderComposerStatusBar();
@@ -41136,7 +37650,7 @@ function initCrossSessionInsightsControls() {
   function computeQuotaVisualSignature(view) {
     if (!view || !Array.isArray(view.pools)) return 'empty';
     const parts = [
-      quotaBadgeWindowMode || 'auto',
+      'both',
       view.currentModel?.productKey || '',
       view.activeStatus || '',
       view.badge?.fraction == null ? 'null' : view.badge.fraction.toFixed(4)
@@ -41439,7 +37953,7 @@ function initCrossSessionInsightsControls() {
 
   function applyQuotaBadgeWindowModeToView(view, core) {
     if (!view || !Array.isArray(view.pools) || !view.pools.length) return view;
-    const mode = VALID_QUOTA_WINDOW_MODES.includes(quotaBadgeWindowMode) ? quotaBadgeWindowMode : 'auto';
+    const mode = 'both';
     const hasUnmatchedCurrent = Boolean(view.currentModel && !view.currentModel.poolKey) || Boolean(view.currentModel?.isUnknownModel);
     if (hasUnmatchedCurrent) {
       return {
@@ -41472,8 +37986,7 @@ function initCrossSessionInsightsControls() {
       return { ...view, badge: { ...(view.badge || {}), windowMode: mode, dualBuckets: null } };
     }
     const selFn = typeof selectPrimaryQuotaBucket === 'function' ? selectPrimaryQuotaBucket : core?.selectPrimaryQuotaBucket;
-    const pickMode = mode === 'both' ? 'auto' : mode;
-    const sel = selFn ? selFn(targetPool.buckets, pickMode) : null;
+    const sel = selFn ? selFn(targetPool.buckets, 'auto') : null;
     const pb = sel?.primaryBucket || targetPool.primaryBucket || targetPool.buckets[0] || null;
     if (pb) {
       targetPool.primaryBucket = pb;
@@ -41483,7 +37996,7 @@ function initCrossSessionInsightsControls() {
     const fmtPct = f => (core?.formatQuotaPercentText ? core.formatQuotaPercentText(f) : `${Math.round(Number(f) * 100)}%`);
     let dualBuckets = null;
     const pairFn = typeof resolveQuotaWindowBucketPair === 'function' ? resolveQuotaWindowBucketPair : core?.resolveQuotaWindowBucketPair;
-    if (mode === 'both' && pairFn && view.activeStatus !== 'error' && view.activeStatus !== 'no_permission') {
+    if (pairFn && view.activeStatus !== 'error' && view.activeStatus !== 'no_permission') {
       const pair = pairFn(targetPool.buckets);
       if (pair?.bucket5h && pair?.bucket7d && pair.bucket5h.remainingFraction != null && pair.bucket7d.remainingFraction != null) {
         dualBuckets = [
@@ -41585,9 +38098,8 @@ function initCrossSessionInsightsControls() {
           isResetPassed: rm.isResetPassed
         };
       });
-      const pickMode = quotaBadgeWindowMode === 'both' ? 'auto' : quotaBadgeWindowMode;
       const sel = (typeof selectPrimaryQuotaBucket === 'function')
-        ? selectPrimaryQuotaBucket(nextBuckets, pickMode)
+        ? selectPrimaryQuotaBucket(nextBuckets, 'auto')
         : (() => {
           const priced = nextBuckets.filter(b => b.remainingFraction !== null).sort((a, b) => a.remainingFraction - b.remainingFraction);
           return { primaryBucket: priced[0] || nextBuckets[0] || null, selectionReason: priced.length <= 1 ? 'single_window' : 'tighter_window' };
@@ -41806,24 +38318,15 @@ function initCrossSessionInsightsControls() {
       return t('quota.est.coverageIncomplete');
     }
     if (est.estRemainingTokens != null && est.estRemainingShort) {
-      let basisKey = 'quota.est.basisCached';
-      if (est.estBasis === 'stale_with_divergence' || est.estSource === 'unreliable_cached') {
-        basisKey = 'quota.est.basisStaleDivergence';
-      } else if (est.estBasis === 'delta_calibrated' && est.estSource === 'delta') {
-        basisKey = 'quota.est.basisDelta';
-      } else if (est.estBasis === 'cycle_estimated' && est.estSource === 'cycle') {
-        basisKey = 'quota.est.basisCycle';
-      }
       const mainPart = t('quota.est.approx', { tokens: est.estRemainingShort });
-      const basisPart = t(basisKey);
       const mixedPart = est.mixedPoolModels ? ` (${t('quota.est.mixedModels')})` : '';
       const core = typeof __AGContextMeterCore !== 'undefined' ? __AGContextMeterCore : null;
       const usedShort = est.cycleTokensUsed > 0 && core?.formatApproxTokensShort
         ? core.formatApproxTokensShort(est.cycleTokensUsed)
         : null;
       return usedShort
-        ? `${mainPart} · ${basisPart}${mixedPart} · ${t('quota.est.cycleUsed', { used: usedShort })}`
-        : `${mainPart} · ${basisPart}${mixedPart}`;
+        ? `${mainPart}${mixedPart} · ${t('quota.est.cycleUsed', { used: usedShort })}`
+        : `${mainPart}${mixedPart}`;
     }
     return t('quota.est.waiting');
   }
@@ -42016,43 +38519,12 @@ function initCrossSessionInsightsControls() {
         }
         track.appendChild(segsWrap);
 
-        // 时间基准与消耗节奏下轨：原地复用于 row.children[2]
-        const paceWrap = document.createElement('div');
-        paceWrap.className = 'quota-pace-wrap';
-        paceWrap.hidden = true;
-
-        const paceTrack = document.createElement('div');
-        paceTrack.className = 'quota-pace-track';
-        const paceTimeFill = document.createElement('div');
-        paceTimeFill.className = 'quota-pace-time-fill';
-        const paceGap = document.createElement('div');
-        paceGap.className = 'quota-pace-gap';
-        paceGap.hidden = true;
-        const paceTick = document.createElement('div');
-        paceTick.className = 'quota-pace-tick';
-        paceTrack.appendChild(paceTimeFill);
-        paceTrack.appendChild(paceGap);
-        paceTrack.appendChild(paceTick);
-
-        const paceMeta = document.createElement('div');
-        paceMeta.className = 'quota-pace-meta';
-        const paceTimeText = document.createElement('span');
-        paceTimeText.className = 'quota-pace-time-text';
-        const paceTierPill = document.createElement('span');
-        paceTierPill.className = 'quota-pace-tier-pill';
-        paceMeta.appendChild(paceTimeText);
-        paceMeta.appendChild(paceTierPill);
-
-        paceWrap.appendChild(paceTrack);
-        paceWrap.appendChild(paceMeta);
-
         const estEl = document.createElement('div');
         estEl.className = 'quota-bucket-est';
         estEl.hidden = true;
 
         row.appendChild(meta);
         row.appendChild(track);
-        row.appendChild(paceWrap);
         row.appendChild(estEl);
         refs = {
           nameEl,
@@ -42069,12 +38541,6 @@ function initCrossSessionInsightsControls() {
           chargeRef: { track, chargeStage, segFills, activeCells: 0, chargeEligible: false },
           segsWrap,
           segFills,
-          paceWrap,
-          paceTimeFill,
-          paceGap,
-          paceTick,
-          paceTimeText,
-          paceTierPill,
           estEl
         };
         quotaNodeRefsMap.set(row, refs);
@@ -42082,8 +38548,7 @@ function initCrossSessionInsightsControls() {
 
       const {
         nameEl, miniSvg, miniFill, miniDot, pctEl, resetEl, track, fillEl,
-        chargeStage, chargeRef, segsWrap, segFills,
-        paceWrap, paceTimeFill, paceGap, paceTick, paceTimeText, paceTierPill, estEl
+        chargeStage, chargeRef, segsWrap, segFills, estEl
       } = refs;
       if (nameEl) setQuotaTextIfChanged(nameEl, formatQuotaWindowTitle(b));
 
@@ -42239,63 +38704,6 @@ function initCrossSessionInsightsControls() {
           if (chargeEligible && Array.isArray(opts.chargeTargets)) {
             opts.chargeTargets.push(chargeRef);
           }
-        }
-      }
-
-      if (paceWrap) {
-        if (pace) {
-          setQuotaHiddenIfChanged(paceWrap, false);
-          setQuotaAttrIfChanged(paceWrap, 'data-pace-tier', String(pace.tier));
-          const timeLeftPctStr = `${(pace.timeRemaining * 100).toFixed(2)}%`;
-          if (paceTimeFill?.style && paceTimeFill.style.width !== timeLeftPctStr) {
-            paceTimeFill.style.width = timeLeftPctStr;
-          }
-          if (paceTick?.style && paceTick.style.left !== timeLeftPctStr) {
-            paceTick.style.left = timeLeftPctStr;
-          }
-          if (paceGap) {
-            if (pace.hasGap && pace.gapWidthPct > 0) {
-              setQuotaHiddenIfChanged(paceGap, false);
-              setQuotaAttrIfChanged(paceGap, 'data-pace-tier', String(pace.tier));
-              if (paceGap.style) {
-                const lStr = `${pace.gapLeftPct.toFixed(2)}%`;
-                const wStr = `${pace.gapWidthPct.toFixed(2)}%`;
-                if (paceGap.style.left !== lStr) paceGap.style.left = lStr;
-                if (paceGap.style.width !== wStr) paceGap.style.width = wStr;
-              }
-            } else {
-              setQuotaHiddenIfChanged(paceGap, true);
-            }
-          }
-          const countdownStr = formatCountdownMsCompact(pace.remainingTimeMs);
-          if (paceTimeText) {
-            setQuotaTextIfChanged(paceTimeText, t('quota.pace.resetIn', { countdown: countdownStr, pct: pace.timePct }));
-          }
-          const pillLabel = formatQuotaPaceDeltaText(pace);
-          if (paceTierPill) {
-            setQuotaAttrIfChanged(paceTierPill, 'data-pace-tier', String(pace.tier));
-            setQuotaTextIfChanged(paceTierPill, pillLabel);
-          }
-          const deltaSign = pace.deltaPct >= 0 ? '+' : '';
-          const tipLines = [
-            t('quota.pace.tooltip', {
-              quotaPct: pace.quotaPct,
-              timePct: pace.timePct,
-              countdown: countdownStr,
-              window: formatQuotaWindowTitle(b),
-              deltaStr: `${deltaSign}${pace.deltaPct}%`,
-              tierLabel: getQuotaPaceTierLabel(pace)
-            })
-          ];
-          if (pace.estRunoutMs) {
-            tipLines.push(t('quota.pace.estRunout', { eta: formatCountdownMsCompact(pace.estRunoutMs) }));
-          }
-          const tipText = tipLines.join('\n');
-          if (paceWrap.title !== tipText) paceWrap.title = tipText;
-        } else {
-          setQuotaHiddenIfChanged(paceWrap, true);
-          removeQuotaAttrIfPresent(paceWrap, 'data-pace-tier');
-          if (paceGap) setQuotaHiddenIfChanged(paceGap, true);
         }
       }
 
@@ -42723,37 +39131,8 @@ function initCrossSessionInsightsControls() {
       } else {
         removeQuotaAttrIfPresent(bQuota, 'data-quota-pace-tier');
       }
-      const tipModel = view.currentModel?.productLabel || t('quota.current.unmatched');
-      const matchedPoolObj = matchedPoolObjTop;
-      const reasonMap = {
-        tighter_window: '最紧缩窗口优先',
-        tie_window: '同余量优先短窗口',
-        single_window: '单一限额窗口',
-        user_5h: t('quota.modeTag.5h'),
-        user_weekly: t('quota.modeTag.weekly')
-      };
-      const winLines = (matchedPoolObj?.buckets || []).map(b => {
-        const wTag = b.windowShort || formatQuotaWindowTitle(b);
-        const wReset = b.hasResetTime ? `${b.resetTimeText} (${formatCountdownMsCompact((b.resetAtMs || 0) - nowMs)})` : t('quota.time.unknown');
-        const paceNote = (b.pace && b.pace.available && topPaceAllowed) ? ` · ${formatQuotaPaceDeltaText(b.pace)}` : '';
-        return `${wTag}: ${b.percentText || t('quota.time.unknown')} (${wReset}${paceNote})`;
-      });
-      const selNote = matchedPoolObj?.primaryBucket
-        ? `${matchedPoolObj.primaryBucket.windowShort || formatQuotaWindowTitle(matchedPoolObj.primaryBucket)} · ${reasonMap[matchedPoolObj.selectionReason] || ''}`
-        : '';
-      const modeTag = t(`quota.modeTag.${quotaBadgeWindowMode}`);
-      const updatedStr = view.fetchedAtMs ? new Date(view.fetchedAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : t('quota.time.unknown');
-      const poolHeader = matchedPoolObj?.title ? ` · ${matchedPoolObj.title}` : '';
-      const tipReset = view.activeReset?.hasResetTime
-        ? `${view.activeReset.resetTimeText} (${formatCountdownMsCompact((view.activeReset.resetAtMs || 0) - nowMs)})`
-        : t('quota.time.unknown');
-      const nextTitle = [
-        `${tipModel}${poolHeader} · ${view.activeStatusLabel} (${view.badge.text})${selNote ? ` [${selNote}]` : ''} · [${modeTag}]`,
-        winLines.length ? winLines.join(' | ') : `${t('quota.time.reset')}: ${tipReset}`,
-        `更新: ${updatedStr}`,
-        t('settings.quotaBadgeMode.desc')
-      ].filter(Boolean).join('\n');
-      if (bQuota.title !== nextTitle) bQuota.title = nextTitle;
+      if (bQuota.title) bQuota.title = '';
+      removeQuotaAttrIfPresent(bQuota, 'title');
       setQuotaAttrIfChanged(bQuota, 'aria-label', `${t('badge.quota.aria')}: ${view.badge.text} (${view.activeStatusLabel})`);
     }
     if (qPaceDot) {
@@ -42789,8 +39168,7 @@ function initCrossSessionInsightsControls() {
         quotaBadgeLastHasFraction = true;
       }
     }
-    const useDualDisplay = quotaBadgeWindowMode === 'both'
-      && state.layoutMode !== 'compact'
+    const useDualDisplay = state.layoutMode !== 'compact'
       && Array.isArray(view.badge.dualBuckets)
       && view.badge.dualBuckets.length === 2;
     if (bQuota) {
@@ -42948,10 +39326,9 @@ function initCrossSessionInsightsControls() {
       }
     }
 
-    // 三时间分列渲染：数据更新时间 / 下次自动刷新 / 当前额度重置
+    // 双时间分列渲染：数据更新时间 / 下次自动刷新
     const tUpd = el('quota-time-updated');
     const tNext = el('quota-time-next');
-    const tReset = el('quota-time-reset');
     if (tUpd) {
       const updStr = formatQuotaDateTime(view.fetchedAtMs);
       setQuotaTextIfChanged(tUpd, updStr);
@@ -42979,17 +39356,6 @@ function initCrossSessionInsightsControls() {
         setQuotaTextIfChanged(tNext, nextStr);
         if (tNext.title !== nextStr) tNext.title = nextStr;
       }
-    }
-    if (tReset) {
-      let resetStr = t('quota.time.unknown');
-      if (view.activeReset?.hasResetTime) {
-        const diffText = view.activeReset.isResetPassed
-          ? t('quota.resetPassReason')
-          : formatCountdownMsCompact((view.activeReset.resetAtMs || 0) - nowMs);
-        resetStr = `${view.activeReset.resetTimeText} (${diffText})`;
-      }
-      setQuotaTextIfChanged(tReset, resetStr);
-      if (tReset.title !== resetStr) tReset.title = resetStr;
     }
 
     // 当前会话模型概览卡片（唯一主池双轨与所属模型芯片）
@@ -43038,10 +39404,7 @@ function initCrossSessionInsightsControls() {
     };
 
     const curModelEl = el('quota-cur-model');
-    const curPoolEl = el('quota-cur-pool');
     const curEstEl = el('quota-cur-est');
-    const curStatusEl = el('quota-cur-status');
-    const curPacePillEl = el('quota-cur-pace-pill');
     const curAlertEl = el('quota-cur-alert');
     const curBucketsEl = el('quota-cur-buckets');
     const curModelsChipsEl = el('quota-cur-models-chips');
@@ -43051,9 +39414,6 @@ function initCrossSessionInsightsControls() {
 
     if (curModelEl) {
       setQuotaTextIfChanged(curModelEl, view.currentModel?.productLabel || t('quota.current.unmatched'));
-    }
-    if (curPoolEl) {
-      setQuotaTextIfChanged(curPoolEl, view.currentModel?.poolTitle ? `${view.currentModel.poolTitle}` : '');
     }
     if (curEstEl) {
       const curEstText = !view.currentModel?.noPermission && matchedPoolObj?.primaryBucket?.tokenEstimate
@@ -43067,36 +39427,11 @@ function initCrossSessionInsightsControls() {
         setQuotaTextIfChanged(curEstEl, '');
       }
     }
-    if (curStatusEl) {
-      setQuotaClassIfChanged(curStatusEl, `key-pill ${getQuotaPillClass(view.activeStatus)}`);
-      setQuotaTextIfChanged(curStatusEl, getQuotaStatusLabelText(view.activeStatus));
-    }
-    if (curPacePillEl) {
-      const curPrimaryPace = !view.currentModel?.noPermission && !paceSuppressedGlobal && matchedPoolObj?.primaryBucket?.pace?.available
-        ? matchedPoolObj.primaryBucket.pace
-        : null;
-      if (curPrimaryPace) {
-        setQuotaHiddenIfChanged(curPacePillEl, false);
-        setQuotaAttrIfChanged(curPacePillEl, 'data-pace-tier', String(curPrimaryPace.tier));
-        setQuotaTextIfChanged(curPacePillEl, `${t('quota.pace.labelPrefix')} · ${formatQuotaPaceDeltaText(curPrimaryPace)}`);
-      } else {
-        setQuotaHiddenIfChanged(curPacePillEl, true);
-        removeQuotaAttrIfPresent(curPacePillEl, 'data-pace-tier');
-        setQuotaTextIfChanged(curPacePillEl, '');
-      }
-    }
     if (curAlertEl) {
       if (view.currentModel?.noPermission && view.currentModel?.unavailabilityReason) {
         setQuotaHiddenIfChanged(curAlertEl, false);
         setQuotaAttrIfChanged(curAlertEl, 'data-kind', 'noperm');
         setQuotaTextIfChanged(curAlertEl, view.currentModel.unavailabilityReason);
-      } else if (
-        view.currentModel?.noticeText &&
-        !/^(?:new|beta|preview|updated|notice|recommended)$/i.test(String(view.currentModel.noticeText).trim())
-      ) {
-        setQuotaHiddenIfChanged(curAlertEl, false);
-        setQuotaAttrIfChanged(curAlertEl, 'data-kind', 'notice');
-        setQuotaTextIfChanged(curAlertEl, `Notice: ${view.currentModel.noticeText}`);
       } else {
         setQuotaHiddenIfChanged(curAlertEl, true);
       }
@@ -43578,55 +39913,6 @@ function initCrossSessionInsightsControls() {
     }
   }
 
-  el('btn-ctx-timing-diag-toggle')?.addEventListener('click', () => {
-    state.timingDiagExpanded = !state.timingDiagExpanded;
-    state.speedBreakdownOpen = state.timingDiagExpanded;
-    syncTimingDiagFoldUi?.();
-    if (typeof evaluateGenerationExperience === 'function') {
-      renderSpeedExperienceInPlace(evaluateGenerationExperience(resolveSpeedEvaluationInput(), currentPanelLanguage));
-    }
-    positionFloatingPanels();
-  });
-
-  el('latest-call-summary-row')?.addEventListener('click', () => {
-    state.latestCallDetailOpen = !state.latestCallDetailOpen;
-    if (!state.latestCallDetailOpen && state.pinnedCallRecord) {
-      state.pinnedCallRecord = null;
-      renderSessionTimeline();
-    }
-    if (!state.latestCallDetailOpen && state.pendingLatestCallRecord) {
-      renderLatestCallCard({ fromUserAction: true });
-    } else {
-      syncLatestCallDetailsVisibility();
-    }
-    positionFloatingPanels();
-  });
-  el('latest-call-summary-row')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      el('latest-call-summary-row')?.click();
-    }
-  });
-  el('latest-call-new-banner')?.addEventListener('click', () => {
-    state.pinnedCallRecord = null;
-    state.pendingLatestCallRecord = null;
-    renderLatestCallCard({ fromUserAction: true });
-    if (state.historyDrawerOpen) renderSessionTimeline();
-    positionFloatingPanels();
-  });
-  el('btn-session-history-toggle')?.addEventListener('click', () => {
-    state.historyDrawerOpen = !state.historyDrawerOpen;
-    if (!state.historyDrawerOpen && state.pinnedCallRecord) {
-      state.pinnedCallRecord = null;
-      renderLatestCallCard({ fromUserAction: true, skipAnim: true });
-    }
-    renderSessionTimeline();
-    if (state.historyDrawerOpen && state.route) {
-      void fetchSessionTimeline(state.route, { force: !state.sessionTimeline });
-    }
-    positionFloatingPanels();
-    syncPanelPickerActiveState();
-  });
   el('btn-timeline-load-more')?.addEventListener('click', () => {
     state.timelinePageLimit = (Number(state.timelinePageLimit) || 10) + 10;
     renderSessionTimeline();
@@ -43660,22 +39946,6 @@ function initCrossSessionInsightsControls() {
       positionFloatingPanels();
     }
   });
-  el('ctx-trend-mode-total')?.addEventListener('click', () => {
-    state.contextTrendMode = 'total';
-    renderContextTrendCard();
-  });
-  el('ctx-trend-mode-delta')?.addEventListener('click', () => {
-    state.contextTrendMode = 'delta';
-    renderContextTrendCard();
-  });
-  el('ctx-trend-gran-step')?.addEventListener('click', () => {
-    state.contextTrendGranularity = 'step';
-    renderContextTrendCard();
-  });
-  el('ctx-trend-gran-turn')?.addEventListener('click', () => {
-    state.contextTrendGranularity = 'turn';
-    renderContextTrendCard();
-  });
   el('btn-ctx-return-latest')?.addEventListener('click', () => {
     returnToLatestSessionPoint();
   });
@@ -43687,7 +39957,6 @@ function initCrossSessionInsightsControls() {
   let refreshFeedbackState = 'idle';
   let refreshFeedbackInFlight = false;
   let refreshStateTimer = null;
-  let refreshShimmerTimer = null;
 
   function applyRefreshFeedbackState(nextState) {
     refreshFeedbackState = nextState;
@@ -43704,25 +39973,6 @@ function initCrossSessionInsightsControls() {
       return typeof window?.matchMedia === 'function'
         && Boolean(window.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
     } catch { return false; }
-  }
-
-  /**
-   * 仅在手动刷新成功瞬间给当前卡片上下文主进度条触发一次轻扫高光。
-   * 只改伪元素的 transform 与 opacity，零重排、不跳滚动条；后台静默轮询绝不调用。
-   */
-  function triggerOverviewTrackShimmer() {
-    const track = el('ctx-main-track');
-    if (!track) return false;
-    if (isReducedMotionPreferred()) return false;
-    track.removeAttribute?.('data-refresh-shimmer');
-    try { void track.offsetWidth; } catch { }
-    track.setAttribute?.('data-refresh-shimmer', 'on');
-    if (refreshShimmerTimer) clearTimeout(refreshShimmerTimer);
-    refreshShimmerTimer = setTimeout(() => {
-      refreshShimmerTimer = null;
-      try { track.removeAttribute?.('data-refresh-shimmer'); } catch { }
-    }, 460);
-    return true;
   }
 
   function scheduleRefreshTerminal(state) {
@@ -43756,7 +40006,6 @@ function initCrossSessionInsightsControls() {
     refreshFeedbackInFlight = false;
     if (ok) {
       scheduleRefreshTerminal('done');
-      triggerOverviewTrackShimmer();
     } else {
       scheduleRefreshTerminal('error');
     }
@@ -43765,56 +40014,6 @@ function initCrossSessionInsightsControls() {
 
   el('btn-ctx-session-refresh')?.addEventListener('click', () => {
     void runSessionRefreshFeedback();
-  });
-  el('btn-ctx-return-latest')?.addEventListener('click', () => {
-    returnToLatestSessionPoint();
-  });
-  el('ctx-subtrack-mode-comp')?.addEventListener('click', () => {
-    state.ctxSubtrackMode = 'comp';
-    renderSessionBentoSections();
-  });
-  el('ctx-subtrack-mode-cache')?.addEventListener('click', () => {
-    state.ctxSubtrackMode = 'cache';
-    renderSessionBentoSections();
-  });
-
-  el('btn-ctx-cmp-step')?.addEventListener('click', () => {
-    state.ctxCompareBase = 'prev_step';
-    renderSessionBentoSections();
-  });
-  el('btn-ctx-cmp-turn')?.addEventListener('click', () => {
-    state.ctxCompareBase = 'prev_turn';
-    renderSessionBentoSections();
-  });
-  el('ctx-trend-card')?.addEventListener('keydown', (e) => {
-    const pts = Array.isArray(state.lastTrendSeries?.points) ? state.lastTrendSeries.points : [];
-    if (!pts.length) return;
-    if (e.key === 'Escape') {
-      e.preventDefault?.();
-      returnToLatestSessionPoint();
-      return;
-    }
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault?.();
-    let curIdx = pts.findIndex(p =>
-      (state.selectedTrendCallId && ((p.callId && p.callId === state.selectedTrendCallId) || (p.stepIndex != null && `step:${p.stepIndex}` === state.selectedTrendCallId) || String(p.index) === String(state.selectedTrendCallId)))
-      || (state.pinnedCallRecord && ((p.callId && p.callId === state.pinnedCallRecord.callId) || (p.stepIndex != null && p.stepIndex === state.pinnedCallRecord.stepIndex)))
-    );
-    if (curIdx < 0) curIdx = pts.length - 1;
-    let nextIdx = curIdx;
-    if (e.key === 'ArrowLeft') nextIdx = Math.max(0, curIdx - 1);
-    else if (e.key === 'ArrowRight') nextIdx = Math.min(pts.length - 1, curIdx + 1);
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = pts.length - 1;
-    const targetPt = pts[nextIdx];
-    if (targetPt) {
-      jumpToStepOrTurn({ stepIndex: targetPt.stepIndex ?? null, turnIndex: targetPt.turnIndex ?? null, callId: targetPt.callId || null });
-    }
-  });
-  ['btn-save-default-view-ctx', 'btn-save-default-view-tokens'].forEach(btnId => {
-    el(btnId)?.addEventListener('click', () => {
-      void saveCurrentViewAsDefault(btnId);
-    });
   });
 
   el('btn-quota-refresh')?.addEventListener('click', () => {
@@ -43971,7 +40170,7 @@ function initCrossSessionInsightsControls() {
       if (keepAuxOpen && activeContextTab === 'session') {
         state.historyDrawerOpen = true;
       }
-      hideContextTooltip(); renderFiles(state.scan?.session || null); render();
+      renderFiles(state.scan?.session || null); render();
       syncAuxContextBar();
       if (keepAuxOpen && id && activeContextTab === 'session' && !state.timelineLoading) {
         void fetchSessionTimeline(id, { force: true });
@@ -44195,7 +40394,7 @@ function initCrossSessionInsightsControls() {
   }
 
   globalThis.__AGContextMeter = {
-    buildId: '3d4a985adac9a77a',
+    buildId: 'ed9fc87a5b548619',
     version: METER_RENDERER_VERSION,
     ensureAlive: () => {
       if (state.disposed) return false;
@@ -44212,7 +40411,6 @@ function initCrossSessionInsightsControls() {
     switchHeatView: view => switchHeatView(view),
     getActiveHeatView: () => activeHeatView,
     renderHeatmapMonthly: () => renderHeatmapMonthly(),
-    renderHeatmapYearly: () => renderHeatmapYearly(),
     checkUpdate: manual => checkAppUpdate(manual),
     applyUpdate: () => applyAppUpdate(),
     getLatestRelease: () => cachedLatestRelease,
@@ -44794,7 +40992,6 @@ function initCrossSessionInsightsControls() {
       holdMs: REFRESH_TERMINAL_HOLD_MS,
       shimmerActive: el('ctx-main-track')?.getAttribute?.('data-refresh-shimmer') === 'on'
     }),
-    triggerOverviewTrackShimmerForTest: () => triggerOverviewTrackShimmer(),
     toggleRadialMenuForTest: (mode, anchorNode) => toggleRadialMenu(mode, anchorNode),
     closeRadialMenuForTest: (immediate) => closeRadialMenu(Boolean(immediate)),
     computeRadialGeometryForTest: (mode, rect, vw, vh) => computeRadialGeometry(mode, rect, vw, vh),
@@ -44947,6 +41144,7 @@ function initCrossSessionInsightsControls() {
       syncHostStackingElevation(false);
       try { uninstallRequestInterceptor(); } catch { }
       try { themeObserver?.disconnect(); } catch { }
+      try { panelResizeObserver?.disconnect?.(); panelResizeObserver = null; } catch { }
       try {
         window.removeEventListener?.('mousemove', onPointerMove);
         window.removeEventListener?.('mouseup', onPointerUp);
@@ -44964,7 +41162,6 @@ function initCrossSessionInsightsControls() {
   };
   if (el('v-tokens')) el('v-tokens').textContent = formatDisplayVersion(METER_RENDERER_VERSION);
   syncDockPositionUi();
-  syncQuotaWindowModeUi();
   syncAllViewPrefControlsUi();
   syncRadialSwitchesUi();
   if (el('chk-show-composer-quota')) el('chk-show-composer-quota').checked = showComposerQuotaSummary;
@@ -44990,8 +41187,6 @@ function initCrossSessionInsightsControls() {
     }
   } catch { }
   if (typeof initSessionCockpitGrid === 'function') initSessionCockpitGrid();
-  if (typeof initTrendPulseControls === 'function') initTrendPulseControls();
-  if (typeof initCrossSessionInsightsControls === 'function') initCrossSessionInsightsControls();
   hostSettingsCtrl?.start?.();
   if (inheritedHotReloadState) {
     applyInheritedHotReloadState(inheritedHotReloadState);

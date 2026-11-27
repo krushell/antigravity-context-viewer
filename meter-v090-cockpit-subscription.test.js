@@ -204,12 +204,9 @@ function createDomHarness(options = {}) {
   const bentoGrid = ensureEl('ctx-bento-grid');
   const timingCard = makeEl('section', 'ctx-widget-timing-speed');
   timingCard.setAttribute('data-widget-id', 'timing-speed');
-  const foldBox = ensureEl('ctx-timing-diag-fold');
-  foldBox.hidden = true;
-  timingCard.appendChild(foldBox);
   bentoGrid.appendChild(timingCard);
 
-  for (const wid of ['overview-kpi', 'token-breakdown', 'trend-pulse']) {
+  for (const wid of ['overview-kpi', 'token-breakdown']) {
     if (wid === 'timing-speed') continue;
     const card = makeEl('section', `ctx-w-${wid}`);
     card.setAttribute('data-widget-id', wid);
@@ -336,7 +333,7 @@ test('personal presets persist independently without truncation and retain card 
     assert.equal(layout.activeCustomId, 'custom-7');
     assert.equal(layout.customPresets.length, 8);
     for (const preset of layout.customPresets) {
-      assert.equal(preset.widgets.length, 4);
+      assert.equal(preset.widgets.length, 3);
       assert.equal(preset.widgets[0].id, 'token-breakdown');
       assert.equal(preset.widgets[0].widthRatio, 0.42);
       assert.equal(preset.widgets[0].customHeightPx, 215);
@@ -348,7 +345,7 @@ test('personal presets persist independently without truncation and retain card 
   }
 });
 
-test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height / 持久化与 4 档容器断点和诊断折叠', async () => {
+test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height / 持久化与 4 档容器断点', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-v090-cockpit-'));
   try {
     // 后端清洗与往返持久化
@@ -367,7 +364,7 @@ test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height 
     assert.equal(sanitized.widgets[0].customWidth, true);
     assert.equal(sanitized.widgets[0].customHeightPx, 680);
     assert.ok(!sanitized.widgets.some(w => w.id === 'invalid-widget'));
-    assert.equal(sanitized.widgets.length, 4, '自动补齐全部 4 个核心模块');
+    assert.equal(sanitized.widgets.length, 3, '自动补齐全部 3 个核心模块');
 
     const saveRes = savePluginSettings({ sessionCockpitLayout: sanitized }, { agDir: tmpDir });
     assert.equal(saveRes.ok, true);
@@ -388,10 +385,9 @@ test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height 
     assert.equal(api.setPanelWidthForTest(640).tier, 'medium');
     assert.equal(api.setPanelWidthForTest(460).tier, 'narrow');
 
-    // timing-speed 8 项详细诊断默认折叠，点击切换展开
-    assert.equal(h.elements.get('ctx-timing-diag-fold').hidden, true);
-    h.elements.get('btn-ctx-timing-diag-toggle').click();
-    assert.equal(h.elements.get('ctx-timing-diag-fold').hidden, false);
+    // 详细诊断折叠区已移除
+    assert.equal(h.elements.has('ctx-timing-diag-fold'), false);
+    assert.equal(h.elements.has('btn-ctx-timing-diag-toggle'), false);
 
     // 切换 3 套预设并验证各预设差异
     for (const preset of ['minimal', 'speed_cost', 'cockpit']) {
@@ -424,9 +420,9 @@ test('v0.9.0 模块一: 12 列驾驶舱 3 预设 / 顺序调整 / Span / Height 
 });
 
 // ----------------------------------------------------------------------------
-// 2. 核心会话卡片 (Token 构成环图 / 趋势脉冲) 与跨会话热力图选日联动
+// 2. 核心会话卡片 (Token 构成环图) 与已移除趋势/跨会话洞察 DOM 校验
 // ----------------------------------------------------------------------------
-test('v0.9.0 核心会话卡片与跨会话热力图选日联动', async () => {
+test('v0.9.0 核心会话卡片 (Token 构成环图) 与移除趋势/跨会话卡片校验', async () => {
   const sampleCalls = [
     {
       index: 1, stepIndex: 1, turnIndex: 1, callId: 'c1',
@@ -496,43 +492,18 @@ test('v0.9.0 核心会话卡片与跨会话热力图选日联动', async () => {
   const m3 = api.getModule3WidgetsStateForTest();
   assert.ok(m3.tokenDonutSegs >= 2, 'Token 构成环形图必须渲染');
 
-  // 趋势全量压缩带 + 耗时叠加
-  h.elements.get('btn-trend-compress-all').click();
-  h.elements.get('btn-trend-latency-overlay').click();
-  assert.ok(h.elements.get('ctx-trend-step-quickbar').children.length >= 2);
+  // 趋势脉冲与跨会话全局洞察/会话档案卡片流已按要求移除
+  assert.equal(h.elements.has('btn-trend-compress-all'), false);
+  assert.equal(h.elements.has('ctx-trend-step-quickbar'), false);
+  assert.equal(h.elements.has('cross-session-insights-section'), false);
+  assert.equal(h.elements.has('csi-archive-list'), false);
 
-  // 跨会话洞察大盘 + 热力图日期点选联动
   api.setTokenHistoryForTest({
     dailyMap: {
       '2026-11-21': { total: 50000, input: 20000, cache: 25000, output: 5000, steps: 10 },
       '2026-11-22': { total: 80000, input: 30000, cache: 40000, output: 10000, steps: 14 }
-    },
-    crossSessionInsights: {
-      dailyInsights: {
-        '2026-11-21': { tokens: 50000, input: 20000, cache: 25000, output: 5000, costUSD: 0.12, calls: 10, sessions: 1, cacheReadPct: 55.6 },
-        '2026-11-22': { tokens: 80000, input: 30000, cache: 40000, output: 10000, costUSD: 0.25, calls: 14, sessions: 2, cacheReadPct: 57.1 }
-      },
-      topTools: [{ name: 'read_file', count: 9, pct: 60, byDate: { '2026-11-22': 5 } }],
-      topCommands: [{ program: 'npm', count: 4, byDate: { '2026-11-22': 4 } }],
-      topSkills: [{ name: 'tdd', count: 2, byDate: { '2026-11-22': 2 } }],
-      sessionArchives: [
-        { cascadeId: 'arch-1', title: 'Alpha Task', date: '2026-11-21', updatedAt: 100, workspaceTag: 'RepoA', modelLabel: 'Gemini 4 Neon', totalTokens: 50000, costUSD: 0.12, cacheReadPct: 55.6, callCount: 10, compositionRatios: { inputPct: 40, cachePct: 50, outputPct: 10 } },
-        { cascadeId: 'arch-2', title: 'Beta Task', date: '2026-11-22', updatedAt: 200, workspaceTag: 'RepoB', modelLabel: 'Gemini 4 Flash', totalTokens: 80000, costUSD: 0.25, cacheReadPct: 57.1, callCount: 14, compositionRatios: { inputPct: 37.5, cachePct: 50, outputPct: 12.5 } }
-      ]
     }
   });
-  let csiState = api.getCrossSessionInsightsStateForTest();
-  assert.equal(csiState.archiveCount, 2);
-  assert.ok(csiState.chartNodesCount >= 2);
-
-  api.selectHeatmapDateForTest('2026-11-22');
-  csiState = api.getCrossSessionInsightsStateForTest();
-  assert.equal(csiState.selectedDate, '2026-11-22');
-  assert.equal(csiState.archiveCount, 1);
-  assert.ok(csiState.dateFilterText.includes('2026-11-22'), '日期筛选胶囊应包含选中日期');
-  assert.equal(csiState.dateFilterText.includes('{date}'), false, '日期筛选胶囊不得残留未插值 {date}');
-  h.elements.get('btn-csi-clear-date').click();
-  assert.equal(api.getCrossSessionInsightsStateForTest().archiveCount, 2);
   api.dispose();
 });
 
@@ -548,82 +519,53 @@ test('v0.9.0 模块四: 全局丁香紫自定义矢量复选框 CSS 契约', () 
 });
 
 // ----------------------------------------------------------------------------
-// 6. 阶段 2: 会话总览状态行 data-usage-tier 6 档按档变色、三语零括号与阈值联动定向测试
+// 6. 阶段 2: 会话总览精简（移除状态行与双轨）后核心计数器与统一分档函数校验
 // ----------------------------------------------------------------------------
-test('v0.9.0 阶段 2: 会话总览状态行 data-usage-tier 6 档按档变色、三语零括号与阈值联动定向测试', async () => {
+test('v0.9.0 阶段 2: 会话总览精简后核心用量与统一 6 档分档函数及自定义阈值联动测试', async () => {
   const h = createDomHarness();
   const api = h.sandbox.__AGContextMeter;
-  const summaryEl = h.elements.get('ctx-ov-pct-summary');
-  assert.ok(summaryEl, '会话总览状态行元素 #ctx-ov-pct-summary 必须存在');
+  assert.equal(h.elements.has('ctx-ov-pct-summary'), false, '#ctx-ov-pct-summary 已按要求移除');
+  assert.equal(h.elements.has('key-summary'), false, '#key-summary 已按要求移除');
+  assert.ok(h.elements.get('key-used') && h.elements.get('key-limit'), '核心用量与上限数字必须保留');
 
-  // 1. 未知状态与初始占位
-  assert.equal(summaryEl.getAttribute('data-usage-tier'), 'unknown');
-  assert.equal(summaryEl.textContent, '—');
   h.elements.get('csb-group-context').click();
 
-  // 2. 覆盖全部 10 个百分比节点及其档位映射
+  // 覆盖全部百分比节点及统一分档函数映射
   const cases = [
-    { used: 0, limit: 1000, expectedTier: 'safe', expectedPct: '0%' },
-    { used: 59, limit: 1000, expectedTier: 'safe', expectedPct: '6%' },
-    { used: 490, limit: 1000, expectedTier: 'safe', expectedPct: '49%' },
-    { used: 500, limit: 1000, expectedTier: 'moderate', expectedPct: '50%' },
-    { used: 620, limit: 1000, expectedTier: 'moderate', expectedPct: '62%' },
-    { used: 740, limit: 1000, expectedTier: 'moderate', expectedPct: '74%' },
-    { used: 750, limit: 1000, expectedTier: 'warn', expectedPct: '75%' },
-    { used: 800, limit: 1000, expectedTier: 'warn', expectedPct: '80%' },
-    { used: 890, limit: 1000, expectedTier: 'warn', expectedPct: '89%' },
-    { used: 900, limit: 1000, expectedTier: 'danger', expectedPct: '90%' },
-    { used: 940, limit: 1000, expectedTier: 'danger', expectedPct: '94%' },
-    { used: 1000, limit: 1000, expectedTier: 'full', expectedPct: '100%' },
-    { used: 1020, limit: 1000, expectedTier: 'full', expectedPct: '100%' }
+    { used: 0, limit: 1000, expectedTier: 'safe' },
+    { used: 59, limit: 1000, expectedTier: 'safe' },
+    { used: 490, limit: 1000, expectedTier: 'safe' },
+    { used: 500, limit: 1000, expectedTier: 'moderate' },
+    { used: 620, limit: 1000, expectedTier: 'moderate' },
+    { used: 740, limit: 1000, expectedTier: 'moderate' },
+    { used: 750, limit: 1000, expectedTier: 'warn' },
+    { used: 800, limit: 1000, expectedTier: 'warn' },
+    { used: 890, limit: 1000, expectedTier: 'warn' },
+    { used: 900, limit: 1000, expectedTier: 'danger' },
+    { used: 940, limit: 1000, expectedTier: 'danger' },
+    { used: 1000, limit: 1000, expectedTier: 'full' },
+    { used: 1020, limit: 1000, expectedTier: 'full' }
   ];
 
   for (const c of cases) {
+    const pct = (c.used / c.limit) * 100;
+    assert.equal(
+      api.computeContextUsageTierForTest(pct, { exceeded: c.used > c.limit }),
+      c.expectedTier
+    );
     api.setContextLatestForTest({
       actual: c.used,
       budget: c.limit,
-      percent: Math.min(100, Math.round((c.used / c.limit) * 100)),
+      percent: Math.min(100, Math.round(pct)),
       exceeded: c.used > c.limit
     });
-    assert.equal(
-      summaryEl.getAttribute('data-usage-tier'),
-      c.expectedTier,
-      `用量 ${c.used}/${c.limit} (${c.expectedPct}) 档位映射期望 ${c.expectedTier}，实际为 ${summaryEl.getAttribute('data-usage-tier')}`
-    );
+    assert.ok(h.elements.get('key-limit').textContent.includes('1K'));
   }
 
-  // 3. 自定义阈值联动: 自定义警告线设为 50%，危急线设为 80%
+  // 自定义阈值联动: 自定义警告线设为 50%，危急线设为 80%
   api.setCustomThresholdsForTest({ warning: 50, critical: 80 });
-  api.setContextLatestForTest({ actual: 550, budget: 1000, percent: 55 });
-  assert.equal(summaryEl.getAttribute('data-usage-tier'), 'warn', '自定义 50% 警告线生效后 55% 应当属于 warn 档');
-  api.setCustomThresholdsForTest({ warning: 75, critical: 90 }); // 恢复默认
-
-  // 4. 超限状态 100% 对应的简体中文词条严格零括号
-  api.setContextLatestForTest({ actual: 1200, budget: 1000, percent: 100, exceeded: true });
-  assert.equal(summaryEl.getAttribute('data-usage-tier'), 'full');
-  assert.ok(summaryEl.textContent.includes('已触及上限'), `期望包含 已触及上限，实际为 ${summaryEl.textContent}`);
-  assert.equal(/[()（）]/.test(summaryEl.textContent), false, `超限状态行包含中英文括号: ${summaryEl.textContent}`);
-
-  // 5. 切回无数据会话不会残留上一会话档位
-  api.setContextLatestForTest(null);
-  assert.equal(summaryEl.getAttribute('data-usage-tier'), 'unknown');
-  assert.equal(summaryEl.textContent, '—');
-
-  // 6. CSS 色值契约验证: 包含 6 档深浅色及 full 背景样式，不含旧写死洋红
-  const css = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'styles.css'), 'utf8');
-  assert.match(css, /data-usage-tier="safe"\][\s\S]*?#6EE7B7/);
-  assert.match(css, /data-usage-tier="safe"\][\s\S]*?#059669/);
-  assert.match(css, /data-usage-tier="moderate"\][\s\S]*?#FCD34D/);
-  assert.match(css, /data-usage-tier="moderate"\][\s\S]*?#B45309/);
-  assert.match(css, /data-usage-tier="warn"\][\s\S]*?#FDBA74/);
-  assert.match(css, /data-usage-tier="warn"\][\s\S]*?#C2410C/);
-  assert.match(css, /data-usage-tier="danger"\][\s\S]*?#F87171/);
-  assert.match(css, /data-usage-tier="danger"\][\s\S]*?#DC2626/);
-  assert.match(css, /data-usage-tier="full"\][\s\S]*?#FCA5A5/);
-  assert.match(css, /data-usage-tier="full"\][\s\S]*?#B91C1C/);
-  assert.match(css, /data-usage-tier="full"\][\s\S]*?rgba\(239,\s*68,\s*68,\s*0\.16\)/);
-  assert.match(css, /data-usage-tier="full"\][\s\S]*?#FEF2F2/);
-  assert.doesNotMatch(css, /#pane-ctx-session \.ctx-ov-hero-pct\s*\{\s*font-weight:\s*700;\s*color:\s*#E11D74;\s*\}/);
+  assert.equal(api.computeContextUsageTierForTest(55), 'warn', '自定义 50% 警告线生效后 55% 应当属于 warn 档');
+  api.setCustomThresholdsForTest({ warning: 75, critical: 90 });
 
   api.dispose();
 });
@@ -737,7 +679,7 @@ test('v0.9.0 阶段 3 / 补充任务 B: 12 列驾驶舱 Pointer Events 拖拽换
   grid.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 1400 });
   grid.clientWidth = 800;
   h.elements.get('panel').setAttribute('data-ctx-width-tier', 'wide');
-  assert.ok(observers.some(o => o.targets.has(h.elements.get('ctx-w-trend-pulse'))));
+  assert.ok(observers.some(o => o.targets.has(h.elements.get('ctx-w-token-breakdown'))));
 
   // 1. 验证 DOM 手柄契约: 支持 .ag-widget-drag-handle 与 .ag-widget-resize-handle
   const tpl = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
@@ -914,7 +856,7 @@ test('模块管理 Pointer Events 浮起实体行，实时移动空槽并同步�
     const press = (target, clientY) => list.trigger('pointerdown', { target, button: 0, pointerId: 1, clientX: 10, clientY });
     const pointer = (type, clientY) => h.sandbox.window.trigger(type, { pointerId: 1, clientX: 10, clientY });
     const animations = [];
-    assert.equal(before.length, 4);
+    assert.equal(before.length, 3);
     const lastRowY = (before.length - 1) * 30 + 6;
     list.getBoundingClientRect = () => ({ left: 0, top: 0, width: 268, height: 330, bottom: 330 });
     initial.forEach((row, index) => {

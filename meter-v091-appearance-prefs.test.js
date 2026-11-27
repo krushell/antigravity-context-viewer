@@ -437,8 +437,7 @@ test('v0.9.1 模块一 / E: 新增简体中文词条零括号零禁用词，且�
     'settings.quickActions.title', 'settings.quickActions.desc',
     'settings.radial.topbar.title', 'settings.radial.topbar.desc',
     'settings.radial.bottombar.title', 'settings.radial.bottombar.desc',
-    'settings.quotaBadgeMode.desc',
-    'settings.topbarMode.label', 'settings.quotaBadgeMode.label',
+    'settings.topbarMode.label',
     'settings.composerQuota.label', 'settings.turnFooter.label',
     'settings.autoHideTopbarDocked.label', 'settings.autoHideTopbarDocked.desc',
     'settings.dock.openRightBtn', 'settings.dock.fbPage'

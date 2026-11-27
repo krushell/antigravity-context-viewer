@@ -229,10 +229,8 @@ test('v0.9.1 第8轮 / D: 顶栏进度条与 #ctx-ov-pct-summary 共用同一阈
     api.dispose();
   }
 
-  // 两边必须调用同一个来源函数
+  // 顶栏必须调用统一分档来源函数
   assert.match(MAIN_SOURCE, /function computeContextUsageTier\(/, '必须存在统一分档函数');
-  const overviewBlock = MAIN_SOURCE.match(/usageTier = computeContextUsageTier\(usedPctRaw[\s\S]{0,220}/)?.[0] || '';
-  assert.match(overviewBlock, /computeContextUsageTier/, '总览 #ctx-ov-pct-summary 必须走统一分档');
   const topbarBlock = MAIN_SOURCE.match(/const topbarTier = computeContextUsageTier\(pct[\s\S]{0,320}/)?.[0] || '';
   assert.match(topbarBlock, /computeContextUsageTier/, '顶栏进度条必须走统一分档');
   assert.match(topbarBlock, /topbarTier === 'warn'/, '顶栏颜色必须由同一分档推导，而不是另写比较');
@@ -262,8 +260,17 @@ test('v0.9.1 发布 / P1-1: widthRatio 经 normalizeCockpitLayout 往返后完�
     assert.equal(byId.get('overview-kpi').widthRatio, 1, '满宽 1 必须保留');
     assert.equal(byId.get('token-breakdown').widthRatio, 0.42, '非满宽 0.42 必须原样保留，不得退回 span 推导');
     assert.equal(byId.get('timing-speed').widthRatio, undefined, '>1 的非法比例必须丢弃');
-    assert.equal(byId.get('trend-pulse').widthRatio, undefined, '非数值比例必须丢弃');
+    assert.equal(byId.get('trend-pulse'), undefined, '已移除的 trend-pulse 不应保留');
     assert.equal(byId.get('context-inspector'), undefined, '已移除的 context-inspector 不应保留');
+
+    const badStrOut = api.normalizeCockpitLayoutForTest({
+      version: 1,
+      presetId: 'cockpit',
+      widgets: [
+        { id: 'timing-speed', span: 6, height: 'standard', visible: true, widthRatio: 'abc' }
+      ]
+    });
+    assert.equal(new Map(badStrOut.widgets.map(w => [w.id, w])).get('timing-speed').widthRatio, undefined, '非数值比例必须丢弃');
 
     // 二次往返仍稳定
     const again = api.normalizeCockpitLayoutForTest(out);

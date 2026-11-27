@@ -3776,7 +3776,7 @@ const DEFAULT_VIEW_PREFS = Object.freeze({
 });
 
 const VALID_VIEW_PREF_SETS = {
-  heatView: new Set(['daily', 'weekly', 'monthly', 'yearly', 'cum']),
+  heatView: new Set(['daily', 'weekly', 'monthly']),
   modelUsagePeriodDays: new Set([7, 30]),
   costScope: new Set(['period', 'all']),
   contextTrendMode: new Set(['total', 'delta']),
@@ -3810,8 +3810,7 @@ const VALID_COCKPIT_PRESETS = new Set(['cockpit', 'minimal', 'speed_cost']);
 const VALID_COCKPIT_WIDGET_IDS = [
   'overview-kpi',
   'token-breakdown',
-  'timing-speed',
-  'trend-pulse'
+  'timing-speed'
 ];
 const VALID_COCKPIT_WIDGET_SET = new Set(VALID_COCKPIT_WIDGET_IDS);
 const VALID_COCKPIT_SPANS = new Set([4, 6, 8, 12]);
@@ -3823,8 +3822,7 @@ function sanitizeSessionCockpitLayout(raw, includePresets = true) {
   const defaultSpanById = {
     'overview-kpi': 12,
     'token-breakdown': 6,
-    'timing-speed': 6,
-    'trend-pulse': 6
+    'timing-speed': 6
   };
   const seen = new Set();
   const widgets = [];
@@ -3941,7 +3939,6 @@ function getPluginSettings(options = {}) {
   const settings = loadCustomPlanSettings(targetDir);
   const uiPrefs = settings.uiPreferences || {};
   const validDockPositions = new Set(['flow', 'compact', 'fixed', 'aux', 'page', 'hide']);
-  const validQuotaWindowModes = new Set(['auto', '5h', 'weekly', 'both']);
   const validQuickMenuStyles = new Set(['topbar', 'bottombar', 'classic']);
   const defaultViewPrefs = sanitizeDefaultViewPrefs(uiPrefs.defaultViewPrefs, uiPrefs.savedHeatView);
   const sessionCockpitLayout = sanitizeSessionCockpitLayout(uiPrefs.sessionCockpitLayout) || null;
@@ -3973,7 +3970,7 @@ function getPluginSettings(options = {}) {
   return {
     ok: true,
     uiPreferences: uiPrefs,
-    savedHeatView: uiPrefs.savedHeatView || defaultViewPrefs.heatView,
+    savedHeatView: VALID_VIEW_PREF_SETS.heatView.has(uiPrefs.savedHeatView) ? uiPrefs.savedHeatView : defaultViewPrefs.heatView,
     defaultViewPrefs,
     sessionCockpitLayout,
     autoCheckUpdate: uiPrefs.autoCheckUpdate === true,
@@ -3991,7 +3988,7 @@ function getPluginSettings(options = {}) {
     quickMenuStyle: legacyQuickMenuStyle,
     radialTopbarEnabled: resolvedRadialTopbarEnabled,
     radialBottombarEnabled: resolvedRadialBottombarEnabled,
-    quotaBadgeWindowMode: validQuotaWindowModes.has(uiPrefs.quotaBadgeWindowMode) ? uiPrefs.quotaBadgeWindowMode : 'auto',
+    quotaBadgeWindowMode: 'both',
     panelLanguage: 'zh-CN',
     showTurnFooterStats: uiPrefs.showTurnFooterStats !== false,
     showComposerQuotaSummary: uiPrefs.showComposerQuotaSummary === true,
@@ -4016,7 +4013,6 @@ function savePluginSettings(payload = {}, options = {}) {
     topLevelUiPrefs.savedHeatView = payload.savedHeatView;
   }
   const validDockPositions = new Set(['flow', 'compact', 'fixed', 'aux', 'page', 'hide']);
-  const validQuotaWindowModes = new Set(['auto', '5h', 'weekly', 'both']);
   const validQuickMenuStyles = new Set(['topbar', 'bottombar', 'classic']);
   if (typeof payload.autoCheckUpdate === 'boolean') {
     topLevelUiPrefs.autoCheckUpdate = payload.autoCheckUpdate;
@@ -4082,8 +4078,8 @@ function savePluginSettings(payload = {}, options = {}) {
   if (typeof payload.radialBottombarEnabled === 'boolean') {
     topLevelUiPrefs.radialBottombarEnabled = payload.radialBottombarEnabled;
   }
-  if (typeof payload.quotaBadgeWindowMode === 'string' && validQuotaWindowModes.has(payload.quotaBadgeWindowMode)) {
-    topLevelUiPrefs.quotaBadgeWindowMode = payload.quotaBadgeWindowMode;
+  if (payload.quotaBadgeWindowMode !== undefined) {
+    topLevelUiPrefs.quotaBadgeWindowMode = 'both';
   }
   if (payload.panelLanguage !== undefined) {
     topLevelUiPrefs.panelLanguage = 'zh-CN';

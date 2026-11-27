@@ -74,8 +74,6 @@ function buildRenderer(options = {}) {
   const hostSettings = readVerifiedRendererSource(effSrcDir, 'host-settings.js').trim();
   if (!contextSettingsUi) throw new Error('[构建中止] 必需渲染模块为空: ' + path.join(effSrcDir, 'context-settings-ui.js'));
   if (!hostSettings) throw new Error('[构建中止] 必需渲染模块为空: ' + path.join(effSrcDir, 'host-settings.js'));
-  const trendPulse = readVerifiedRendererSource(effSrcDir, 'trend-pulse.js').trim();
-  const crossSessionInsights = readVerifiedRendererSource(effSrcDir, 'cross-session-insights.js').trim();
   let mainTemplate = readVerifiedRendererSource(effSrcDir, 'main.js');
   if (!mainTemplate.trim()) throw new Error('Renderer entry point is empty: ' + path.join(effSrcDir, 'main.js'));
   const effAntigravitySvgPath = path.join(effSrcDir, 'assets', 'antigravity-color.svg');
@@ -109,8 +107,6 @@ function buildRenderer(options = {}) {
     .replace('  /* @INSERT_DASHBOARD_GRID_MODULE */', () => dashboardGrid)
     .replace('  /* @INSERT_CONTEXT_SETTINGS_UI_MODULE */', () => contextSettingsUi)
     .replace('  /* @INSERT_HOST_SETTINGS_MODULE */', () => hostSettings)
-    .replace('  /* @INSERT_TREND_PULSE_MODULE */', () => trendPulse)
-    .replace('  /* @INSERT_CROSS_SESSION_INSIGHTS_MODULE */', () => crossSessionInsights)
     .replace('  /* @INSERT_HEATMAP_MODULE */', () => heatmap)
     .replace('__AG_ANTIGRAVITY_COLOR_SVG_DATA_URI__', () => antigravitySvgDataUri);
 

@@ -1,7 +1,6 @@
 <!-- 顶部基本单元 0: 模型额度圆环入口（工具组最左侧） -->
 <button id="badge-quota" class="ag-unit ag-unit-quota" type="button" aria-label="模型剩余额度与重置状态"
-  data-i18n-aria="badge.quota.aria" aria-expanded="false" data-quota-state="unknown" title="模型额度看板"
-  data-i18n-title="quota.panel.aria">
+  data-i18n-aria="badge.quota.aria" aria-expanded="false" data-quota-state="unknown">
   <svg id="quota-ring-svg" class="quota-ring-svg" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
     <circle id="quota-ring-track" class="quota-ring-track" cx="9" cy="9" r="6.5" fill="none" stroke-width="2.1">
     </circle>
@@ -18,7 +17,7 @@
 
 <!-- 顶部基本单元 1: 上下文小圆环（与速度入口紧邻） -->
 <button id="badge" class="ag-unit ag-unit-ring" type="button" aria-label="会话与上下文统计" data-i18n-aria="badge.aria"
-  aria-describedby="context-tooltip" aria-expanded="false">
+  aria-expanded="false">
   <span class="ag-ring-morph-wrap">
     <svg id="ring-svg" class="ring-svg" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
       <circle id="ring-track" class="ring-track" cx="9" cy="9" r="6.5" fill="none" stroke-width="2.1"></circle>
@@ -91,16 +90,7 @@
   <span data-i18n="settings.dock.exitPage">返回聊天</span>
 </button>
 
-
-
-<!-- 上下文圆环悬停/聚焦信息气泡（参考图三层结构） -->
-<div id="context-tooltip" role="tooltip" data-visible="false" data-placement="bottom">
-  <div id="ctx-tip-title" class="ctx-tip-title" data-i18n="tip.title.default">上下文窗口：</div>
-  <div id="ctx-tip-pct" class="ctx-tip-pct" data-i18n="tip.pct.notReady">数据尚未就绪</div>
-  <div id="ctx-tip-detail" class="ctx-tip-detail" data-i18n="tip.detail.loading">正在读取当前会话上下文用量…</div>
-</div>
-
-<!-- 紧凑面板切换选择器（悬停圆形入口或点击省略号展开） -->
+<!-- 紧凑面板切换选择器（点击省略号或边缘唤醒按钮展开） -->
 <div id="overflow-menu" hidden role="menu" aria-label="切换统计面板" data-i18n-aria="overflow.panelSwitcherAria">
   <button id="overflow-quota-btn" class="overflow-item" type="button" role="menuitem" data-picker-target="quota">
     <span class="overflow-item-label"><span class="overflow-item-dot" aria-hidden="true"></span><span>◔</span><span
@@ -374,7 +364,6 @@
               </div>
               <div class="ctx-ov-meta-row">
                 <span id="ctx-ov-model" class="ctx-ov-model-badge">—</span>
-                <span id="ctx-ov-turn-step" class="ctx-ov-meta-pill">—</span>
               </div>
               <div id="ctx-ov-pinned-banner" class="ctx-ov-pinned-banner" hidden></div>
 
@@ -384,67 +373,8 @@
                   <span class="ctx-ov-hero-slash">/</span>
                   <span id="key-limit" class="ctx-ov-hero-limit">—</span>
                 </div>
-                <div class="ctx-ov-hero-side">
-                  <span id="ctx-ov-pct-summary" class="ctx-ov-hero-pct">—</span>
-                  <span id="key-remaining" class="ctx-ov-hero-rem">—</span>
-                </div>
               </div>
-              <div id="ctx-ov-limit-source" class="ctx-ov-limit-source" hidden></div>
             </section>
-
-            <section id="key-summary" class="ctx-dual-section ctx-bento-r2-left">
-              <div class="key-header" style="gap:6px;flex-wrap:wrap">
-                <span class="key-title" data-i18n="session.dual.title">上下文组成与双轨结构</span>
-                <span id="ctx-comp-ratio-pill" class="ctx-ov-meta-pill">—</span>
-                <span id="ctx-comp-basis-pill" class="ctx-trend-basis-badge" data-basis="empty">—</span>
-                <div class="ctx-segmented ctx-subtrack-switcher" role="group" aria-label="Subtrack View">
-                  <button id="ctx-subtrack-mode-comp" class="ctx-seg-btn active" type="button" data-subtrack="comp"
-                    aria-pressed="true" data-i18n="session.dual.subModeComp">已用构成 100%</button>
-                  <button id="ctx-subtrack-mode-cache" class="ctx-seg-btn" type="button" data-subtrack="cache"
-                    aria-pressed="false" data-i18n="session.dual.subModeCache">缓存结构</button>
-                </div>
-              </div>
-              <div id="ctx-main-track" class="ctx-main-track key-bar-track">
-                <div id="ctx-main-warn-zone" class="ctx-track-zone-warn" aria-hidden="true"></div>
-                <div id="ctx-main-crit-zone" class="ctx-track-zone-crit" aria-hidden="true"></div>
-                <div id="key-bar-fill" class="key-bar-fill"></div>
-                <div id="ctx-main-segments" class="ctx-main-segments"></div>
-                <div id="ctx-main-unaccounted" class="ctx-main-unaccounted" hidden></div>
-              </div>
-              <div class="ctx-subtrack-wrap">
-                <div id="ctx-subtrack-label" class="ctx-subtrack-label" data-i18n="session.dual.subTitleComp">
-                  副轨：已用内部构成放大至 100%</div>
-                <div id="ctx-subtrack-comp" class="ctx-subtrack-comp" hidden></div>
-                <div id="key-seg-track" class="key-seg-track" hidden title="上下文构成占比：新增输入 / 写缓存 / 读缓存"
-                  data-i18n-title="composer.card.ctxSegmentsTitle">
-                  <span id="key-seg-fresh" class="key-seg-part key-seg-fresh" style="width:0%"></span>
-                  <span id="key-seg-cache-write" class="key-seg-part key-seg-write" style="width:0%"></span>
-                  <span id="key-seg-cache-read" class="key-seg-part key-seg-read" style="width:0%"></span>
-                </div>
-              </div>
-              <div id="ctx-comp-legend" class="ctx-comp-legend"></div>
-              <div id="key-seg-legend" class="key-seg-legend" hidden></div>
-              <div id="key-takeaway" class="key-takeaway" hidden style="display:none"
-                data-i18n="session.keyTakeaway.loading">正在计算核心指标…</div>
-            </section>
-
-            <div class="ctx-ov-kpi-row ctx-ov-kpi-row-bottom">
-              <div class="key-stat ctx-ov-kpi">
-                <div class="key-stat-label" data-i18n="session.ov.lblCache">缓存命中 / 累计</div>
-                <div id="ctx-ov-cache" class="key-stat-val">—</div>
-              </div>
-              <div class="key-stat ctx-ov-kpi">
-                <div class="key-stat-label" data-i18n="session.ov.lblTotalUsed">会话累计 Token</div>
-                <div id="ctx-ov-total" class="key-stat-val">—</div>
-              </div>
-              <div id="round-cost-bar" class="key-stat ctx-ov-kpi ctx-ov-cost-kpi"
-                title="当前模型调用的 API 等值参考金额，按已返回用量或实时生成估算" data-i18n-title="session.costBar.title">
-                <div id="round-cost-text" class="key-stat-val" data-i18n="session.roundCost.dash">本轮估值：—</div>
-                <div id="session-cost-text" class="ctx-ov-cost-sub" data-i18n="session.sessionCost.dash">当前会话合计：—</div>
-              </div>
-            </div>
-            <div id="ctx-ov-scope-note" class="ctx-ov-scope-note" data-i18n="session.ov.scopeCurVsCum">
-              当前占用为单次上下文，累计包含多轮请求输入与输出；配置预算独立于宿主窗口上限。</div>
           </div>
           <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
@@ -477,7 +407,7 @@
           <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
 
-        <!-- Widget 3: 耗时与流式效率 (#timing-speed, 原 8 项详细诊断折叠) -->
+        <!-- Widget 3: 耗时与流式效率 (#timing-speed) -->
         <section class="ctx-widget-card ctx-bento-card" data-widget-id="timing-speed" data-span="6"
           data-height-mode="standard">
           <header class="ctx-widget-hdr">
@@ -490,29 +420,8 @@
                 <span data-i18n="session.timing.title">耗时与流式效率</span>
               </span>
             </div>
-            <div class="ctx-widget-hdr-actions">
-              <span id="speed-mock-tag" class="key-pill pill-warn" hidden style="font-size:9.5px;padding:1px 5px;"
-                data-i18n="session.speed.mockTag">模拟验收</span>
-              <span id="speed-badge" class="key-pill pill-muted" data-i18n="session.speed.pending">待生成</span>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-span" title="切换卡片跨列宽度"
-                data-i18n-title="session.widget.spanTitle">6列</button>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-height" title="切换卡片高度预设"
-                data-i18n-title="session.widget.heightTitle">标准</button>
-            </div>
           </header>
           <section id="speed-summary" class="ctx-widget-body ctx-bento-r2-right">
-            <div id="ctx-timing-visual" class="ctx-timing-visual">
-              <div id="ctx-timing-donut-wrap" class="ctx-timing-donut-wrap">
-                <svg id="ctx-timing-donut" class="ctx-timing-donut" viewBox="0 0 64 64" width="60" height="60"
-                  aria-hidden="true"></svg>
-              </div>
-              <div class="ctx-timing-bars-col">
-                <div id="ctx-timing-stages-bar" class="tl-timing-bar ctx-timing-bar-10"></div>
-                <div id="ctx-timing-stage-pills" class="ctx-timing-stage-pills"></div>
-                <div id="ctx-timing-concurrency-note" class="ctx-timing-conc-note">—</div>
-              </div>
-            </div>
-
             <div class="key-stats ctx-timing-kpi-top">
               <div class="key-stat">
                 <div class="key-stat-label" id="speed-avg-label" data-i18n="session.speed.avgStreamRate">会话平均速率</div>
@@ -539,129 +448,7 @@
                 <div id="speed-tokens" class="key-stat-val">—</div>
               </div>
             </div>
-            <div id="speed-sub-label" class="speed-sub-label" hidden></div>
-
-            <div class="ctx-timing-diag-bar">
-              <button id="btn-ctx-timing-diag-toggle" class="ctx-action-pill" type="button" aria-expanded="false"
-                data-i18n="session.timing.diagToggleOpen">详细诊断评分 ▼</button>
-            </div>
-            <div id="ctx-timing-diag-fold" class="ctx-timing-diag-fold" hidden>
-              <div id="ctx-timing-ts-note" class="ctx-timing-ts-note" data-i18n="session.timing.missingTsNote">
-                说明：Antigravity 当前未导出思考/正文/工具参数三段独立时间戳，因此不拆分该三项.</div>
-              <div id="speed-takeaway" class="key-takeaway" data-i18n="session.speed.wait">等待首次模型输出产生速度统计…</div>
-              <div id="speed-breakdown-details" class="speed-breakdown-details" style="display:none;">
-                <div class="call-detail-grid" id="speed-breakdown-grid"></div>
-              </div>
-            </div>
           </section>
-          <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
-        </section>
-
-        <!-- Widget 4: 全景脉冲趋势 + 三行步骤速览 + 当前步骤条 (#trend-pulse) -->
-        <section class="ctx-widget-card ctx-bento-card" data-widget-id="trend-pulse" data-span="6"
-          data-height-mode="standard">
-          <header class="ctx-widget-hdr">
-            <div class="ctx-widget-hdr-left">
-              <button class="ctx-widget-drag-handle ag-widget-drag-handle" type="button" aria-label="拖拽调整模块位置"
-                data-i18n-aria="session.widget.dragAria" title="拖拽或方向键调整顺序"
-                data-i18n-title="session.widget.dragTitle">⋮⋮</button>
-              <span class="ctx-widget-title" data-i18n="session.trend.title">全景脉冲趋势</span>
-              <span id="ctx-trend-basis-badge" class="ctx-trend-basis-badge" data-basis="server_usage"
-                data-i18n="session.trend.basisServer">服务端用量</span>
-            </div>
-            <div class="ctx-widget-hdr-actions">
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-span" title="切换卡片跨列宽度"
-                data-i18n-title="session.widget.spanTitle">6列</button>
-              <button class="ctx-widget-ctrl-btn" type="button" data-widget-action="cycle-height" title="切换卡片高度预设"
-                data-i18n-title="session.widget.heightTitle">标准</button>
-            </div>
-          </header>
-          <div class="ctx-widget-body ctx-trend-widget-body">
-            <div id="ctx-trend-card" class="ctx-trend-card" tabindex="0">
-              <div class="ctx-trend-header">
-                <div class="ctx-trend-controls">
-                  <span id="ctx-trend-trunc-note" class="ctx-trend-trunc-note" hidden></span>
-                  <div class="ctx-segmented" role="group" aria-label="Trend Mode">
-                    <button id="ctx-trend-mode-total" class="ctx-seg-btn active" type="button" data-trend-mode="total"
-                      aria-pressed="true" data-i18n="session.trend.modeTotal">总量</button>
-                    <button id="ctx-trend-mode-delta" class="ctx-seg-btn" type="button" data-trend-mode="delta"
-                      aria-pressed="false" data-i18n="session.trend.modeDelta">增量 Δ</button>
-                  </div>
-                  <div class="ctx-segmented" role="group" aria-label="Trend Granularity">
-                    <button id="ctx-trend-gran-step" class="ctx-seg-btn active" type="button" data-trend-gran="step"
-                      aria-pressed="true" data-i18n="session.trend.granStep">按步</button>
-                    <button id="ctx-trend-gran-turn" class="ctx-seg-btn" type="button" data-trend-gran="turn"
-                      aria-pressed="false" data-i18n="session.trend.granTurn">按轮</button>
-                  </div>
-                  <button id="btn-trend-compress-all" class="ctx-action-pill" type="button" aria-pressed="false"
-                    data-i18n="session.trend.compressAll">全景压缩带</button>
-                  <button id="btn-trend-latency-overlay" class="ctx-action-pill" type="button" aria-pressed="false"
-                    data-i18n="session.trend.latencyOverlay">叠加耗时</button>
-                  <button id="btn-save-default-view-ctx" class="save-default-btn" type="button" data-save-default="ctx"
-                    title="将当前时间范围、趋势模式与排序方式保存为默认视图" data-i18n-title="prefs.saveDefaultTitle"
-                    data-i18n="prefs.saveDefault">设为默认</button>
-                </div>
-              </div>
-              <div id="ctx-trend-legend" class="ctx-trend-legend" hidden></div>
-              <div id="ctx-trend-chart-wrap" class="ctx-trend-chart-wrap">
-                <svg id="ctx-trend-svg" class="ctx-trend-svg" role="img" aria-label="上下文总量与增量趋势图"
-                  data-i18n-aria="session.trend.svgAria"></svg>
-                <div id="ctx-trend-pill" class="ctx-trend-pill" hidden></div>
-                <div id="ctx-trend-empty" class="ctx-trend-empty" hidden data-i18n="session.trend.empty">
-                  当前会话暂无上下文趋势点，触发对话后自动生成.</div>
-              </div>
-              <div id="ctx-trend-inspect" class="ctx-trend-inspect" data-i18n="session.trend.inspectHint">
-                悬停或点击柱条核对当步上下文读数与下方请求明细.</div>
-              <div id="ctx-trend-step-quickbar" class="ctx-trend-step-quickbar"></div>
-            </div>
-
-            <!-- 底部常驻当前步骤详情条 -->
-            <div id="latest-call-card" class="latest-call-card" hidden>
-              <div class="latest-call-header">
-                <div class="latest-call-title-wrap">
-                  <span id="latest-call-card-title" class="latest-call-title"
-                    data-i18n="session.stepCard.titleLatest">当前步骤详情</span>
-                  <span id="latest-call-status-pill" class="key-pill pill-muted">--</span>
-                  <span id="latest-call-agent-pill" class="call-agent-badge" hidden
-                    data-i18n="session.latestCall.agentMain">主代理</span>
-                </div>
-                <div class="latest-call-actions">
-                  <div class="ctx-segmented ctx-compare-seg" role="group" aria-label="Compare Baseline">
-                    <button id="btn-ctx-cmp-step" class="ctx-seg-btn active" type="button" data-cmp-base="prev_step"
-                      aria-pressed="true" data-i18n="session.stepCard.compareStep">比前一步</button>
-                    <button id="btn-ctx-cmp-turn" class="ctx-seg-btn" type="button" data-cmp-base="prev_turn"
-                      aria-pressed="false" data-i18n="session.stepCard.compareTurn">比前一轮</button>
-                  </div>
-                  <span id="latest-call-time" class="latest-call-time">—</span>
-                  <button id="btn-session-history-toggle" class="latest-call-link-btn" type="button"
-                    aria-expanded="false" data-i18n="session.timeline.viewHistory">查看历史</button>
-                </div>
-              </div>
-              <button id="latest-call-new-banner" class="latest-call-new-banner" type="button" hidden
-                data-i18n="session.latestCall.newAvailable">有新调用完成 · 点击查看最新</button>
-              <div id="latest-call-body" class="latest-call-body">
-                <div id="latest-call-summary-row" class="latest-call-summary-row" role="button" tabindex="0"
-                  aria-expanded="false">
-                  <div class="latest-call-model-wrap">
-                    <span id="latest-call-model" class="latest-call-model">—</span>
-                    <span id="latest-call-effort" class="call-effort-tag" hidden>—</span>
-                  </div>
-                  <div class="latest-call-metrics">
-                    <span id="latest-call-score-inline" class="call-score-badge" hidden>—</span>
-                    <span id="latest-call-tokens-inline" class="latest-call-metric-item">—</span>
-                    <span id="latest-call-cache-inline" class="latest-call-metric-item">—</span>
-                    <span id="latest-call-duration-inline" class="latest-call-metric-item">—</span>
-                  </div>
-                  <span id="btn-latest-call-toggle" class="latest-call-expand-caret" aria-hidden="true">▾</span>
-                </div>
-                <div id="ctx-step-compare-summary" class="ctx-step-compare-summary" hidden></div>
-                <div id="latest-call-details" class="latest-call-details" style="display:none;">
-                  <div class="call-detail-grid" id="latest-call-detail-grid"></div>
-                  <div id="latest-call-error-box" class="call-detail-error" hidden></div>
-                </div>
-              </div>
-            </div>
-          </div>
           <div class="ctx-widget-resize-handle ag-widget-resize-handle" aria-hidden="true"></div>
         </section>
 
@@ -818,25 +605,6 @@
                       data-i18n="settings.topbarMode.compact">精简圆环</button>
                     <button id="btn-topbar-hidden" class="ctx-seg-btn" type="button" data-topbar-mode="hidden"
                       data-i18n="settings.topbarMode.hidden">隐藏</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="ctx-prefs-row" id="row-quota-mode">
-                <div class="ctx-prefs-row-main">
-                  <div class="ctx-prefs-row-title" data-i18n="settings.quotaBadgeMode.label">顶栏额度窗口</div>
-                  <div class="ctx-prefs-row-sub" data-i18n="settings.quotaBadgeMode.desc">支持右键或 Alt 加点击切换.</div>
-                </div>
-                <div class="ctx-prefs-row-ctl">
-                  <div id="quota-mode-segmented" class="ctx-segmented ctx-seg-pill" role="group" aria-label="顶栏额度窗口">
-                    <button id="btn-quota-mode-auto" class="ctx-seg-btn active" type="button"
-                      data-quota-window-mode="auto" data-i18n="settings.quotaBadgeMode.auto">自动最紧缩</button>
-                    <button id="btn-quota-mode-5h" class="ctx-seg-btn" type="button" data-quota-window-mode="5h"
-                      data-i18n="settings.quotaBadgeMode.5h">5h 窗口</button>
-                    <button id="btn-quota-mode-weekly" class="ctx-seg-btn" type="button" data-quota-window-mode="weekly"
-                      data-i18n="settings.quotaBadgeMode.weekly">周额度</button>
-                    <button id="btn-quota-mode-both" class="ctx-seg-btn" type="button" data-quota-window-mode="both"
-                      data-i18n="settings.quotaBadgeMode.both">5h 与周双显</button>
                   </div>
                 </div>
               </div>
@@ -1049,7 +817,6 @@
           data-i18n="tokens.sourceLabel">来源:</span>
         <button id="src-tab-all" class="switch-pill-btn active" type="button" data-i18n="tokens.src.all">全部</button>
         <button id="src-tab-desktop" class="switch-pill-btn" type="button" data-i18n="tokens.src.desktop">桌面端</button>
-        <button id="src-tab-cli" class="switch-pill-btn" type="button" data-i18n="tokens.src.cli">CLI</button>
       </div>
       <div class="view-switch-bar">
         <button id="tok-view-tokens" class="switch-pill-btn active" type="button" data-i18n="tokens.view.tokens">Token
@@ -1059,9 +826,6 @@
         <button id="tok-view-requests" class="switch-pill-btn" type="button"
           data-i18n="tokens.view.requests">实时请求</button>
       </div>
-      <button id="btn-save-default-view-tokens" class="save-default-btn" type="button" data-save-default="tokens"
-        title="将当前时间范围、趋势模式与排序方式保存为默认视图" data-i18n-title="prefs.saveDefaultTitle"
-        data-i18n="prefs.saveDefault">设为默认</button>
     </div>
 
     <!-- API 费用估算卡片（整个费用面板默认收为小摘要，展开后才显示详情） -->
@@ -1363,14 +1127,6 @@
           <div class="t-card-cost" id="t-month-cost" data-i18n="tokens.card.costPlaceholder">≈ $0.00 (¥0.00) · 日均 $0.00
           </div>
         </div>
-        <div class="t-card">
-          <div class="t-card-lbl"><span data-i18n="tokens.card.year">年度使用</span><span
-              style="color:var(--ag-custom-token-accent,var(--ag-token-accent-default))">Year</span></div>
-          <div class="t-card-val" id="t-year-val">--</div>
-          <div class="t-card-sub" id="t-year-sub" data-i18n="common.loading">读取中...</div>
-          <div class="t-card-cost" id="t-year-cost" data-i18n="tokens.card.costPlaceholder">≈ $0.00 (¥0.00) · 日均 $0.00
-          </div>
-        </div>
       </div>
 
       <!-- 按当前来源汇总的输入/输出/缓存读取占比明细条 -->
@@ -1398,15 +1154,12 @@
         <div class="tcb-ratio-bar-track" id="tcb-ratio-bar-track" aria-hidden="true">
           <div class="tcb-ratio-bar-fill" id="tcb-ratio-bar-fill" style="width:0%"></div>
         </div>
-        <div class="tcb-note" id="tcb-note" hidden></div>
       </div>
 
       <div class="heatmap-section">
         <div class="heat-header">
           <div class="heat-header-left">
             <div class="heat-title" data-i18n="tokens.heat.title">Token 活动</div>
-            <span id="first-use-badge" class="first-use-badge"
-              data-i18n="tokens.heat.firstUsePlaceholder">首次使用：--</span>
             <div class="heat-win-nav">
               <button id="h-page-prev" class="heat-nav-btn" type="button" title="查看更早的 12 个月窗口"
                 data-i18n-title="tokens.heat.prevTitle" disabled>‹</button>
@@ -1424,10 +1177,6 @@
               data-i18n="tokens.heat.weekly">每周</button>
             <button class="heat-tab-btn" id="h-tab-monthly" role="tab" aria-selected="false" type="button" tabindex="-1"
               data-i18n="tokens.heat.monthly">每月</button>
-            <button class="heat-tab-btn" id="h-tab-yearly" role="tab" aria-selected="false" type="button" tabindex="-1"
-              data-i18n="tokens.heat.yearly">今年</button>
-            <button class="heat-tab-btn" id="h-tab-cum" role="tab" aria-selected="false" type="button" tabindex="-1"
-              data-i18n="tokens.heat.cum">累计总量</button>
           </div>
         </div>
         <div class="heat-scroll-box" id="h-scroll-box">
@@ -1437,8 +1186,6 @@
           </div>
           <div id="h-weekly-box" style="display:none"></div>
           <div id="h-monthly-box" style="display:none"></div>
-          <div id="h-yearly-box" style="display:none"></div>
-          <div id="h-cum-box" style="display:none"></div>
         </div>
         <div id="h-summary-bar" class="heat-summary-bar">
           <div id="h-sum-tokens-wrap" class="heat-sum-item">
@@ -1449,22 +1196,9 @@
             <span class="heat-sum-label" data-i18n="tokens.heat.sumCost">预估费用:</span>
             <span id="h-sum-cost" class="heat-sum-val" data-i18n="tokens.heat.costPlaceholder">≈ $0.00 (¥0.00)</span>
           </div>
-          <div class="heat-sum-item">
-            <span class="heat-sum-label" data-i18n="tokens.heat.sumDailyAvg">折合每天:</span>
-            <span id="h-sum-daily-avg" class="heat-sum-val">$0.00</span>
-          </div>
-          <div class="heat-sum-item">
-            <span class="heat-sum-label" data-i18n="tokens.heat.sumActiveAvg">活跃日均:</span>
-            <span id="h-sum-active-avg" class="heat-sum-val" data-i18n="tokens.heat.activeAvgPlaceholder">$0.00
-              (0天)</span>
-          </div>
-        </div>
-        <div class="heat-cost-disclaimer" data-i18n="tokens.heat.disclaimer">
-          注：按日聚合按基础档估算，未拆分长上下文分档，结果偏下限。有逐请求记录时优先精确入账。
         </div>
         <div
-          style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:11px;color:var(--ag-text-muted);flex-wrap:wrap;gap:6px">
-          <span data-i18n="tokens.heat.tip">点击或悬浮格子查看当日详细 Token 构成</span>
+          style="display:flex;justify-content:flex-end;align-items:center;margin-top:10px;font-size:11px;color:var(--ag-text-muted);flex-wrap:wrap;gap:6px">
           <div style="display:flex;align-items:center;gap:6px">
             <div id="heat-legend-scale" style="display:flex;align-items:center;gap:4px">
               <span data-i18n="tokens.heat.less">少</span>
@@ -1479,57 +1213,6 @@
         </div>
       </div>
 
-      <!-- 跨会话全局洞察大盘：7 日成对柱图 + 高频工具/命令/技能三联榜 + 会话档案流 -->
-      <section id="cross-session-insights-section" class="csi-section">
-        <div class="csi-hdr">
-          <div class="csi-hdr-left">
-            <span class="csi-title" data-i18n="tokens.insights.title">跨会话全局洞察大盘</span>
-            <span id="csi-date-filter-pill" class="csi-date-pill" hidden></span>
-            <button id="btn-csi-clear-date" class="ctx-mini-link-btn" type="button" hidden
-              data-i18n="tokens.insights.clearDate">显示全部日期</button>
-          </div>
-          <div id="csi-summary-pills" class="csi-summary-pills"></div>
-        </div>
-
-        <div class="csi-7d-card">
-          <div class="csi-subhdr" data-i18n="tokens.insights.chart7dTitle">近 7 天成对 Token 与估算费用</div>
-          <svg id="csi-7d-chart-svg" class="csi-7d-chart-svg" viewBox="0 0 640 110" aria-label="近 7 天成对 Token 与估算费用"
-            data-i18n-aria="tokens.insights.chart7dTitle"></svg>
-        </div>
-
-        <div class="csi-boards-grid">
-          <div class="csi-board-card">
-            <div class="csi-subhdr" data-i18n="tokens.insights.topTools">高频工具榜</div>
-            <div id="csi-top-tools" class="csi-board-list"></div>
-          </div>
-          <div class="csi-board-card">
-            <div class="csi-subhdr" data-i18n="tokens.insights.topCommands">高频命令榜</div>
-            <div id="csi-top-commands" class="csi-board-list"></div>
-          </div>
-          <div class="csi-board-card">
-            <div class="csi-subhdr" data-i18n="tokens.insights.topSkills">技能加载榜</div>
-            <div id="csi-top-skills" class="csi-board-list"></div>
-          </div>
-        </div>
-
-        <div class="csi-archives-wrap">
-          <div class="csi-archives-toolbar">
-            <span class="csi-subhdr" data-i18n="tokens.insights.archivesTitle">会话档案卡片流</span>
-            <input id="csi-archive-search" class="tl-filter-input" type="text" placeholder="搜索会话标题或工作区…"
-              data-i18n-placeholder="tokens.insights.searchPh">
-            <div id="csi-workspace-filters" class="csi-workspace-filters"></div>
-            <div id="csi-archive-sorts" class="ctx-segmented" role="group">
-              <button class="ctx-seg-btn active" type="button" data-csi-sort="recent"
-                data-i18n="tokens.insights.sortRecent">按最近活跃</button>
-              <button class="ctx-seg-btn" type="button" data-csi-sort="tokens" data-i18n="tokens.insights.sortTokens">按
-                Token 最多</button>
-              <button class="ctx-seg-btn" type="button" data-csi-sort="cost"
-                data-i18n="tokens.insights.sortCost">按估算花费</button>
-            </div>
-          </div>
-          <div id="csi-archive-list" class="csi-archive-list"></div>
-        </div>
-      </section>
     </div><!-- end #tokens-main-view -->
   </div>
 </section>
@@ -1597,7 +1280,7 @@
         data-i18n="quota.restartBtn">重启客户端</button>
     </div>
 
-    <!-- 独立三时间分列展示（数据更新时间 / 下次自动刷新 / 当前额度重置） -->
+    <!-- 双时间分列展示（数据更新时间 / 下次自动刷新） -->
     <div id="quota-times-grid" class="quota-times-grid">
       <div class="quota-time-cell">
         <div class="quota-time-label" data-i18n="quota.time.updated">数据更新时间</div>
@@ -1607,10 +1290,6 @@
         <div class="quota-time-label" data-i18n="quota.time.nextRefresh">下次自动刷新</div>
         <div id="quota-time-next" class="quota-time-val">—</div>
       </div>
-      <div class="quota-time-cell">
-        <div class="quota-time-label" data-i18n="quota.time.reset">当前额度重置</div>
-        <div id="quota-time-reset" class="quota-time-val">—</div>
-      </div>
     </div>
 
     <!-- 当前会话模型额度总览 -->
@@ -1619,14 +1298,7 @@
         <div style="min-width:0;flex:1">
           <div style="font-size:10.5px;color:var(--ag-text-muted)" data-i18n="quota.current.label">当前会话模型</div>
           <div id="quota-cur-model" class="quota-cur-model-name">—</div>
-          <div id="quota-cur-pool" class="quota-cur-pool-sub"></div>
           <div id="quota-cur-est" class="quota-cur-est" hidden></div>
-        </div>
-        <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
-          <button id="quota-basis-help" class="quota-help-btn" type="button" data-i18n-title="quota.basisNote"
-            data-i18n-aria="quota.basisNote" title="百分比与重置时间来自宿主接口；「约剩余 Token」按本机输入+缓存+输出原始 Token 统计。">?</button>
-          <span id="quota-cur-status" class="key-pill pill-muted" data-i18n="quota.state.unknown">未知</span>
-          <span id="quota-cur-pace-pill" class="quota-pace-tier-pill" hidden></span>
         </div>
       </div>
       <div id="quota-cur-alert" class="quota-cur-alert" hidden></div>

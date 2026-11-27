@@ -6,8 +6,7 @@ const SESSION_COCKPIT_STORAGE_KEY = 'ag_session_cockpit_layout_v1';
 const COCKPIT_WIDGET_DEFS = Object.freeze([
   { id: 'overview-kpi', titleKey: 'session.widget.overviewKpi', defaultSpan: 12, defaultHeight: 'standard', fixedCompact: false },
   { id: 'token-breakdown', titleKey: 'session.widget.tokenBreakdown', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'timing-speed', titleKey: 'session.widget.timingSpeed', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false },
-  { id: 'trend-pulse', titleKey: 'session.widget.trendPulse', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false }
+  { id: 'timing-speed', titleKey: 'session.widget.timingSpeed', defaultSpan: 6, defaultHeight: 'standard', fixedCompact: false }
 ]);
 
 const COCKPIT_VALID_WIDGET_IDS = new Set(COCKPIT_WIDGET_DEFS.map(d => d.id));
@@ -117,8 +116,7 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     items: [
       { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
       { id: 'token-breakdown', span: 6, height: 'standard', visible: true },
-      { id: 'timing-speed', span: 6, height: 'standard', visible: true },
-      { id: 'trend-pulse', span: 12, height: 'standard', visible: true }
+      { id: 'timing-speed', span: 6, height: 'standard', visible: true }
     ]
   },
   minimal: {
@@ -126,7 +124,6 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     labelKey: 'session.preset.minimal',
     items: [
       { id: 'overview-kpi', span: 12, height: 'standard', visible: true },
-      { id: 'trend-pulse', span: 6, height: 'standard', visible: true },
       { id: 'timing-speed', span: 6, height: 'standard', visible: true },
       { id: 'token-breakdown', span: 6, height: 'standard', visible: false }
     ]
@@ -137,7 +134,6 @@ const COCKPIT_PRESET_LAYOUTS = Object.freeze({
     items: [
       { id: 'timing-speed', span: 6, height: 'expanded', visible: true },
       { id: 'token-breakdown', span: 6, height: 'expanded', visible: true },
-      { id: 'trend-pulse', span: 12, height: 'standard', visible: true },
       { id: 'overview-kpi', span: 12, height: 'standard', visible: true }
     ]
   }
@@ -842,8 +838,6 @@ function applyCockpitPreset(presetId, { persist = true, customPresets = getCockp
   } else {
     state.timingDiagExpanded = false;
   }
-  syncTimingDiagFoldUi?.();
-
   applyCockpitLayoutToDom();
   if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
   if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();

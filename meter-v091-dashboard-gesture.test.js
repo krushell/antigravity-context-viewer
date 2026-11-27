@@ -321,9 +321,6 @@ test('v0.9.1 模块二 / B: 刷新按钮三态微交互与主进度条单次轻�
   assert.match(source, /REFRESH_MIN_SPIN_MS = 420/, '最小旋转时长必须为 420ms');
   assert.match(source, /REFRESH_TERMINAL_HOLD_MS = 800/, '完成态与失败态必须持续 800ms');
   assert.match(source, /if \(refreshFeedbackInFlight\) return false;/, '加载中必须防重复点击');
-  assert.match(source, /triggerOverviewTrackShimmer\(\)/, '成功进入 done 必须触发主进度条轻扫');
-  assert.doesNotMatch(source, /scheduleRefreshTerminal\('done'\);\s*\n\s*triggerOverviewTrackShimmer\(\);\s*\n\s*\}\s*else \{[\s\S]{0,80}triggerOverviewTrackShimmer/,
-    '失败态绝不触发扫光');
 });
 
 test('v0.9.1 模块二 / C: 原始 i18n 键泄漏修复，session.ov.cacheHitLabel 与 costLabel 词条齐全', () => {

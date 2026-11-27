@@ -341,19 +341,18 @@ test('ELV-91 4: 防造假护栏（极小分母不造速度、缺指标不补造 
   }
 });
 
-test('ELV-91 5: UI 面板三阶段展示、闪电颜色联动、最新卡片/时间线 E 评分及规则版本号接入', async () => {
+test('ELV-91 5: UI 面板三阶段展示、闪电颜色联动及核心测速 KPI 指标更新', async () => {
   const h = createSpeedUiHarness();
   try {
     // 1. 阶段一等待：动态变色及闪电同步（测试沙箱模拟等待状态）
     h.api.setSpeedEvaluationForTest({ phase: 'waiting', elapsedSec: 360 });
     let sp = h.api.getSpeedPanelStateForTest();
-    assert.equal(sp.badgeColor, '#DC2626');
     assert.equal(sp.boltColor, '#DC2626');
     assert.equal(sp.summaryBoltColor, '#DC2626');
-    assert.match(sp.badgeText, /极度漫长/);
-    assert.match(sp.subLabel, /首字未达/);
+    assert.match(sp.lastEval.badge.text, /极度漫长/);
+    assert.match(sp.lastEval.subLabel, /首字未达/);
 
-    // 2. 阶段三完成：原截图场景 E=11.6 F 级 + 展开拆解核对规则版本
+    // 2. 阶段三完成：原截图场景 E=11.6 F 级 + 核心 KPI 数值校验
     h.api.setSpeedEvaluationForTest({
       phase: 'final',
       ttftSec: 138.65,
@@ -362,39 +361,17 @@ test('ELV-91 5: UI 面板三阶段展示、闪电颜色联动、最新卡片/时
       streamSpeed: 129.6,
       overallTps: 3.0,
       outputTokens: 433
-    }, { openBreakdown: true });
+    });
     sp = h.api.getSpeedPanelStateForTest();
-    assert.match(sp.badgeText, /11\.6 分 · F/);
-    assert.equal(sp.badgeColor, '#DC2626');
+    assert.match(sp.lastEval.badge.text, /11\.6 分 · F/);
     assert.equal(sp.boltColor, '#DC2626');
     assert.equal(sp.speedVal, '129.6 tok/s');
     assert.equal(sp.ttftVal, '2 分 19 秒');
     assert.equal(sp.durationVal, '2 分 22 秒');
-    assert.match(sp.takeaway, /整体均速 3 tok\/s/);
-    const gridChildren = h.elements.get('speed-breakdown-grid').children;
-    assert.ok(gridChildren.some(c => /综合效率评分/.test(c.children[0].textContent)));
-    assert.ok(gridChildren.every(c => !/elv91-v1|ELV-91/i.test(c.children[0].textContent)), '用户可见面板不得暴露内部规则编号或 Linear 编号');
-
-    // 3. 同一记录同步进入最新调用卡片与时间线且字段统一（清除 override）
-    h.api.setSpeedEvaluationForTest(null, { openBreakdown: false });
-    h.api.setSessionCallsForTest([{
-      callId: 'elv91-call-1',
-      model: 'gemini-4-carbon',
-      modelLabel: 'Orchestrator (Carbon)',
-      inputTokens: 1000,
-      cacheReadTokens: 0,
-      outputTokens: 433,
-      ttftSec: 138.65,
-      streamingSec: 3.34,
-      durationSec: 141.99,
-      status: 'final',
-      timestamp: 1700000000000
-    }], { replace: true });
-
-    const cardScore = h.elements.get('latest-call-score-inline');
-    assert.equal(cardScore.hidden, false);
-    // 此处传入了 inputTokens: 1000（参与 N_work 体量加权），独立计算结果精确为 13.4 分 · F
-    assert.match(cardScore.textContent, /13\.4分 · F/);
+    assert.match(sp.lastEval.comment, /129\.6 tok\/s/);
+    const tplSrc = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
+    assert.doesNotMatch(tplSrc, /id="speed-badge"/, '评分徽标已移除');
+    assert.doesNotMatch(tplSrc, /id="speed-breakdown-grid"/, '详细诊断拆解区已移除');
   } finally {
     h.api.dispose();
   }
@@ -473,17 +450,14 @@ test('ELV-91 7: 短窗口样本统一显示短样本（349 tok / 4.19s / 3.89s /
       totalDurationSec: 4.19,
       streamSpeed: 1150.2,
       overallTps: 83.3
-    }, { openBreakdown: true });
+    });
 
     const sp = h.api.getSpeedPanelStateForTest();
     assert.equal(h.elements.get('speed-amount').textContent, '短样本');
     assert.equal(h.elements.get('overflow-speed-val').textContent, '短样本');
     assert.equal(sp.speedVal, '短样本');
-    assert.match(sp.badgeText, /流式过短/);
-    assert.doesNotMatch(sp.badgeText, /瞬时爆发|极快/);
-    const cells = h.elements.get('speed-breakdown-grid').children.map(c => `${c.children[0].textContent}=>${c.children[1].textContent}`);
-    assert.ok(cells.some(s => /短窗口估算/.test(s) && /1150\.2 tok\/s/.test(s)));
-    assert.ok(cells.some(s => /整体平均速率/.test(s) && /83\.3 tok\/s/.test(s)));
+    assert.match(sp.lastEval.badge.text, /流式过短/);
+    assert.doesNotMatch(sp.lastEval.badge.text, /瞬时爆发|极快/);
   } finally {
     h.api.dispose();
   }
@@ -625,7 +599,6 @@ test('ELV-91 9 (PR #63): 当前会话平均生成速度聚合、顶栏均速显�
         status: 'final'
       }
     });
-    h.elements.get('btn-ctx-timing-diag-toggle').click();
 
     const sp = h.api.getSpeedPanelStateForTest();
     // 顶栏显示会话均速 (133.3 tok/s)，功能栏分别展示均速 (133.3 tok/s) 与最新流式速度 (150 tok/s)
@@ -634,9 +607,6 @@ test('ELV-91 9 (PR #63): 当前会话平均生成速度聚合、顶栏均速显�
     assert.equal(sp.speedAvgVal, '133.3 tok/s');
     assert.equal(sp.speedVal, '150 tok/s');
     assert.match(h.elements.get('badge-speed').title, /133\.3 tok\/s/);
-    assert.match(sp.takeaway, /133\.3 tok\/s/);
-    const breakdownRows = h.elements.get('speed-breakdown-grid').children.map(c => `${c.children[0].textContent}=>${c.children[1].textContent}`);
-    assert.ok(breakdownRows.some(r => /当前会话平均速度=>133\.3 tok\/s/.test(r)));
   } finally {
     h.api.dispose();
   }
@@ -675,11 +645,13 @@ test('Issue #56 & 短样本: 远程对话明确提示无法测速并停转圈，
   assert.equal(sparse.isSampleSparse, true);
 });
 
-test('Phase 3 (图 5): 移除拆解冗余按钮、保留诊断评分、requestedModel/占位符/回退差异与 <0.2s 小数速率统一、排队 TTFT 状态机', async () => {
+test('Phase 3 (图 5): 精简耗时诊断冗余区、requestedModel/占位符/回退差异与 <0.2s 小数速率统一、排队 TTFT 状态机', async () => {
   const tpl = fs.readFileSync(path.join(__dirname, 'src/renderer/template.html'), 'utf8');
   assert.doesNotMatch(tpl, /id="btn-speed-breakdown-toggle"/, '冗余拆解按钮 #btn-speed-breakdown-toggle 必须移除');
-  assert.match(tpl, /id="btn-ctx-timing-diag-toggle"/, '左侧诊断评分切换按钮必须保留');
-  assert.match(tpl, /id="speed-breakdown-grid"/, '诊断拆解网格容器必须保留');
+  assert.doesNotMatch(tpl, /id="btn-ctx-timing-diag-toggle"/, '诊断折叠切换按钮已移除');
+  assert.doesNotMatch(tpl, /id="speed-breakdown-grid"/, '诊断拆解网格容器已移除');
+  assert.match(tpl, /id="speed-avg-val"/, '核心测速 KPI 必须保留');
+  assert.match(tpl, /id="speed-val"/, '本轮纯流式 KPI 必须保留');
 
   // 1. requestedModel 全链路：MODEL_PLACEHOLDER_* 映射 + 回退路由差异保留
   const cfgList = [

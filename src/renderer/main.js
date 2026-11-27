@@ -140,7 +140,7 @@
     buildContextTrendSeries
   } = (globalThis.__AGContextMeterCore || {});
   const VALID_DOCK_POSITIONS = ['flow', 'compact', 'aux', 'page'];
-  const VALID_QUOTA_WINDOW_MODES = ['auto', '5h', 'weekly', 'both'];
+  const VALID_QUOTA_WINDOW_MODES = ['both'];
   const VALID_QUICK_MENU_STYLES = ['topbar', 'bottombar', 'classic'];
   const RADIAL_STAGGER_MS = 34;
   const RADIAL_R_REST_180 = 92;
@@ -162,7 +162,7 @@
 
   function normalizeDefaultViewPrefs(raw, fallbackHeatView = null) {
     const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    const validHeat = new Set(['daily', 'weekly', 'monthly', 'yearly', 'cum']);
+    const validHeat = new Set(['daily', 'weekly', 'monthly']);
     const fbHeat = (typeof fallbackHeatView === 'string' && validHeat.has(fallbackHeatView))
       ? fallbackHeatView
       : DEFAULT_VIEW_PREFS_FALLBACK.heatView;
@@ -259,12 +259,7 @@
   })();
   const auxSavedPanelScrolls = new Map();
   let auxHiddenHostNodes = new Set();
-  let quotaBadgeWindowMode = (() => {
-    try {
-      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_quota_badge_window_mode') : null;
-      return VALID_QUOTA_WINDOW_MODES.includes(saved) ? saved : 'auto';
-    } catch { return 'auto'; }
-  })();
+  let quotaBadgeWindowMode = 'both';
   // 旧单选仅作为迁移输入保留，运行期真实状态由顶栏/底栏两个独立布尔开关承载
   let legacyQuickMenuStyle = (() => {
     try {
@@ -596,7 +591,7 @@
     route: null, count: 0, latest: null, requestAt: 0, requestError: '',
     requestBusy: false, requestNext: 0, scanBusy: false, scanNext: 0,
     scanError: '', scan: null, generation: 0, controllers: new Set(),
-    disposed: false, layoutMode: 'wide', tooltipOpen: false,
+    disposed: false, layoutMode: 'wide',
     callsHydrated: false, syncedFinalMap: new Map(), pendingFinalCalls: new Map(),
     quarantinedOversizeMap: new Map(), flushFinalsBusy: false, pendingFlushForceSync: false,
     nextFlushRetryAt: 0, nextOversizeRetryAt: 0,
@@ -618,7 +613,6 @@
     timingDiagExpanded: false, trendCompressAll: false, trendLatencyOverlay: false,
     inspectorViewMode: 'tree', inspectorSearchQuery: '', inspectorSortBy: 'size',
     inspectorAsstSubFilter: 'all', inspectorPreviewMode: 'raw',
-    csiSelectedDate: null, csiWorkspaceFilter: 'all', csiSearchQuery: '', csiSortBy: 'recent',
     forcedPanelWidthForTest: null,
     radialMenuOpen: false, radialClosing: false, radialAnchorMode: 'topbar', radialCloseTimer: null, radialAlignTimer: null,
     lastTimelineFetchAt: 0, lastTimelineCallSig: '', callRenderTimer: null,
@@ -1789,7 +1783,6 @@
         if (typeof clearBadgeLongPress === 'function') clearBadgeLongPress();
         if (typeof cancelClosePanelPicker === 'function') cancelClosePanelPicker();
         if (typeof closeRadialMenu === 'function') closeRadialMenu(true);
-        state.tooltipOpen = false;
         for (const id of ['panel', 'panel-tokens', 'panel-quota', 'overflow-menu', 'ctx-radial-layer', 'token-five-line-card', 'dock-aux-context-bar', 'composer-status-bar']) {
           const node = el(id);
           if (node) {
@@ -1800,8 +1793,6 @@
             }
           }
         }
-        const tip = el('context-tooltip');
-        if (tip) tip.setAttribute('data-visible', 'false');
         const upPop = el('update-popover');
         if (upPop && upPop.style) upPop.style.display = 'none';
         if (typeof hidePopover === 'function') hidePopover();
@@ -3421,7 +3412,6 @@
     const avail = measureAvailableWidth(forceMeasure);
     const nextMode = computeNextLayoutMode(avail, state.layoutMode);
     applyLayoutMode(nextMode);
-    if (state.tooltipOpen) positionContextTooltip();
     if (isAnyPanelOpen() || !el('overflow-menu')?.hidden) positionFloatingPanels();
   }
 
@@ -3436,67 +3426,6 @@
     } else {
       ensureHostDocked();
     }
-  }
-
-  // 定位上下文悬停气泡：空间足够时优先在圆环上方，顶部空间不足时自动翻转至下方，左右防裁切
-  function positionContextTooltip() {
-    const tip = el('context-tooltip');
-    const badge = el('badge');
-    if (!tip || !badge || !badge.getBoundingClientRect) return;
-    try {
-      const bRect = badge.getBoundingClientRect();
-      if (bRect.width === 0 && bRect.height === 0) return;
-      const tRect = tip.getBoundingClientRect ? tip.getBoundingClientRect() : { width: 190, height: 66 };
-      const tipW = tRect.width || 190;
-      const tipH = tRect.height || 66;
-      const vw = (typeof window !== 'undefined' && window.innerWidth) || 1280;
-      const vh = (typeof window !== 'undefined' && window.innerHeight) || 800;
-      const gap = 7;
-
-      const spaceAbove = bRect.top;
-      const spaceBelow = vh - bRect.bottom;
-      let top;
-      if (spaceAbove >= tipH + gap + 6 || spaceAbove > spaceBelow) {
-        top = bRect.top - tipH - gap;
-        tip.setAttribute('data-placement', 'top');
-      } else {
-        top = bRect.bottom + gap;
-        tip.setAttribute('data-placement', 'bottom');
-      }
-      top = snapToDevicePixel(Math.max(6, Math.min(vh - tipH - 6, top)));
-
-      let left = bRect.left + bRect.width / 2 - tipW / 2;
-      const om = el('overflow-menu');
-      if (om && !om.hidden && typeof om.getBoundingClientRect === 'function') {
-        const omRect = om.getBoundingClientRect();
-        if (omRect && omRect.width > 0 && omRect.left - tipW - 8 >= 8) {
-          left = omRect.left - tipW - 8;
-          if (Number.isFinite(omRect.top) && omRect.top > 0) {
-            top = snapToDevicePixel(Math.max(6, Math.min(vh - tipH - 6, omRect.top)));
-          }
-        }
-      }
-      left = snapToDevicePixel(Math.max(8, Math.min(vw - tipW - 8, left)));
-
-      tip.style.top = `${top}px`;
-      tip.style.left = `${left}px`;
-    } catch { }
-  }
-
-  function showContextTooltip() {
-    if (enforceMarketplaceAvoidance()) return;
-    const tip = el('context-tooltip');
-    if (!tip || isAnyPanelOpen()) return;
-    state.tooltipOpen = true;
-    tip.setAttribute('data-visible', 'true');
-    positionContextTooltip();
-  }
-
-  function hideContextTooltip() {
-    const tip = el('context-tooltip');
-    if (!tip) return;
-    state.tooltipOpen = false;
-    tip.setAttribute('data-visible', 'false');
   }
 
   let elevatedStackAncestor = null;
@@ -3806,7 +3735,6 @@
 
   const onWindowResize = () => {
     updateResponsiveLayout(true);
-    try { syncCumResponsiveNarrowState(); } catch { }
   };
   const handleDpiOrZoomChange = () => {
     try {
@@ -3820,7 +3748,6 @@
       if (upPop && upPop.style.display === 'block') {
         positionUpdatePopover();
       }
-      if (state.tooltipOpen) positionContextTooltip();
     } catch { }
   };
   let removeDpiWatcher = null;
@@ -3950,7 +3877,6 @@
     }
 
     if (target === 'tokens') {
-      hideContextTooltip();
       pContext.hidden = true;
       if (pQuota) pQuota.hidden = true;
       bContext.setAttribute('aria-expanded', 'false');
@@ -3968,7 +3894,6 @@
         void syncTokenHistoryFromHost(false);
       }
     } else if (target === 'quota') {
-      hideContextTooltip();
       pContext.hidden = true;
       pTokens.hidden = true;
       bContext.setAttribute('aria-expanded', 'false');
@@ -3981,7 +3906,6 @@
       if (typeof renderQuotaBoard === 'function') renderQuotaBoard();
       if (typeof maybeRefreshQuotaOnOpen === 'function') void maybeRefreshQuotaOnOpen();
     } else if (target === 'context') {
-      hideContextTooltip();
       pTokens.hidden = true;
       if (pQuota) pQuota.hidden = true;
       bContext.setAttribute('aria-expanded', String(activeContextAnchorId === 'badge'));
@@ -4009,8 +3933,7 @@
         state.ctxAutoExpandedAuxRoute = state.route;
       }
       if (typeof syncContextPanelContainerWidthTier === 'function') syncContextPanelContainerWidthTier();
-      if (activeContextTab === 'session' && !isContextSettingsView && typeof renderContextTrendCard === 'function') {
-        renderContextTrendCard();
+      if (activeContextTab === 'session' && !isContextSettingsView) {
         if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
         if (state.historyDrawerOpen && typeof renderSessionTimeline === 'function') renderSessionTimeline();
         if (state.route && !state.sessionTimeline && !state.timelineLoading && typeof fetchSessionTimeline === 'function') {
@@ -4698,7 +4621,6 @@
     }
     state.radialClosing = false;
     suppressFocusPickerUntil = Date.now() + 450;
-    hideContextTooltip();
     closePanelPicker();
     syncHostStackingElevation(true);
     hideUpdatePopover();
@@ -5168,11 +5090,6 @@
       }
     }
   });
-  el('quota-mode-segmented')?.addEventListener('click', e => {
-    const btn = e.target?.closest?.('[data-quota-window-mode]');
-    const mode = btn?.getAttribute?.('data-quota-window-mode');
-    if (mode) setQuotaBadgeWindowMode(mode, { persist: true });
-  });
   const onVersionBadgeActivate = () => {
     openContextSettings?.({ scrollToUpdate: true });
   };
@@ -5241,24 +5158,23 @@
     return String(n);
   }
 
-  // 数据源切换（全部 / 桌面 / CLI）
+  // 数据源切换（全部 / 桌面端）
   let activeTokenSource = 'all';
   function switchTokenSource(src) {
-    activeTokenSource = src;
-    try { localStorage?.setItem('ag_token_source_v1', src); } catch { }
-    if (typeof resetCumSelectionState === 'function') resetCumSelectionState();
-    setPillActive(el('src-tab-all'), src === 'all');
-    setPillActive(el('src-tab-desktop'), src === 'desktop');
-    setPillActive(el('src-tab-cli'), src === 'cli');
+    const nextSrc = src === 'desktop' ? 'desktop' : 'all';
+    activeTokenSource = nextSrc;
+    try { localStorage?.setItem('ag_token_source_v1', nextSrc); } catch { }
+    setPillActive(el('src-tab-all'), nextSrc === 'all');
+    setPillActive(el('src-tab-desktop'), nextSrc === 'desktop');
 
     if (ANTIGRAVITY_TOKEN_DATA.rawPayload) {
       applyTokenHistoryPayload(ANTIGRAVITY_TOKEN_DATA.rawPayload, { renderTokenSubview: true });
     } else {
       const bySrc = ANTIGRAVITY_TOKEN_DATA.dailyMapBySource || {};
-      const srcMap = bySrc[src] || bySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyMap;
+      const srcMap = bySrc[nextSrc] || bySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyMap;
       ANTIGRAVITY_TOKEN_DATA.dailyMap = srcMap;
       const mBySrc = ANTIGRAVITY_TOKEN_DATA.dailyModelMapBySource || {};
-      ANTIGRAVITY_TOKEN_DATA.dailyModelMap = mBySrc[src] || mBySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyModelMap || {};
+      ANTIGRAVITY_TOKEN_DATA.dailyModelMap = mBySrc[nextSrc] || mBySrc.all || ANTIGRAVITY_TOKEN_DATA.dailyModelMap || {};
       renderActiveHeatView(true);
       renderActiveCostEstimateView();
       renderModelUsageView();
@@ -5269,7 +5185,6 @@
   }
   el('src-tab-all')?.addEventListener('click', () => switchTokenSource('all'));
   el('src-tab-desktop')?.addEventListener('click', () => switchTokenSource('desktop'));
-  el('src-tab-cli')?.addEventListener('click', () => switchTokenSource('cli'));
 
   // 视图切换（Token 统计 / API 等值估算）
   activeTokenView = 'tokens';
@@ -7231,47 +7146,23 @@
     renderModelUsageView();
   });
 
-  function syncQuotaWindowModeUi() {
-    const seg = el('quota-mode-segmented');
-    if (seg) {
-      for (const btn of Array.from(seg.children || [])) {
-        const mode = btn.getAttribute?.('data-quota-window-mode');
-        const active = mode === quotaBadgeWindowMode;
-        btn.classList?.toggle?.('active', active);
-        btn.setAttribute?.('aria-pressed', active ? 'true' : 'false');
-      }
-    }
-  }
-
-  function setQuotaBadgeWindowMode(mode, opts = {}) {
-    const next = VALID_QUOTA_WINDOW_MODES.includes(mode) ? mode : 'auto';
-    quotaBadgeWindowMode = next;
+  function setQuotaBadgeWindowMode(_mode, opts = {}) {
+    quotaBadgeWindowMode = 'both';
     try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem('ag_quota_badge_window_mode', next);
+      if (typeof localStorage !== 'undefined') localStorage.setItem('ag_quota_badge_window_mode', 'both');
     } catch { }
-    syncQuotaWindowModeUi();
     if (typeof renderQuotaBoard === 'function') {
       renderQuotaBoard(Date.now(), { animate: false });
     }
     if (opts.persist !== false && (typeof window?.contextMeterAPI?.saveSettings === 'function' || hasLiveHttpBridge())) {
-      void saveSettingsPayloadBridge({ quotaBadgeWindowMode: next });
+      void saveSettingsPayloadBridge({ quotaBadgeWindowMode: 'both' });
     }
     return quotaBadgeWindowMode;
   }
 
-  function cycleQuotaBadgeWindowMode() {
-    const idx = VALID_QUOTA_WINDOW_MODES.indexOf(quotaBadgeWindowMode);
-    const next = VALID_QUOTA_WINDOW_MODES[(idx + 1) % VALID_QUOTA_WINDOW_MODES.length];
-    return setQuotaBadgeWindowMode(next, { persist: true });
-  }
-
   el('badge-quota')?.addEventListener('click', e => {
-    if (e?.altKey || e?.detail === 0) {
-      e?.preventDefault?.();
-      toggleQuota('badge-quota');
-      return;
-    }
-    cycleQuotaBadgeWindowMode();
+    e?.preventDefault?.();
+    toggleQuota('badge-quota');
   });
   let badgeLongPressTimer = null;
   let badgeLongPressTriggered = false;
@@ -7310,7 +7201,6 @@
   if (overflowMenuEl) {
     overflowMenuEl.addEventListener('mouseenter', () => {
       cancelClosePanelPicker();
-      hideContextTooltip();
     });
     overflowMenuEl.addEventListener('mouseleave', () => scheduleClosePanelPicker());
     overflowMenuEl.addEventListener('focusin', () => cancelClosePanelPicker());
@@ -7331,17 +7221,15 @@
     });
   }
 
-  for (const pickerTriggerId of ['badge-quota', 'badge-overflow', 'badge-dock-wake']) {
+  for (const pickerTriggerId of ['badge-overflow', 'badge-dock-wake']) {
     const triggerEl = el(pickerTriggerId);
     if (!triggerEl) continue;
     triggerEl.addEventListener('mouseenter', () => {
-      hideContextTooltip();
       openPanelPicker(pickerTriggerId, { viaHover: true });
     });
     triggerEl.addEventListener('mouseleave', () => scheduleClosePanelPicker());
     triggerEl.addEventListener('focus', () => {
       if (!canOpenPickerOnFocus(triggerEl)) return;
-      hideContextTooltip();
       openPanelPicker(pickerTriggerId);
     });
     triggerEl.addEventListener('blur', () => scheduleClosePanelPicker(120));
@@ -7349,11 +7237,6 @@
   el('close').addEventListener('click', () => showPanel('none'));
   el('close-tokens')?.addEventListener('click', () => showPanel('none'));
   el('close-quota')?.addEventListener('click', () => showPanel('none'));
-  el('badge-quota')?.addEventListener('contextmenu', e => {
-    e.preventDefault();
-    e.stopPropagation();
-    toggleQuota('badge-quota');
-  });
 
   // 输入框紧凑状态条 (Composer Status Bar) 交互事件：四组全部恢复交互、点击首帧直达（二次点击关闭）与顶层居中悬停缩略卡
   const csbSpeedBtn = el('csb-group-speed');
@@ -7690,38 +7573,6 @@
   for (const upEvt of ['pointerup', 'pointercancel', 'mouseleave']) {
     el('badge').addEventListener(upEvt, clearBadgeLongPress);
   }
-  el('badge').addEventListener('mouseenter', () => {
-    if (enforceMarketplaceAvoidance()) return;
-    if (state.radialMenuOpen || state.radialClosing) return;
-    if (radialTopbarEnabled) {
-      if (!isAnyPanelOpen()) showContextTooltip();
-      return;
-    }
-    openPanelPicker('badge', { viaHover: true });
-    if (!isAnyPanelOpen()) {
-      showContextTooltip();
-    }
-  });
-  el('badge').addEventListener('mouseleave', () => {
-    hideContextTooltip();
-    scheduleClosePanelPicker();
-  });
-  el('badge').addEventListener('focus', () => {
-    if (enforceMarketplaceAvoidance()) return;
-    if (state.radialMenuOpen || state.radialClosing) return;
-    if (Date.now() < suppressFocusPickerUntil) return;
-    if (radialTopbarEnabled) {
-      if (!isAnyPanelOpen()) showContextTooltip();
-      return;
-    }
-    if (!canOpenPickerOnFocus(el('badge'))) return;
-    openPanelPicker('badge');
-    if (!isAnyPanelOpen()) showContextTooltip();
-  });
-  el('badge').addEventListener('blur', () => {
-    hideContextTooltip();
-    scheduleClosePanelPicker(120);
-  });
 
   el('theme-toggle')?.addEventListener('click', cycleTheme);
   el('theme-toggle-tokens')?.addEventListener('click', cycleTheme);
@@ -10312,10 +10163,6 @@
       renderHeatmapWeekly();
     } else if (activeHeatView === 'monthly') {
       renderHeatmapMonthly();
-    } else if (activeHeatView === 'yearly') {
-      renderHeatmapYearly();
-    } else if (activeHeatView === 'cum') {
-      renderHeatmapCum();
     } else {
       renderHeatmapGrid(forceRebuild);
     }
@@ -10324,10 +10171,10 @@
   }
 
   function switchHeatView(view, save = true) {
-    if (!['daily', 'weekly', 'monthly', 'yearly', 'cum'].includes(view)) view = 'daily';
+    if (!['daily', 'weekly', 'monthly'].includes(view)) view = 'daily';
     activeHeatView = view;
 
-    const views = ['daily', 'weekly', 'monthly', 'yearly', 'cum'];
+    const views = ['daily', 'weekly', 'monthly'];
     views.forEach(v => {
       const tabBtn = el(`h-tab-${v}`);
       const box = el(`h-${v}-box`);
@@ -10346,14 +10193,12 @@
       }
       if (box) {
         if (isActive) {
-          box.style.display = (v === 'weekly' || v === 'monthly' || v === 'yearly') ? 'flex' : 'block';
+          box.style.display = (v === 'weekly' || v === 'monthly') ? 'flex' : 'block';
         } else {
           box.style.display = 'none';
         }
       }
     });
-
-    setClassFlag(el('h-scroll-box'), 'is-cum-active', view === 'cum');
 
     hidePopover();
     renderActiveHeatView(true);
@@ -10364,13 +10209,13 @@
     }
   }
 
-  ['daily', 'weekly', 'monthly', 'yearly', 'cum'].forEach(v => {
+  ['daily', 'weekly', 'monthly'].forEach(v => {
     el(`h-tab-${v}`)?.addEventListener('click', () => switchHeatView(v));
   });
 
   const tabsBarEl = el('heat-tabs-bar');
   tabsBarEl?.addEventListener('keydown', e => {
-    const views = ['daily', 'weekly', 'monthly', 'yearly', 'cum'];
+    const views = ['daily', 'weekly', 'monthly'];
     const curIdx = views.indexOf(activeHeatView);
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
@@ -10388,52 +10233,9 @@
   // 初始化默认热力图视图状态与药丸滑块
   switchHeatView('daily', false);
 
-  /**
-   * 仅在累计页可见宽度跨过 460px 窄窗阈值时重绘，自动切换 .is-narrow
-   */
-  function syncCumResponsiveNarrowState() {
-    if (state.disposed || activeHeatView !== 'cum') return false;
-    const cumBox = el('h-cum-box');
-    const scrollBox = el('h-scroll-box') || cumBox?.parentElement;
-    const panelTokens = el('panel-tokens');
-    const rect = scrollBox && typeof scrollBox.getBoundingClientRect === 'function' ? scrollBox.getBoundingClientRect() : null;
-    const panelRect = panelTokens && typeof panelTokens.getBoundingClientRect === 'function' ? panelTokens.getBoundingClientRect() : null;
-    let width = (rect && rect.width > 120) ? rect.width : 0;
-    if (!width && panelRect && panelRect.width > 120) {
-      width = Math.max(121, panelRect.width - 56);
-    }
-    if (!width) return false;
-    const nextNarrow = width < 460;
-    const cumRoot = cumBox?.querySelector?.('.cum-root') || (cumBox?.children?.[0] || null);
-    if (!cumRoot) return false;
-    const curNarrow = hasClass(cumRoot, 'is-narrow');
-    if (curNarrow === nextNarrow) return false;
-    renderActiveHeatView(true);
-    return true;
-  }
-
-  let panelTokensResizeObserver = null;
-  if (typeof ResizeObserver === 'function') {
-    const pTokensObsTarget = el('panel-tokens');
-    const hScrollObsTarget = el('h-scroll-box');
-    if (pTokensObsTarget) {
-      panelTokensResizeObserver = new ResizeObserver(() => {
-        syncCumResponsiveNarrowState();
-      });
-      panelTokensResizeObserver.observe(pTokensObsTarget);
-      if (hScrollObsTarget) panelTokensResizeObserver.observe(hScrollObsTarget);
-      earlyDisposeHooks.push(() => {
-        try { panelTokensResizeObserver?.disconnect?.(); } catch { }
-        panelTokensResizeObserver = null;
-      });
-    }
-  }
-
   el('h-page-prev')?.addEventListener('click', () => {
     if (activeHeatView === 'monthly') {
       heatMonthOffset -= 1;
-    } else if (activeHeatView === 'yearly') {
-      heatYearOffset -= 1;
     } else {
       heatPageOffset -= 1;
     }
@@ -10442,8 +10244,6 @@
   el('h-page-next')?.addEventListener('click', () => {
     if (activeHeatView === 'monthly') {
       if (heatMonthOffset < 0) heatMonthOffset += 1;
-    } else if (activeHeatView === 'yearly') {
-      if (heatYearOffset < 0) heatYearOffset += 1;
     } else {
       if (heatPageOffset < 0) heatPageOffset += 1;
     }
@@ -10498,7 +10298,6 @@
         toggle(false);
         syncHostStackingElevation(false);
       }
-      hideContextTooltip();
       closePanelPicker();
       closeRadialMenu(false);
       return;
@@ -10533,10 +10332,6 @@
         }
         return;
       }
-      if (activeHeatView === 'cum' && typeof hasActiveCumLock === 'function' && hasActiveCumLock()) {
-        if (typeof clearCumLockAndRefresh === 'function') clearCumLockAndRefresh();
-        return;
-      }
       const om = el('overflow-menu');
       if (om && !om.hidden) {
         const returnTrigger = el(activePickerAnchorId || 'badge-overflow') || el('badge-overflow');
@@ -10546,7 +10341,6 @@
         return;
       }
       toggle(false);
-      hideContextTooltip();
       closePanelPicker();
       syncHostStackingElevation(false);
       if (isFocusInsidePlugin()) el('badge')?.focus?.();
@@ -10717,8 +10511,6 @@
       canNext = heatPageOffset < 0;
     }
 
-    const firstBadge = el('first-use-badge');
-    if (firstBadge) firstBadge.textContent = firstStr ? t('tokens.firstUse', { date: formatZhYmd(firstStr) }) : t('tokens.firstUseNone');
     const rangeEl = el('h-win-range');
     const prevBtn = el('h-page-prev');
     const nextBtn = el('h-page-next');
@@ -10734,15 +10526,6 @@
       canPrev = targetMonthKey > firstMonthKey;
       canNext = heatMonthOffset < 0;
       if (rangeEl) rangeEl.textContent = t('tokens.range.month', { y: targetY, m: targetM + 1 });
-    } else if (activeHeatView === 'yearly') {
-      const thisY = today.getFullYear();
-      const targetY = thisY + heatYearOffset;
-      const firstY = firstDate.getFullYear();
-      canPrev = targetY > firstY;
-      canNext = heatYearOffset < 0;
-      if (rangeEl) {
-        rangeEl.textContent = (targetY === thisY) ? t('tokens.range.yearToToday', { y: targetY }) : t('tokens.range.year', { y: targetY });
-      }
     } else {
       if (rangeEl) rangeEl.textContent = `${formatDotYmd(winStart)} – ${formatDotYmd(winEnd)}`;
     }
@@ -10954,8 +10737,6 @@
     const tTodaySub = el('t-today-sub');
     const tMonthVal = el('t-month-val');
     const tMonthSub = el('t-month-sub');
-    const tYearVal = el('t-year-val');
-    const tYearSub = el('t-year-sub');
 
     if (tTotalVal) tTotalVal.textContent = fmtCardM(totalTokens);
     if (tTotalSub) tTotalSub.textContent = `${totalTokens.toLocaleString('en-US')} Tokens`;
@@ -10963,8 +10744,6 @@
     if (tTodaySub) tTodaySub.textContent = t('tokens.card.todaySub', { n: convCount });
     if (tMonthVal) tMonthVal.textContent = fmtCardM(monthTokens);
     if (tMonthSub) tMonthSub.textContent = t('tokens.card.monthSub', { val: fmtCardM(avgMonth) });
-    if (tYearVal) tYearVal.textContent = fmtCardM(yearTokens);
-    if (tYearSub) tYearSub.textContent = t('tokens.card.yearSub', { n: totalDays });
 
     const cs = sum.cacheReadStats || {
       cacheStatus: (sum.totalInputTokens > 0 || sum.totalCacheTokens > 0) ? 'hit' : 'missing',
@@ -10983,7 +10762,6 @@
     const tcbOut = el('tcb-output-val');
     const tcbRatio = el('tcb-ratio-val');
     const tcbRatioFill = el('tcb-ratio-bar-fill');
-    const tcbNote = el('tcb-note');
     const unknownText = t('tokens.cache.unknown');
     if (tcbInp) tcbInp.textContent = cs.cacheStatus === 'missing' ? unknownText : fmtCardM(cs.totalUncachedInput);
     if (tcbCache) tcbCache.textContent = cs.cacheStatus === 'missing' ? unknownText : fmtCardM(cs.totalCacheRead);
@@ -11000,43 +10778,22 @@
         : Math.max(0, Math.min(100, Number(cs.cacheReadPct) || 0));
       tcbRatioFill.style.width = `${pctNum.toFixed(1)}%`;
     }
-    if (tcbNote) {
-      tcbNote.hidden = false;
-      if (cs.cacheStatus === 'missing') {
-        tcbNote.textContent = t('tokens.cache.missingNote');
-      } else if (cs.cacheStatus === 'zero_input') {
-        tcbNote.textContent = t('tokens.cache.zeroInputNote');
-      } else if (cs.missingCount > 0) {
-        tcbNote.textContent = t('tokens.cache.partialNote', { n: cs.missingCount });
-      } else {
-        tcbNote.textContent = t('tokens.cache.weightedNote');
-      }
-    }
 
     // 聚合全周期各区间预估费用
     const allDateKeys = Object.keys(ANTIGRAVITY_TOKEN_DATA.dailyMap || {});
     const nowYmd = todayStr;
     const thisMonthPrefix = nowYmd.slice(0, 7);
-    const thisYearPrefix = nowYmd.slice(0, 4);
 
     const todayCostInfo = getDailyModelCost(ANTIGRAVITY_TOKEN_DATA.dailyMap[nowYmd], nowYmd, activeCostModel, { mode: activeCostMode });
-    const todayCostCny = convertToCNY(todayCostInfo.costUSD, 'USD');
 
     const totalCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, allDateKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
-    const totalCostCny = convertToCNY(totalCostAgg.totalCostUSD, 'USD');
 
     const monthKeys = allDateKeys.filter(k => k.startsWith(thisMonthPrefix) && k <= nowYmd);
     const monthCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, monthKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
-    const monthCostCny = convertToCNY(monthCostAgg.totalCostUSD, 'USD');
-
-    const yearKeys = allDateKeys.filter(k => k.startsWith(thisYearPrefix) && k <= nowYmd);
-    const yearCostAgg = calculateIntervalCost(ANTIGRAVITY_TOKEN_DATA.dailyMap, yearKeys, activeCostModel, { mode: activeCostMode, todayStr: nowYmd });
-    const yearCostCny = convertToCNY(yearCostAgg.totalCostUSD, 'USD');
 
     const tTotalCost = el('t-total-cost');
     const tTodayCost = el('t-today-cost');
     const tMonthCost = el('t-month-cost');
-    const tYearCost = el('t-year-cost');
 
     if (tTotalCost) {
       tTotalCost.textContent = `${formatUsdMetricDisplay(totalCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: totalCostAgg.dailyAverageUSD.toFixed(2) })}`;
@@ -11050,10 +10807,6 @@
       tMonthCost.textContent = `${formatUsdMetricDisplay(monthCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: monthCostAgg.dailyAverageUSD.toFixed(2) })}`;
       tMonthCost.title = formatUsdMetricTooltip(monthCostAgg.totalCostUSD);
     }
-    if (tYearCost) {
-      tYearCost.textContent = `${formatUsdMetricDisplay(yearCostAgg.totalCostUSD)}${t('tokens.dailyAvg', { val: yearCostAgg.dailyAverageUSD.toFixed(2) })}`;
-      tYearCost.title = formatUsdMetricTooltip(yearCostAgg.totalCostUSD);
-    }
 
     // 规范化已完整保留输入/缓存/输出分类，执行费用视图渲染
     renderActiveCostEstimateView();
@@ -11062,7 +10815,6 @@
 
     computeTimelineWindow();
     if (tokenPanelVisible && activeTokenView === 'tokens') renderActiveHeatView();
-    if (typeof renderCrossSessionInsightsSection === 'function') renderCrossSessionInsightsSection();
     if (tokenPanelVisible && activeTokenView === 'requests') {
       renderRequestsLiveView({ force: true });
     }
@@ -11153,12 +10905,11 @@
       switchHeatView(prefs.heatView, false);
       switchCostScope(prefs.costScope);
       renderModelUsageView();
-      if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
       if (state.historyDrawerOpen) renderSessionTimeline();
       renderRequestsLiveView({ force: true });
     } else {
       activeHeatView = prefs.heatView;
-      ['daily', 'weekly', 'monthly', 'yearly', 'cum'].forEach(v => {
+      ['daily', 'weekly', 'monthly'].forEach(v => {
         const tabBtn = el(`h-tab-${v}`);
         const box = el(`h-${v}-box`);
         const isActive = v === prefs.heatView;
@@ -11168,7 +10919,7 @@
           tabBtn.setAttribute?.('tabindex', isActive ? '0' : '-1');
         }
         if (box) {
-          box.style.display = isActive ? ((v === 'weekly' || v === 'monthly' || v === 'yearly') ? 'flex' : 'block') : 'none';
+          box.style.display = isActive ? ((v === 'weekly' || v === 'monthly') ? 'flex' : 'block') : 'none';
         }
       });
     }
@@ -11280,7 +11031,7 @@
           applyDefaultViewPrefs(settingsRes.defaultViewPrefs || explicitDefaults, { rerender: true, persistLocal: true });
         } else {
           const savedView = settingsRes.savedHeatView || settingsRes.uiPreferences?.savedHeatView;
-          if (savedView && ['daily', 'weekly', 'monthly', 'yearly', 'cum'].includes(savedView)) {
+          if (savedView && ['daily', 'weekly', 'monthly'].includes(savedView)) {
             switchHeatView(savedView, false);
           }
           syncAllViewPrefControlsUi();
@@ -11339,12 +11090,6 @@
           setDockPosition(normalizedSavedDock, { persist: false });
         } else {
           syncDockPositionUi();
-        }
-        const savedQuotaMode = settingsRes.quotaBadgeWindowMode || settingsRes.uiPreferences?.quotaBadgeWindowMode;
-        if (savedQuotaMode && VALID_QUOTA_WINDOW_MODES.includes(savedQuotaMode) && savedQuotaMode !== quotaBadgeWindowMode) {
-          setQuotaBadgeWindowMode(savedQuotaMode, { persist: false });
-        } else {
-          syncQuotaWindowModeUi();
         }
         const savedQuickMenuStyle = settingsRes.quickMenuStyle || settingsRes.uiPreferences?.quickMenuStyle;
         const readSwitchPref = (topKey, nestedKey) => {
@@ -12104,7 +11849,6 @@
             themeMode: typeof currentThemeMode !== 'undefined' ? currentThemeMode : 'auto',
             topbarMode,
             panelDockMode,
-            quotaWindowMode: quotaBadgeWindowMode,
             autoHideTopbarOnDock: Boolean(autoHideTopbarOnDockedPanel),
             radialTopbar: Boolean(radialTopbarEnabled),
             radialBottombar: Boolean(radialBottombarEnabled),
@@ -12151,7 +11895,6 @@
         }
         if (key === 'topbarMode') { setTopbarMode(value, { persist: true }); syncHostSettingsUi(); return; }
         if (key === 'panelDockMode') { setPanelDockMode(value, { persist: true }); syncHostSettingsUi(); return; }
-        if (key === 'quotaWindowMode') { setQuotaBadgeWindowMode(value, { persist: true }); syncHostSettingsUi(); return; }
         if (key === 'autoHideTopbarOnDock') {
           const prev = autoHideTopbarOnDockedPanel;
           void persistBooleanPreferenceToggle({
@@ -12338,7 +12081,6 @@
     activeDisposers.add(() => hostSettingsCtrl?.dispose?.());
     earlyDisposeHooks.push(() => hostSettingsCtrl?.dispose?.());
   }
-  /* @INSERT_TREND_PULSE_MODULE */
   /**
    * 渲染 Token 构成环形图与缓存命中成本摘要。
    */
@@ -12435,12 +12177,8 @@
     }
     stripEl.textContent = stripParts.join(' · ') || '—';
   }
-  /* @INSERT_CROSS_SESSION_INSIGHTS_MODULE */
   function updateRingAndBubble(d, session, pct, danger, stale, incomplete, dispArg, isCompactingNow) {
     const ringFill = el('ring-fill');
-    const tipTitle = el('ctx-tip-title');
-    const tipPct = el('ctx-tip-pct');
-    const tipDetail = el('ctx-tip-detail');
 
     // 区分常态颜色与高占用告警状态
     let occupancy = 'normal';
@@ -12474,90 +12212,6 @@
         ringFill.style.opacity = '0.55';
       }
     }
-
-    // 2. 悬停信息气泡三层文案（标题 — 使用比例 — 用量与容量）
-    if (!tipTitle || !tipPct || !tipDetail) return;
-
-    const disp = dispArg || resolveDisplayStatus(d, session);
-    if (disp.isError || disp.kind === 'canceled') {
-      tipTitle.textContent = disp.tipTitle;
-      tipPct.textContent = disp.tipPct;
-      tipDetail.textContent = disp.tipDetail;
-    } else if (isCompactingNow) {
-      tipTitle.textContent = t('tip.title.compacting');
-      tipPct.textContent = t('tip.pct.compacting');
-      if (d?.actual != null && d?.budget) {
-        tipDetail.textContent = t('tip.detail.usedOfBudget', { used: fmtBubbleToken(d.actual), budget: fmtBubbleToken(d.budget), inc: '' });
-      } else if (d?.compacted && d?.postCompactEstimate != null && d?.budget) {
-        tipDetail.textContent = t('tip.detail.compacted', { used: fmtBubbleToken(d.postCompactEstimate), budget: fmtBubbleToken(d.budget) });
-      } else {
-        tipDetail.textContent = t('tip.detail.waitBg');
-      }
-    } else if (stale && d?.actual != null && d?.budget) {
-      const usedRound = Math.min(100, Math.max(0, Math.round((d.actual / d.budget) * 100)));
-      const remRound = Math.max(0, 100 - usedRound);
-      tipTitle.textContent = t('tip.title.stale');
-      tipPct.textContent = t('tip.pct.staleVal', { used: usedRound, rem: remRound });
-      tipDetail.textContent = t('tip.detail.usedOfBudget', { used: fmtBubbleToken(d.actual), budget: fmtBubbleToken(d.budget), inc: '' });
-    } else if (stale) {
-      tipTitle.textContent = t('tip.title.stale');
-      tipPct.textContent = t('tip.pct.staleUnknown');
-      tipDetail.textContent = session?.total
-        ? t('tip.detail.sessionEst', { low: fmtBubbleToken(session.total.low), high: fmtBubbleToken(session.total.high) })
-        : t('tip.detail.waitBg');
-    } else if (d?.compacted && d?.postCompactEstimate != null && d?.budget) {
-      const rawPct = pct != null ? pct : (d.postCompactEstimate / d.budget) * 100;
-      const usedRound = rawPct > 0 && rawPct < 1 ? 1 : Math.min(100, Math.max(0, Math.round(rawPct)));
-      const remRound = Math.max(0, 100 - usedRound);
-      tipTitle.textContent = t('tip.title.compacted');
-      tipPct.textContent = t('tip.pct.compacted', { used: usedRound, rem: remRound });
-      tipDetail.textContent = t('tip.detail.compacted', {
-        used: fmtBubbleToken(d.postCompactEstimate),
-        budget: fmtBubbleToken(d.budget)
-      });
-    } else if (d?.compacted && d?.postCompactEstimate != null && !d?.budget) {
-      tipTitle.textContent = t('tip.title.compacted');
-      tipPct.textContent = t('tip.pct.noBudget');
-      tipDetail.textContent = t('tip.detail.compactedNoBudget', { used: fmtBubbleToken(d.postCompactEstimate) });
-    } else if (d?.actual != null && d?.budget) {
-      const rawPct = pct != null ? pct : (d.actual / d.budget) * 100;
-      const usedRound = rawPct > 0 && rawPct < 1 ? 1 : Math.min(100, Math.max(0, Math.round(rawPct)));
-      const remRound = Math.max(0, 100 - usedRound);
-      if (rawPct >= 90) {
-        tipTitle.textContent = t('tip.title.high90');
-        tipPct.textContent = t('tip.pct.high90', { used: usedRound, rem: remRound });
-      } else if (rawPct >= 75) {
-        tipTitle.textContent = t('tip.title.high75');
-        tipPct.textContent = t('tip.pct.high75', { used: usedRound, rem: remRound });
-      } else {
-        tipTitle.textContent = t('tip.title.normal');
-        tipPct.textContent = t('tip.pct.normal', { used: usedRound, rem: remRound });
-      }
-      tipDetail.textContent = t('tip.detail.usedOfBudget', {
-        used: fmtBubbleToken(d.actual),
-        budget: fmtBubbleToken(d.budget),
-        inc: incomplete ? t('tip.detail.incSuffix') : ''
-      });
-    } else if (d?.actual != null && !d?.budget) {
-      tipTitle.textContent = t('tip.title.normal');
-      tipPct.textContent = t('tip.pct.noBudget');
-      tipDetail.textContent = t('tip.detail.usedNoBudget', { used: fmtBubbleToken(d.actual) });
-    } else if (d?.estimated || d?.estimate != null) {
-      tipTitle.textContent = t('tip.title.est');
-      tipPct.textContent = t('tip.pct.estOnly');
-      const budgetPart = d.budget ? t('tip.detail.estBudgetPart', { budget: fmtBubbleToken(d.budget) }) : t('tip.detail.estNoBudgetPart');
-      tipDetail.textContent = t('tip.detail.estUsed', { used: fmtBubbleToken(d.estimate), budget: budgetPart });
-    } else if (session?.total) {
-      tipTitle.textContent = t('tip.title.est');
-      tipPct.textContent = t('tip.pct.waitStats');
-      tipDetail.textContent = t('tip.detail.sessionCum', { low: fmtBubbleToken(session.total.low), high: fmtBubbleToken(session.total.high) });
-    } else {
-      tipTitle.textContent = t('tip.title.normal');
-      tipPct.textContent = t('tip.pct.notReady');
-      tipDetail.textContent = t('tip.detail.readingSession');
-    }
-
-    if (state.tooltipOpen) positionContextTooltip();
   }
 
   function stopLiveWaitTickTimer() {
@@ -12824,21 +12478,8 @@
     }
   }
 
-  function syncTimingDiagFoldUi() {
-    const fold = el('ctx-timing-diag-fold');
-    const btn = el('btn-ctx-timing-diag-toggle');
-    const open = Boolean(state.timingDiagExpanded);
-    state.speedBreakdownOpen = open;
-    if (fold) fold.hidden = !open;
-    if (btn) {
-      btn.setAttribute?.('aria-expanded', open ? 'true' : 'false');
-      btn.textContent = open ? t('session.timing.diagToggleClose') : t('session.timing.diagToggleOpen');
-    }
-  }
-
   function renderSpeedExperienceInPlace(evalRes) {
     if (!evalRes) return;
-    syncTimingDiagFoldUi();
     const activeColor = evalRes.badge?.color || '';
     const avgSp = getSessionAverageSpeed(evalRes);
 
@@ -12909,23 +12550,12 @@
       updateSpeedBadgeHoverTitle(evalRes, avgSp);
     }
 
-    const spBadge = el('speed-badge');
     const spAvgVal = el('speed-avg-val');
     const spVal = el('speed-val');
     const spDur = el('speed-duration');
     const spTtft = el('speed-ttft');
     const spTokens = el('speed-tokens');
-    const spSub = el('speed-sub-label');
-    const spTakeaway = el('speed-takeaway');
-    const spBreakdownDet = el('speed-breakdown-details');
-    const spBreakdownGrid = el('speed-breakdown-grid');
 
-    const spMockTag = el('speed-mock-tag');
-    if (spMockTag) {
-      spMockTag.hidden = !(state.speedOverrideForTest && typeof state.speedOverrideForTest === 'object');
-      if (!spMockTag.hidden) spMockTag.textContent = t('session.speed.mockTag');
-    }
-    if (spBadge) applyElv91PillTone(spBadge, evalRes);
     if (spAvgVal) {
       if (avgSp?.avgTps != null) {
         spAvgVal.textContent = `${avgSp.avgTps} tok/s`;
@@ -12964,130 +12594,6 @@
     if (spDur) spDur.textContent = evalRes.durationFormatted || '—';
     if (spTtft) spTtft.textContent = evalRes.ttftFormatted || '—';
     if (spTokens) spTokens.textContent = evalRes.outputTokens != null ? `${fmt(evalRes.outputTokens)} tok` : '—';
-
-    if (spSub) {
-      if (evalRes.subLabel && evalRes.phase !== 'idle') {
-        spSub.hidden = false;
-        spSub.textContent = evalRes.subLabel;
-      } else {
-        spSub.hidden = true;
-        spSub.textContent = '';
-      }
-    }
-    if (spTakeaway) {
-      const avgNote = (evalRes.phase === 'final' && evalRes.overallTps != null && (evalRes.isSampleSparse || (evalRes.streamSpeed != null && Math.abs(evalRes.overallTps - evalRes.streamSpeed) >= 5)))
-        ? `（整体均速 ${evalRes.overallTps} tok/s）`
-        : '';
-      const sessionAvgNote = avgSp?.avgTps != null
-        ? t('speed.takeaway.avgInline', { avgTps: avgSp.avgTps, count: avgSp.count })
-        : '';
-      spTakeaway.textContent = `${evalRes.comment || ''}${avgNote}${sessionAvgNote}`;
-    }
-
-    const canShowBreakdown = evalRes.phase === 'final' || evalRes.phase === 'streaming';
-    const breakdownVisible = Boolean(canShowBreakdown && (state.timingDiagExpanded || state.speedBreakdownOpen));
-    if (spBreakdownDet) {
-      spBreakdownDet.style.display = breakdownVisible ? 'block' : 'none';
-    }
-    if (spBreakdownGrid && breakdownVisible) {
-      spBreakdownGrid.replaceChildren();
-      const unk = t('session.latestCall.unknownVal');
-      const eText = evalRes.efficiency?.available
-        ? `${evalRes.efficiency.score} 分 · ${evalRes.efficiency.tier?.title || evalRes.efficiency.grade}`
-        : (evalRes.efficiency?.skippedReason === 'insufficient_sample' ? t('session.speed.scoreSkippedSparse') : t('session.speed.scoreSkippedMissing'));
-      const stabText = evalRes.stability?.isStable
-        ? t('session.speed.stabilityOk', { n: evalRes.stability.chunks, cv: evalRes.stability.intervalCv })
-        : (evalRes.stability?.reason === 'high_variance'
-          ? t('session.speed.stabilityHighVar', { n: evalRes.stability.chunks, cv: evalRes.stability.intervalCv })
-          : t('session.speed.stabilityUnverified'));
-      const fmtTierComment = (tier, elapsed) => (tier && tier.comment) ? String(tier.comment).replace('{elapsed}', elapsed || '—') : '';
-      const streamCellVal = evalRes.isSampleSparse
-        ? `${shortSampleText}${evalRes.shortWindowEstimateSpeed != null ? ` (${evalRes.shortWindowEstimateSpeed} tok/s)` : ''}`
-        : (evalRes.speedTier ? `${evalRes.streamSpeed} tok/s · ${evalRes.speedTier.title}` : unk);
-      const cells = [
-        {
-          k: t('session.speed.breakdown.eScore'),
-          v: eText,
-          color: evalRes.efficiency?.tier?.color || null,
-          note: evalRes.efficiency?.tier?.comment || ''
-        },
-        {
-          k: t('session.speed.breakdown.ttft'),
-          v: evalRes.ttftTier ? `${evalRes.ttftFormatted} · ${evalRes.ttftTier.title}${evalRes.ttftRatioPct != null ? ` (${evalRes.ttftRatioPct}%)` : ''}` : unk,
-          color: evalRes.ttftTier?.color || null,
-          note: fmtTierComment(evalRes.ttftTier, evalRes.ttftFormatted)
-        },
-        {
-          k: t('session.speed.breakdown.stream'),
-          v: streamCellVal,
-          color: evalRes.isSampleSparse ? null : (evalRes.speedTier?.color || null),
-          note: evalRes.isSampleSparse ? t('session.speed.shortWindowNote') : (evalRes.speedTier?.comment || '')
-        },
-        {
-          k: t('session.speed.breakdown.duration'),
-          v: evalRes.durationTier ? `${evalRes.durationFormatted} · ${evalRes.durationTier.title}` : unk,
-          color: evalRes.durationTier?.color || null,
-          note: evalRes.durationTier?.comment || ''
-        },
-        { k: t('session.speed.breakdown.overall'), v: evalRes.overallTps != null ? `${evalRes.overallTps} tok/s` : unk, color: null, note: '' },
-        {
-          k: t('session.speed.breakdown.sessionAvg'),
-          v: avgSp?.avgTps != null ? `${avgSp.avgTps} tok/s` : unk,
-          color: null,
-          note: avgSp?.avgTps != null
-            ? `共 ${avgSp.count} 轮 · 累计 ${fmt(avgSp.totalOutputTokens)} tok / ${avgSp.totalDurationSec ?? '—'}s`
-            : ''
-        },
-        { k: t('session.speed.breakdown.stability'), v: stabText, color: evalRes.stability?.isStable ? '#10B981' : null, note: '' }
-      ];
-      if (evalRes.isSampleSparse && evalRes.shortWindowEstimateSpeed != null) {
-        cells.splice(3, 0, {
-          k: t('session.speed.shortWindowEst'),
-          v: `${evalRes.shortWindowEstimateSpeed} tok/s`,
-          color: null,
-          note: t('session.speed.shortWindowNote')
-        });
-      }
-      if (evalRes.efficiency?.basis) {
-        const b = evalRes.efficiency.basis;
-        cells.push({
-          k: t('session.speed.breakdown.basis'),
-          v: `N=${b.N_work} · γ=${b.gamma} · w=[${b.w1}/${b.w2}/${b.w3}]`,
-          color: null,
-          note: ''
-        });
-      }
-      for (const item of cells) {
-        const cell = document.createElement('div');
-        cell.className = 'call-detail-cell';
-        const kEl = document.createElement('span');
-        kEl.className = 'call-detail-k';
-        kEl.textContent = item.k;
-        const vEl = document.createElement('span');
-        vEl.className = 'call-detail-v';
-        if (item.color) {
-          const dot = document.createElement('span');
-          dot.className = 'tier-color-swatch';
-          dot.style.backgroundColor = item.color;
-          dot.setAttribute('aria-hidden', 'true');
-          vEl.appendChild(dot);
-          const txtEl = document.createElement('span');
-          txtEl.textContent = item.v;
-          vEl.appendChild(txtEl);
-        } else {
-          vEl.textContent = item.v;
-        }
-        cell.appendChild(kEl);
-        cell.appendChild(vEl);
-        if (item.note) {
-          const noteEl = document.createElement('span');
-          noteEl.className = 'call-detail-note';
-          noteEl.textContent = item.note;
-          cell.appendChild(noteEl);
-        }
-        spBreakdownGrid.appendChild(cell);
-      }
-    }
     state.lastSpeedEval = evalRes;
   }
 
@@ -14360,126 +13866,6 @@
     return tlComp;
   }
 
-  function renderTimingSummaryCardVisual(tl) {
-    const donut = el('ctx-timing-donut');
-    const concEl = el('ctx-timing-concurrency-note');
-    const barEl = el('ctx-timing-stages-bar');
-    const pillsEl = el('ctx-timing-stage-pills');
-    const tsNoteEl = el('ctx-timing-ts-note');
-    const tm = tl?.timingSummary || null;
-    const sp = state.liveSpeed || state.turnState || null;
-
-    let ttftSec = tm ? Number(tm.totalTtftSec || 0) : Number(sp?.ttft || 0);
-    let streamSec = tm ? Number(tm.totalStreamingSec || 0) : Math.max(0, Number(sp?.duration || 0) - Number(sp?.ttft || 0));
-    let toolSec = tm ? Number(tm.totalToolExecSec || 0) : 0;
-    const sumStages = ttftSec + streamSec + toolSec;
-    const wallSec = tm?.wallClockActiveSec > 0 ? Number(tm.wallClockActiveSec) : (tm?.activeWallSec > 0 ? Number(tm.activeWallSec) : sumStages);
-    const cumSec = tm?.cumulativeTaskSec > 0 ? Number(tm.cumulativeTaskSec) : sumStages;
-
-    const fmtSec = (v) => (typeof formatHumanDuration === 'function' ? formatHumanDuration(v, currentPanelLanguage) : `${Number(v || 0).toFixed(1)}s`);
-    if (concEl) {
-      const parts = [];
-      if (wallSec > 0) {
-        if (tm?.hasConcurrentCalls && cumSec > wallSec + 0.05) {
-          parts.push(t('session.timing.wallVsCum', { wall: fmtSec(wallSec), cum: fmtSec(cumSec) }));
-        } else {
-          parts.push(t('session.timing.wallOnly', { wall: fmtSec(wallSec) }));
-        }
-      } else {
-        parts.push('—');
-      }
-      if (tm?.concurrencySavedSec > 0.05 && tm?.hasConcurrentCalls) {
-        parts.push(t('session.timing.savedConcurrent', { saved: fmtSec(tm.concurrencySavedSec) }));
-      }
-      if (tm?.isShortSample) {
-        parts.push(t('session.timing.shortSample'));
-      }
-      concEl.textContent = parts.join(' · ');
-    }
-
-    const ttftPct = sumStages > 0 ? Math.round((ttftSec / sumStages) * 1000) / 10 : 0;
-    const streamPct = sumStages > 0 ? Math.round((streamSec / sumStages) * 1000) / 10 : 0;
-    const toolPct = sumStages > 0 ? Math.max(0, Math.round((100 - ttftPct - streamPct) * 10) / 10) : 0;
-
-    if (barEl) {
-      barEl.replaceChildren();
-      const mkSeg = (cls, p) => {
-        const s = document.createElement('div');
-        s.className = cls;
-        s.style.width = `${Math.max(0, Math.min(100, p))}%`;
-        return s;
-      };
-      barEl.appendChild(mkSeg('tl-timing-seg-ttft', ttftPct));
-      barEl.appendChild(mkSeg('tl-timing-seg-stream', streamPct));
-      barEl.appendChild(mkSeg('tl-timing-seg-tool', toolPct));
-    }
-
-    if (pillsEl) {
-      pillsEl.replaceChildren();
-      const entries = [
-        ['#FB923C', `${t('session.timeline.timingTtft')} ${ttftSec > 0 ? fmtSec(ttftSec) : '0s'} · ${ttftPct}%`],
-        ['#A855F7', `${t('session.timeline.timingStream')} ${streamSec > 0 ? fmtSec(streamSec) : '0s'} · ${streamPct}%`],
-        ['#10B981', `${t('session.timeline.timingTool')} ${toolSec > 0 ? fmtSec(toolSec) : '0s'} · ${toolPct}%`]
-      ];
-      for (const [col, txt] of entries) {
-        const span = document.createElement('span');
-        span.style.cssText = 'display:inline-flex;align-items:center;gap:4px;';
-        const dot = document.createElement('i');
-        dot.style.cssText = `width:6px;height:6px;border-radius:2px;background:${col};display:inline-block;`;
-        const lbl = document.createElement('span');
-        lbl.textContent = txt;
-        span.appendChild(dot);
-        span.appendChild(lbl);
-        pillsEl.appendChild(span);
-      }
-    }
-
-    if (donut) {
-      const r = 22;
-      const circ = 2 * Math.PI * r;
-      const slices = [];
-      const bgCircle = createSvgEl('circle', {
-        cx: '32', cy: '32', r: String(r), fill: 'none',
-        stroke: 'rgba(148,163,184,0.22)', 'stroke-width': '8'
-      });
-      if (bgCircle) slices.push(bgCircle);
-      if (sumStages > 0) {
-        let offsetAcc = 0;
-        for (const [col, p] of [['#FB923C', ttftPct], ['#A855F7', streamPct], ['#10B981', toolPct]]) {
-          if (p <= 0) continue;
-          const dashLen = (p / 100) * circ;
-          const arc = createSvgEl('circle', {
-            cx: '32', cy: '32', r: String(r), fill: 'none',
-            stroke: col, 'stroke-width': '8',
-            'stroke-dasharray': `${dashLen.toFixed(2)} ${circ.toFixed(2)}`,
-            'stroke-dashoffset': (-offsetAcc).toFixed(2),
-            transform: 'rotate(-90 32 32)'
-          });
-          if (arc) slices.push(arc);
-          offsetAcc += dashLen;
-        }
-      }
-      const centerText = createSvgEl('text', {
-        x: '32', y: '35', 'text-anchor': 'middle',
-        fill: 'var(--ag-text-primary, #ececef)', 'font-size': '10', 'font-weight': '600'
-      });
-      if (centerText) {
-        centerText.textContent = wallSec > 0 ? (wallSec >= 60 ? `${Math.round(wallSec)}s` : `${Number(wallSec.toFixed(1))}s`) : '—';
-        slices.push(centerText);
-      }
-      if (typeof donut.replaceChildren === 'function') donut.replaceChildren(...slices);
-      else {
-        donut.innerHTML = '';
-        slices.forEach(s => donut.appendChild?.(s));
-      }
-    }
-
-    if (tsNoteEl) {
-      tsNoteEl.textContent = t('session.timing.missingTsNote');
-      tsNoteEl.hidden = false;
-    }
-  }
-
   function getContextUsageThresholds() {
     return {
       warnThreshold: state.customWarnThreshold ?? 75,
@@ -14488,7 +13874,7 @@
   }
 
   /**
-   * 阈值与分档的唯一来源：顶栏进度条与「会话总览与关键指标」#ctx-ov-pct-summary 共用。
+   * 阈值与分档的唯一来源：顶栏进度条与上下文状态共用。
    * 6 档：unknown（无数据） / safe <warn / moderate >=50 / warn >=warnThreshold / danger >=dangerThreshold / full >=100
    */
   const CONTEXT_USAGE_TIERS = ['unknown', 'safe', 'moderate', 'warn', 'danger', 'full'];
@@ -14512,12 +13898,10 @@
     const isTest = (typeof process !== 'undefined' && Boolean(process.env?.NODE_TEST_CONTEXT)) ||
       Boolean(state.forceRenderForTest);
     if (!options?.force && !isTest && (!pContext || pContext.hidden || activeContextTab !== 'session' || isContextSettingsView)) return;
-    const prevScrollTop = (pContext && typeof pContext.scrollTop === 'number') ? pContext.scrollTop : 0;
     const d = state.latest;
     const session = state.scan?.session || null;
-    const { tl, activeCall, baseCall, isPinned, targetStepIndex, compareStepIndex } = resolveSelectedAndBaselineCall();
+    const { tl, activeCall, isPinned } = resolveSelectedAndBaselineCall();
 
-    // 1. Row 1 会话总览与严格区分口径
     const ovTitle = el('ctx-ov-title');
     if (ovTitle) {
       const titleStr = session?.title || tl?.sessionTitle || (state.route ? state.route.slice(0, 8) : t('session.ov.noTitle'));
@@ -14529,14 +13913,6 @@
       const mName = (activeCall ? formatCallModelTitle(activeCall) : '') || d?.model || '—';
       const eff = activeCall?.effort || d?.effort || '';
       ovModel.textContent = eff && !String(mName).toLowerCase().includes(eff.toLowerCase()) ? `${mName} · ${eff}` : mName;
-    }
-    const ovTurnStep = el('ctx-ov-turn-step');
-    if (ovTurnStep) {
-      const turnN = Array.isArray(tl?.turns) && tl.turns.length > 0 ? tl.turns.length : (session?.userMessages ?? 0);
-      const stepN = session?.steps ?? activeCall?.stepIndex ?? state.count ?? null;
-      ovTurnStep.textContent = stepN != null
-        ? t('session.ov.turnsSteps', { turns: turnN || 0, steps: stepN })
-        : t('session.ov.turnsOnly', { turns: turnN || 0 });
     }
 
     const pinnedBanner = el('ctx-ov-pinned-banner');
@@ -14554,341 +13930,14 @@
       }
     }
 
-    const activeContextTokens = isPinned && activeCall
-      ? (activeCall.contextWindowTokens ?? (activeCall.hasInputCacheFields ? activeCall.totalInputTokens : null))
-      : (d?.actual ?? d?.postCompactEstimate ?? d?.estimate ?? null);
     const limitVal = d?.budget || d?.serviceLimit || null;
     const isHostConfirmedWindow = Boolean(d?.serviceLimit || state.hostContextWindowUsage?.limit || (d?.actual != null && d?.budget));
-    const limitSourceEl = el('ctx-ov-limit-source');
-    if (limitSourceEl) {
-      if (limitVal) {
-        limitSourceEl.hidden = false;
-        limitSourceEl.textContent = isHostConfirmedWindow ? '宿主确认窗口' : '模型默认窗口';
-      } else {
-        limitSourceEl.hidden = true;
-        limitSourceEl.textContent = '';
-      }
-    }
     const keyLimitEl = el('key-limit');
     if (keyLimitEl && limitVal && !d?.exceeded) {
       keyLimitEl.title = t(isHostConfirmedWindow ? 'session.ov.limitHost' : 'session.ov.limitPref', { val: short(limitVal) });
     }
 
-    const ovCacheEl = el('ctx-ov-cache');
-    if (ovCacheEl) {
-      const stepHitTxt = activeCall ? formatCallCachePctText(activeCall) : '—';
-      let cumHitTxt = '—';
-      if (tl?.cacheSummary) {
-        if (tl.cacheSummary.cacheStatus === 'zero_input') cumHitTxt = '0%';
-        else if (tl.cacheSummary.cacheStatus !== 'missing' && tl.cacheSummary.cacheReadPct != null) cumHitTxt = `${tl.cacheSummary.cacheReadPct}%`;
-      }
-      ovCacheEl.textContent = `${stepHitTxt} / ${cumHitTxt}`;
-    }
-
-    const ovTotalEl = el('ctx-ov-total');
-    if (ovTotalEl) {
-      const cumTot = tl?.sessionTokenTotals?.totalTokens ?? (Array.isArray(state.sessionCalls) && state.sessionCalls.length
-        ? state.sessionCalls.reduce((s, c) => s + Number(c?.totalTokens || 0), 0)
-        : null);
-      ovTotalEl.textContent = cumTot != null && cumTot > 0 ? short(cumTot) : (cumTot === 0 && tl?.totalCalls > 0 ? '0' : '—');
-    }
-
-    // 2. Row 2 Left: 双轨进度条与组成图例
-    const effSession = buildEffectiveSessionForComposition();
-    const targetSummaryForComp = {
-      actual: activeContextTokens,
-      budget: limitVal
-    };
-    const breakdown = (effSession && typeof buildSessionCompositionBreakdown === 'function')
-      ? buildSessionCompositionBreakdown(effSession, targetSummaryForComp, {
-        targetStepIndex: isPinned ? targetStepIndex : null,
-        compareStepIndex: isPinned ? compareStepIndex : null,
-        budgetTokens: limitVal
-      })
-      : null;
-
-    const mainSegmentsEl = el('ctx-main-segments');
-    const mainUnaccEl = el('ctx-main-unaccounted');
-    const subCompEl = el('ctx-subtrack-comp');
-    const subLabelEl = el('ctx-subtrack-label');
-    const keySegTrack = el('key-seg-track');
-    const keySegLegend = el('key-seg-legend');
-    const compLegendEl = el('ctx-comp-legend');
-    const ratioPill = el('ctx-comp-ratio-pill');
-    const basisPill = el('ctx-comp-basis-pill');
-
-    const { warnThreshold, dangerThreshold } = getContextUsageThresholds();
-
-    const usedPctRaw = (activeContextTokens != null && limitVal > 0)
-      ? (activeContextTokens / limitVal) * 100
-      : ((d?.percent != null && Number.isFinite(Number(d.percent))) ? Number(d.percent) : null);
-    const usedPctForBar = usedPctRaw != null ? Math.min(100, Math.max(0, usedPctRaw)) : null;
-
-    let usageTier = 'unknown';
-    const isExceeded = Boolean(d?.exceeded) || (usedPctRaw != null && usedPctRaw > 100);
-    usageTier = computeContextUsageTier(usedPctRaw, { warnThreshold, dangerThreshold }, {
-      exceeded: isExceeded,
-      limitValid: limitVal > 0
-    });
-
-    const ovPctSummaryEl = el('ctx-ov-pct-summary');
-    if (ovPctSummaryEl) {
-      ovPctSummaryEl.setAttribute('data-usage-tier', usageTier);
-      if (usedPctRaw != null && Number.isFinite(usedPctRaw) && limitVal > 0) {
-        const remPct = Math.max(0, 100 - usedPctRaw);
-        const tierKey = `session.ov.tier.${usageTier}`;
-        ovPctSummaryEl.textContent = usageTier === 'full'
-          ? `${usedPctRaw.toFixed(1)}% · ${t(tierKey)}`
-          : `${usedPctRaw.toFixed(1)}% · ${t(tierKey, { pct: remPct.toFixed(1) })}`;
-      } else {
-        ovPctSummaryEl.textContent = '—';
-      }
-    }
-
-    if (ratioPill) {
-      ratioPill.textContent = usedPctForBar != null ? `${usedPctForBar.toFixed(1)}%` : '—';
-    }
-
-    const estMid = breakdown?.estimatedTotalMedian || 0;
-    const unaccTok = breakdown?.unaccountedTokens || 0;
-    if (basisPill) {
-      if (activeContextTokens != null && estMid > 0) {
-        basisPill.setAttribute('data-basis', 'mixed');
-        basisPill.textContent = t('session.dual.basisHostPlusEst', { actual: short(activeContextTokens), est: short(estMid) });
-      } else if (estMid > 0) {
-        basisPill.setAttribute('data-basis', 'local_estimate');
-        basisPill.textContent = t('session.dual.basisEstOnly');
-      } else if (activeContextTokens != null) {
-        basisPill.setAttribute('data-basis', 'server_usage');
-        basisPill.textContent = t('session.dual.basisHostOnly');
-      } else {
-        basisPill.setAttribute('data-basis', 'empty');
-        basisPill.textContent = '—';
-      }
-    }
-
-    const nonOverlapItems = (breakdown?.items || []).filter(it => !it.overlapped);
-    const totalWindowDenom = limitVal > 0 ? limitVal : Math.max(1, activeContextTokens || estMid || 1);
-    const usedDenom = Math.max(1, (activeContextTokens != null && activeContextTokens >= estMid) ? activeContextTokens : (estMid + unaccTok));
-
-    if (mainSegmentsEl) {
-      mainSegmentsEl.replaceChildren();
-      const segs = [];
-      let totalMainPct = 0;
-      for (const it of nonOverlapItems) {
-        if (!it.median || it.median <= 0) continue;
-        const wPct = (it.median / totalWindowDenom) * 100;
-        totalMainPct += wPct;
-        const block = document.createElement('div');
-        block.className = 'ctx-seg-block';
-        block.setAttribute('data-comp-cat', it.key);
-        block.style.width = `${Math.max(0.4, Math.min(100, wPct)).toFixed(2)}%`;
-        block.style.background = CTX_COMP_COLOR_MAP[it.key] || '#94a3b8';
-        block.title = `${t(`session.comp.cat.${it.key}`)}: ${short(it.median)} (${it.pctOfUsed ?? it.pct}%)`;
-        block.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
-        block.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-        segs.push(block);
-      }
-      mainSegmentsEl.style.width = `${Math.min(100, totalMainPct).toFixed(2)}%`;
-      for (const b of segs) mainSegmentsEl.appendChild(b);
-    }
-
-    if (mainUnaccEl) {
-      if (unaccTok > 0 && limitVal > 0) {
-        const uPct = Math.min(100, (unaccTok / totalWindowDenom) * 100);
-        mainUnaccEl.hidden = false;
-        mainUnaccEl.style.width = `${Math.max(0.4, uPct).toFixed(2)}%`;
-        mainUnaccEl.title = `${t('session.dual.unaccounted')}: ${short(unaccTok)}`;
-      } else {
-        mainUnaccEl.hidden = true;
-        mainUnaccEl.style.width = '0%';
-      }
-    }
-
-    // 副轨模式决策：低占用 (<25%) 默认开启「已用构成 100%」，可随时切至「缓存结构」
-    const cacheTotalCheck = activeCall ? ((Number(activeCall.inputTokens) || 0) + (Number(activeCall.cacheReadTokens) || 0)) : 0;
-    const effSubMode = state.ctxSubtrackMode || ((usedPctForBar !== null && usedPctForBar < 25) ? 'comp' : (cacheTotalCheck > 0 ? 'cache' : 'comp'));
-    setPillActive(el('ctx-subtrack-mode-comp'), effSubMode === 'comp');
-    setPillActive(el('ctx-subtrack-mode-cache'), effSubMode === 'cache');
-    el('ctx-subtrack-mode-comp')?.setAttribute?.('aria-pressed', String(effSubMode === 'comp'));
-    el('ctx-subtrack-mode-cache')?.setAttribute?.('aria-pressed', String(effSubMode === 'cache'));
-
-    if (effSubMode === 'cache') {
-      if (subLabelEl) subLabelEl.textContent = t('session.dual.subTitleCache');
-      if (subCompEl) subCompEl.hidden = true;
-      if (compLegendEl) compLegendEl.hidden = true;
-      if (keySegTrack) keySegTrack.hidden = false;
-      if (keySegLegend) keySegLegend.hidden = false;
-      const segCall = activeCall || {};
-      const segInfo = typeof computeContextSegments === 'function'
-        ? computeContextSegments({
-          inputTokens: segCall.inputTokens ?? 0,
-          cacheCreationInputTokens: segCall.cacheCreationInputTokens ?? segCall.cache_creation_input_tokens ?? null,
-          cacheReadTokens: segCall.cacheReadTokens ?? segCall.cacheTokens ?? 0,
-          outputTokens: segCall.outputTokens ?? 0,
-          actual: activeContextTokens ?? segCall.totalTokens ?? 0
-        }, limitVal || 0)
-        : null;
-      if (segInfo && segInfo.usedTokens > 0) {
-        if (el('key-seg-fresh')) el('key-seg-fresh').style.width = `${segInfo.freshPct}%`;
-        if (el('key-seg-cache-write')) el('key-seg-cache-write').style.width = `${segInfo.cacheWritePct}%`;
-        if (el('key-seg-cache-read')) el('key-seg-cache-read').style.width = `${segInfo.cacheReadPct}%`;
-        if (keySegLegend) {
-          keySegLegend.replaceChildren();
-          const addLeg = (cHex, txt) => {
-            const sp = document.createElement('span');
-            sp.className = 'key-seg-legend-item';
-            if (cHex) {
-              const sw = document.createElement('i');
-              sw.className = 'key-seg-swatch';
-              sw.style.background = cHex;
-              sp.appendChild(sw);
-            }
-            const tSpan = document.createElement('span');
-            tSpan.textContent = txt;
-            sp.appendChild(tSpan);
-            keySegLegend.appendChild(sp);
-          };
-          addLeg('#38bdf8', `${t('session.dual.cacheFresh')} ${short(segInfo.freshInputTokens)}`);
-          if (segInfo.hasCacheWrite && segInfo.cacheWriteTokens > 0) addLeg('#f59e0b', `${t('session.dual.cacheWrite')} ${short(segInfo.cacheWriteTokens)}`);
-          addLeg('#34d399', `${t('session.dual.cacheRead')} ${short(segInfo.cacheReadTokens)}`);
-        }
-      } else if (keySegTrack) {
-        keySegTrack.hidden = true;
-      }
-    } else {
-      if (subLabelEl) subLabelEl.textContent = t('session.dual.subTitleComp');
-      if (keySegTrack) keySegTrack.hidden = true;
-      if (keySegLegend) keySegLegend.hidden = true;
-      if (subCompEl) {
-        subCompEl.hidden = false;
-        subCompEl.replaceChildren();
-        for (const it of nonOverlapItems) {
-          if (!it.median || it.median <= 0) continue;
-          const part = document.createElement('div');
-          part.className = 'ctx-seg-block';
-          part.setAttribute('data-comp-cat', it.key);
-          part.style.width = `${Math.max(1, (it.median / usedDenom) * 100).toFixed(2)}%`;
-          part.style.background = CTX_COMP_COLOR_MAP[it.key] || '#94a3b8';
-          part.title = `${t(`session.comp.cat.${it.key}`)}: ${short(it.median)} (${it.pctOfUsed}%)`;
-          part.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
-          part.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-          subCompEl.appendChild(part);
-        }
-        if (unaccTok > 0) {
-          const uPart = document.createElement('div');
-          uPart.className = 'ctx-main-unaccounted';
-          uPart.style.width = `${Math.max(1, (unaccTok / usedDenom) * 100).toFixed(2)}%`;
-          uPart.title = `${t('session.dual.unaccounted')}: ${short(unaccTok)}`;
-          subCompEl.appendChild(uPart);
-        }
-      }
-      if (compLegendEl) {
-        compLegendEl.hidden = false;
-        compLegendEl.replaceChildren();
-        const nonZeroList = [];
-        const zeroList = [];
-        for (const it of (breakdown?.items || [])) {
-          if (it.median > 0 || it.chars > 0 || it.count > 0) nonZeroList.push(it);
-          else zeroList.push(it);
-        }
-        const toShow = state.ctxZerosExpanded ? [...nonZeroList, ...zeroList] : nonZeroList;
-        for (const it of toShow) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'ctx-comp-leg-item';
-          btn.setAttribute('data-comp-cat', it.key);
-          const left = document.createElement('span');
-          left.className = 'ctx-comp-leg-left';
-          const dot = document.createElement('i');
-          dot.className = 'key-seg-swatch';
-          dot.style.background = CTX_COMP_COLOR_MAP[it.key] || '#94a3b8';
-          const lbl = document.createElement('span');
-          lbl.textContent = t(`session.comp.cat.${it.key}`);
-          left.appendChild(dot);
-          left.appendChild(lbl);
-
-          const val = document.createElement('span');
-          val.className = 'ctx-comp-leg-val';
-          val.textContent = it.median > 0 ? `${short(it.median)} · ${it.pctOfUsed}%` : '0';
-
-          btn.appendChild(left);
-          btn.appendChild(val);
-          btn.addEventListener('mouseenter', () => highlightCompositionCategory(it.key));
-          btn.addEventListener('mouseleave', () => highlightCompositionCategory(null));
-          compLegendEl.appendChild(btn);
-        }
-        if (unaccTok > 0) {
-          const uBtn = document.createElement('button');
-          uBtn.type = 'button';
-          uBtn.className = 'ctx-comp-leg-item';
-          uBtn.title = t('session.dual.unaccountedTip');
-          const uPct = usedDenom > 0 ? Math.round((unaccTok / usedDenom) * 1000) / 10 : 0;
-          const uLeft = document.createElement('span');
-          uLeft.className = 'ctx-comp-leg-left';
-          const uDot = document.createElement('i');
-          uDot.className = 'key-seg-swatch';
-          uDot.style.background = 'repeating-linear-gradient(-45deg, #94a3b8, #94a3b8 2px, transparent 2px, transparent 4px)';
-          const uLbl = document.createElement('span');
-          uLbl.textContent = t('session.dual.unaccounted');
-          uLeft.appendChild(uDot);
-          uLeft.appendChild(uLbl);
-          const uVal = document.createElement('span');
-          uVal.className = 'ctx-comp-leg-val';
-          uVal.textContent = `${short(unaccTok)} · ${uPct}%`;
-          uBtn.appendChild(uLeft);
-          uBtn.appendChild(uVal);
-          compLegendEl.appendChild(uBtn);
-        }
-        if (zeroList.length > 0) {
-          const zBtn = document.createElement('button');
-          zBtn.type = 'button';
-          zBtn.id = 'btn-ctx-legend-zeros';
-          zBtn.className = 'ctx-comp-zeros-btn';
-          zBtn.textContent = state.ctxZerosExpanded ? t('session.dual.zerosHide') : t('session.dual.zerosBtn', { n: zeroList.length });
-          zBtn.addEventListener('click', () => {
-            state.ctxZerosExpanded = !state.ctxZerosExpanded;
-            renderSessionBentoSections();
-          });
-          compLegendEl.appendChild(zBtn);
-        }
-      }
-    }
-
-    // 3. Row 2 Right: 耗时并发图表
-    renderTimingSummaryCardVisual(tl);
-
-    // 4. Row 3 Left: 选中步骤详情与前一轮/前一步比较
-    const stepCardTitleEl = el('latest-call-card-title');
-    if (stepCardTitleEl) {
-      stepCardTitleEl.textContent = isPinned ? t('session.stepCard.titlePinned') : t('session.stepCard.titleLatest');
-    }
-    setPillActive(el('btn-ctx-cmp-step'), state.ctxCompareBase !== 'prev_turn');
-    setPillActive(el('btn-ctx-cmp-turn'), state.ctxCompareBase === 'prev_turn');
-    const cmpSummaryEl = el('ctx-step-compare-summary');
-    if (cmpSummaryEl) {
-      if (activeCall && baseCall) {
-        const aCtx = activeCall.contextWindowTokens ?? activeCall.totalInputTokens ?? null;
-        const bCtx = baseCall.contextWindowTokens ?? baseCall.totalInputTokens ?? null;
-        const ctxDelta = (aCtx != null && bCtx != null) ? aCtx - bCtx : null;
-        const outDelta = (activeCall.outputTokens != null && baseCall.outputTokens != null) ? (activeCall.outputTokens - baseCall.outputTokens) : null;
-        const baseTag = baseCall.stepIndex != null ? `S${baseCall.stepIndex}` : (baseCall.turnIndex != null ? `T${baseCall.turnIndex}` : '#');
-        const parts = [`vs ${baseTag}`];
-        if (ctxDelta !== null) parts.push(`ΔCtx ${ctxDelta > 0 ? '+' : ''}${short(ctxDelta)}`);
-        if (outDelta !== null) parts.push(`ΔOut ${outDelta > 0 ? '+' : ''}${short(outDelta)}`);
-        if (activeCall.cacheReadPct != null && baseCall.cacheReadPct != null) {
-          const cDiff = Math.round((activeCall.cacheReadPct - baseCall.cacheReadPct) * 10) / 10;
-          parts.push(`ΔCache ${cDiff > 0 ? '+' : ''}${cDiff}%`);
-        }
-        cmpSummaryEl.hidden = false;
-        cmpSummaryEl.textContent = parts.join(' · ');
-      } else {
-        cmpSummaryEl.hidden = true;
-        cmpSummaryEl.textContent = '';
-      }
-    }
-
-    // 5. Token 构成与缓存命中摘要
+    // Token 构成与缓存命中摘要
     renderTokenBreakdownWidget(tl, activeCall);
   }
 
@@ -15725,7 +14774,6 @@
     } finally {
       if (seq === timelineFetchSeq && !state.disposed && sameRouteId(id, state.route)) {
         state.timelineLoading = false;
-        if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
         if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
         if (state.historyDrawerOpen) renderSessionTimeline();
         renderComposerStatusBar();
@@ -15758,7 +14806,6 @@
     renderConversationScopeUI();
     if (!state.route) {
       host.setAttribute('data-compacting', 'false');
-      hideContextTooltip();
       const barFill = el('bar-fill');
       if (barFill) barFill.style.width = '0%';
       const badgePctVal = el('badge-pct-val');
@@ -15888,15 +14935,10 @@
       updateSpeedBadgeHoverTitle(state.lastSpeedEval || null, avgSpForRender);
     }
 
-    if (el('key-summary')) {
-      const keyBar = el('key-bar-fill');
+    if (el('ctx-session-overview-card') || el('key-used') || el('key-badge')) {
       const keyBadge = el('key-badge');
       const keyUsed = el('key-used');
       const keyLimit = el('key-limit');
-      const keyRemaining = el('key-remaining');
-      const keyTakeaway = el('key-takeaway');
-
-      if (keyBar) keyBar.style.width = pct != null ? `${pct}%` : (d?.exceeded ? '100%' : '0%');
 
       if (disp.isError || disp.kind === 'canceled') {
         if (keyBadge) {
@@ -15910,28 +14952,12 @@
         if (disp.isOverflow) {
           if (keyUsed) keyUsed.textContent = d.serviceLimit ? `>${short(d.serviceLimit)}` : t('key.overflowUsed');
           if (keyLimit) keyLimit.textContent = d.serviceLimit ? short(d.serviceLimit) : short(budgetTokenCount);
-          if (keyRemaining) keyRemaining.textContent = t('key.overflowRem');
         } else {
           // 非超限错误：保留已有上下文用量，标明其状态，不归零、不清空
           if (keyUsed) {
             keyUsed.textContent = usedTokenCount != null ? (d?.actual != null ? `${short(usedTokenCount)}${pct != null ? ` (${pct.toFixed(1)}%)` : ''}` : t('key.estShort', { val: short(usedTokenCount) })) : '—';
           }
           if (keyLimit) keyLimit.textContent = budgetTokenCount ? short(budgetTokenCount) : '—';
-          if (keyRemaining) {
-            if (usedTokenCount != null && budgetTokenCount) {
-              const rem = Math.max(0, budgetTokenCount - usedTokenCount);
-              const remP = Math.max(0, 100 - (pct || ((usedTokenCount / budgetTokenCount) * 100)));
-              keyRemaining.textContent = `${short(rem)} (${remP.toFixed(1)}%)`;
-            } else {
-              keyRemaining.textContent = t('key.pending');
-            }
-          }
-        }
-        if (keyTakeaway) {
-          keyTakeaway.textContent = disp.keyTakeaway;
-          const showErrTakeaway = Boolean(disp.isError);
-          keyTakeaway.hidden = !showErrTakeaway;
-          keyTakeaway.style.display = showErrTakeaway ? '' : 'none';
         }
       } else if (isCompactingNow) {
         if (keyBadge) {
@@ -15945,37 +14971,15 @@
             : '—';
         }
         if (keyLimit) keyLimit.textContent = d?.budget ? short(d.budget) : '—';
-        if (keyRemaining) {
-          if (curUsed != null && d?.budget && pct != null) {
-            const rem = Math.max(0, d.budget - curUsed);
-            const remPct = Math.max(0, 100 - pct);
-            keyRemaining.textContent = `${short(rem)} (${remPct.toFixed(1)}%)`;
-          } else {
-            keyRemaining.textContent = t('key.pending');
-          }
-        }
-        if (keyTakeaway) {
-          keyTakeaway.textContent = t('key.takeaway.compacting');
-          keyTakeaway.hidden = false;
-          keyTakeaway.style.display = '';
-        }
       } else if (d?.compacted && d?.postCompactEstimate != null) {
         if (pct != null) {
           const limitVal = d.budget || 256000;
-          const remainVal = Math.max(0, limitVal - d.postCompactEstimate);
-          const remainPct = Math.max(0, 100 - pct);
           if (keyBadge) {
             keyBadge.textContent = t('key.pill.compacted');
             keyBadge.className = pct >= 90 ? 'key-pill pill-danger' : (pct >= 75 ? 'key-pill pill-warn' : 'key-pill pill-good');
           }
           if (keyUsed) keyUsed.textContent = `~${short(d.postCompactEstimate)} (${pct.toFixed(1)}%)`;
           if (keyLimit) keyLimit.textContent = short(limitVal);
-          if (keyRemaining) keyRemaining.textContent = `~${short(remainVal)} (${remainPct.toFixed(1)}%)`;
-          if (keyTakeaway) {
-            keyTakeaway.textContent = t('key.takeaway.compacted', { pct: pct.toFixed(1), rem: short(remainVal) });
-            keyTakeaway.hidden = false;
-            keyTakeaway.style.display = '';
-          }
         } else {
           if (keyBadge) {
             keyBadge.textContent = t('key.pill.compacted');
@@ -15983,18 +14987,9 @@
           }
           if (keyUsed) keyUsed.textContent = `~${short(d.postCompactEstimate)}`;
           if (keyLimit) keyLimit.textContent = d?.budget ? short(d.budget) : '—';
-          if (keyRemaining) keyRemaining.textContent = t('key.pending');
-          if (keyTakeaway) {
-            keyTakeaway.textContent = t('badge.status.compacted');
-            keyTakeaway.hidden = false;
-            keyTakeaway.style.display = '';
-          }
         }
       } else if (d?.actual != null && pct != null) {
         const limitVal = d.budget || 256000;
-        const remainVal = Math.max(0, limitVal - d.actual);
-        const remainPct = Math.max(0, 100 - pct);
-
         if (keyBadge) {
           if (pct >= 90) { keyBadge.textContent = t('key.pill.tight'); keyBadge.className = 'key-pill pill-danger'; }
           else if (pct >= 75) { keyBadge.textContent = t('key.pill.elevated'); keyBadge.className = 'key-pill pill-warn'; }
@@ -16002,32 +14997,10 @@
         }
         if (keyUsed) keyUsed.textContent = `${short(d.actual)} (${pct.toFixed(1)}%)`;
         if (keyLimit) keyLimit.textContent = short(limitVal);
-        if (keyRemaining) keyRemaining.textContent = `${short(remainVal)} (${remainPct.toFixed(1)}%)`;
-        if (keyTakeaway) {
-          if (pct >= 90) {
-            keyTakeaway.textContent = t('key.takeaway.90', { pct: pct.toFixed(1), rem: short(remainVal) });
-            keyTakeaway.hidden = false;
-            keyTakeaway.style.display = '';
-          } else if (pct >= 75) {
-            keyTakeaway.textContent = t('key.takeaway.75', { pct: pct.toFixed(1), rem: short(remainVal) });
-            keyTakeaway.hidden = false;
-            keyTakeaway.style.display = '';
-          } else {
-            keyTakeaway.textContent = t('key.takeaway.ok', { pct: pct.toFixed(1), rem: short(remainVal) });
-            keyTakeaway.hidden = true;
-            keyTakeaway.style.display = 'none';
-          }
-        }
       } else {
         if (keyBadge) { keyBadge.textContent = d?.estimated ? t('key.pill.est') : t('key.pill.reading'); keyBadge.className = 'key-pill pill-muted'; }
         if (keyUsed) keyUsed.textContent = d?.estimate ? t('key.estPrefix', { val: short(d.estimate) }) : (session?.total ? short(session.total.low) : '—');
         if (keyLimit) keyLimit.textContent = d?.budget ? short(d.budget) : '—';
-        if (keyRemaining) keyRemaining.textContent = t('key.pending');
-        if (keyTakeaway) {
-          keyTakeaway.textContent = t('key.takeaway.est');
-          keyTakeaway.hidden = true;
-          keyTakeaway.style.display = 'none';
-        }
       }
     }
 
@@ -16036,56 +15009,25 @@
         const evalRes = state.lastSpeedEval || evaluateGenerationExperience(resolveSpeedEvaluationInput(), currentPanelLanguage);
         renderSpeedExperienceInPlace(evalRes);
       } else {
-        const spBadge = el('speed-badge');
         const spAvgVal = el('speed-avg-val');
         const spVal = el('speed-val');
         const spDur = el('speed-duration');
         const spTtft = el('speed-ttft');
         const spTokens = el('speed-tokens');
-        const spTakeaway = el('speed-takeaway');
         if (spAvgVal) {
           spAvgVal.textContent = avgSpForRender?.avgTps != null ? `${avgSpForRender.avgTps} tok/s` : '—';
         }
 
         if (sp?.tps != null) {
-          if (spBadge) {
-            if (sp.tps >= 80) { spBadge.textContent = t('speed.pill.fast'); spBadge.className = 'key-pill pill-good'; }
-            else if (sp.tps >= 35) { spBadge.textContent = t('speed.pill.smooth'); spBadge.className = 'key-pill pill-good'; }
-            else if (sp.tps >= 15) { spBadge.textContent = t('speed.pill.good'); spBadge.className = 'key-pill pill-warn'; }
-            else { spBadge.textContent = t('speed.pill.slow'); spBadge.className = 'key-pill pill-danger'; }
-          }
           if (spVal) spVal.textContent = `${sp.tps} tok/s`;
           if (spDur) spDur.textContent = sp.duration ? `${sp.duration}s` : '—';
           if (spTtft) spTtft.textContent = sp.ttft ? `${sp.ttft}s` : '—';
           if (spTokens) spTokens.textContent = `${fmt(sp.outputTokens)} tok`;
-          if (spTakeaway) {
-            const modelStr = d?.model ? `（${d.model}）` : '';
-            const streamInfo = sp.streamingTps ? t('speed.streamPart', { tps: sp.streamingTps }) : '';
-            const avgPart = avgSpForRender?.avgTps != null
-              ? t('speed.avgPart', {
-                avgTps: avgSpForRender.avgTps,
-                count: avgSpForRender.count,
-                totalTok: fmt(avgSpForRender.totalOutputTokens),
-                totalDur: avgSpForRender.totalDurationSec ?? '—'
-              })
-              : '';
-            spTakeaway.textContent = t('speed.takeaway.ok', {
-              tone: sp.tps >= 35 ? t('speed.tone.smooth') : t('speed.tone.steady'),
-              tps: sp.tps,
-              stream: streamInfo,
-              dur: sp.duration,
-              tok: fmt(sp.outputTokens),
-              model: modelStr,
-              avgPart
-            });
-          }
         } else {
-          if (spBadge) { spBadge.textContent = state.requestBusy ? t('speed.pill.calc') : t('speed.pill.idle'); spBadge.className = 'key-pill pill-muted'; }
           if (spVal) spVal.textContent = '—';
           if (spDur) spDur.textContent = '—';
           if (spTtft) spTtft.textContent = '—';
           if (spTokens) spTokens.textContent = '—';
-          if (spTakeaway) spTakeaway.textContent = t('speed.takeaway.idle');
         }
       }
     }
@@ -16161,7 +15103,6 @@
     if (refreshBtn) refreshBtn.disabled = state.scanBusy;
     scheduleLatestCallRefresh({ allowTimelineRefresh: false });
     if (typeof syncContextPanelContainerWidthTier === 'function') syncContextPanelContainerWidthTier();
-    if (typeof renderContextTrendCard === 'function') renderContextTrendCard();
     if (typeof renderSessionBentoSections === 'function') renderSessionBentoSections();
     if (state.historyDrawerOpen) renderSessionTimeline();
     renderComposerStatusBar();
@@ -17255,7 +16196,7 @@
   function computeQuotaVisualSignature(view) {
     if (!view || !Array.isArray(view.pools)) return 'empty';
     const parts = [
-      quotaBadgeWindowMode || 'auto',
+      'both',
       view.currentModel?.productKey || '',
       view.activeStatus || '',
       view.badge?.fraction == null ? 'null' : view.badge.fraction.toFixed(4)
@@ -17558,7 +16499,7 @@
 
   function applyQuotaBadgeWindowModeToView(view, core) {
     if (!view || !Array.isArray(view.pools) || !view.pools.length) return view;
-    const mode = VALID_QUOTA_WINDOW_MODES.includes(quotaBadgeWindowMode) ? quotaBadgeWindowMode : 'auto';
+    const mode = 'both';
     const hasUnmatchedCurrent = Boolean(view.currentModel && !view.currentModel.poolKey) || Boolean(view.currentModel?.isUnknownModel);
     if (hasUnmatchedCurrent) {
       return {
@@ -17591,8 +16532,7 @@
       return { ...view, badge: { ...(view.badge || {}), windowMode: mode, dualBuckets: null } };
     }
     const selFn = typeof selectPrimaryQuotaBucket === 'function' ? selectPrimaryQuotaBucket : core?.selectPrimaryQuotaBucket;
-    const pickMode = mode === 'both' ? 'auto' : mode;
-    const sel = selFn ? selFn(targetPool.buckets, pickMode) : null;
+    const sel = selFn ? selFn(targetPool.buckets, 'auto') : null;
     const pb = sel?.primaryBucket || targetPool.primaryBucket || targetPool.buckets[0] || null;
     if (pb) {
       targetPool.primaryBucket = pb;
@@ -17602,7 +16542,7 @@
     const fmtPct = f => (core?.formatQuotaPercentText ? core.formatQuotaPercentText(f) : `${Math.round(Number(f) * 100)}%`);
     let dualBuckets = null;
     const pairFn = typeof resolveQuotaWindowBucketPair === 'function' ? resolveQuotaWindowBucketPair : core?.resolveQuotaWindowBucketPair;
-    if (mode === 'both' && pairFn && view.activeStatus !== 'error' && view.activeStatus !== 'no_permission') {
+    if (pairFn && view.activeStatus !== 'error' && view.activeStatus !== 'no_permission') {
       const pair = pairFn(targetPool.buckets);
       if (pair?.bucket5h && pair?.bucket7d && pair.bucket5h.remainingFraction != null && pair.bucket7d.remainingFraction != null) {
         dualBuckets = [
@@ -17704,9 +16644,8 @@
           isResetPassed: rm.isResetPassed
         };
       });
-      const pickMode = quotaBadgeWindowMode === 'both' ? 'auto' : quotaBadgeWindowMode;
       const sel = (typeof selectPrimaryQuotaBucket === 'function')
-        ? selectPrimaryQuotaBucket(nextBuckets, pickMode)
+        ? selectPrimaryQuotaBucket(nextBuckets, 'auto')
         : (() => {
           const priced = nextBuckets.filter(b => b.remainingFraction !== null).sort((a, b) => a.remainingFraction - b.remainingFraction);
           return { primaryBucket: priced[0] || nextBuckets[0] || null, selectionReason: priced.length <= 1 ? 'single_window' : 'tighter_window' };
@@ -17925,24 +16864,15 @@
       return t('quota.est.coverageIncomplete');
     }
     if (est.estRemainingTokens != null && est.estRemainingShort) {
-      let basisKey = 'quota.est.basisCached';
-      if (est.estBasis === 'stale_with_divergence' || est.estSource === 'unreliable_cached') {
-        basisKey = 'quota.est.basisStaleDivergence';
-      } else if (est.estBasis === 'delta_calibrated' && est.estSource === 'delta') {
-        basisKey = 'quota.est.basisDelta';
-      } else if (est.estBasis === 'cycle_estimated' && est.estSource === 'cycle') {
-        basisKey = 'quota.est.basisCycle';
-      }
       const mainPart = t('quota.est.approx', { tokens: est.estRemainingShort });
-      const basisPart = t(basisKey);
       const mixedPart = est.mixedPoolModels ? ` (${t('quota.est.mixedModels')})` : '';
       const core = typeof __AGContextMeterCore !== 'undefined' ? __AGContextMeterCore : null;
       const usedShort = est.cycleTokensUsed > 0 && core?.formatApproxTokensShort
         ? core.formatApproxTokensShort(est.cycleTokensUsed)
         : null;
       return usedShort
-        ? `${mainPart} · ${basisPart}${mixedPart} · ${t('quota.est.cycleUsed', { used: usedShort })}`
-        : `${mainPart} · ${basisPart}${mixedPart}`;
+        ? `${mainPart}${mixedPart} · ${t('quota.est.cycleUsed', { used: usedShort })}`
+        : `${mainPart}${mixedPart}`;
     }
     return t('quota.est.waiting');
   }
@@ -18135,43 +17065,12 @@
         }
         track.appendChild(segsWrap);
 
-        // 时间基准与消耗节奏下轨：原地复用于 row.children[2]
-        const paceWrap = document.createElement('div');
-        paceWrap.className = 'quota-pace-wrap';
-        paceWrap.hidden = true;
-
-        const paceTrack = document.createElement('div');
-        paceTrack.className = 'quota-pace-track';
-        const paceTimeFill = document.createElement('div');
-        paceTimeFill.className = 'quota-pace-time-fill';
-        const paceGap = document.createElement('div');
-        paceGap.className = 'quota-pace-gap';
-        paceGap.hidden = true;
-        const paceTick = document.createElement('div');
-        paceTick.className = 'quota-pace-tick';
-        paceTrack.appendChild(paceTimeFill);
-        paceTrack.appendChild(paceGap);
-        paceTrack.appendChild(paceTick);
-
-        const paceMeta = document.createElement('div');
-        paceMeta.className = 'quota-pace-meta';
-        const paceTimeText = document.createElement('span');
-        paceTimeText.className = 'quota-pace-time-text';
-        const paceTierPill = document.createElement('span');
-        paceTierPill.className = 'quota-pace-tier-pill';
-        paceMeta.appendChild(paceTimeText);
-        paceMeta.appendChild(paceTierPill);
-
-        paceWrap.appendChild(paceTrack);
-        paceWrap.appendChild(paceMeta);
-
         const estEl = document.createElement('div');
         estEl.className = 'quota-bucket-est';
         estEl.hidden = true;
 
         row.appendChild(meta);
         row.appendChild(track);
-        row.appendChild(paceWrap);
         row.appendChild(estEl);
         refs = {
           nameEl,
@@ -18188,12 +17087,6 @@
           chargeRef: { track, chargeStage, segFills, activeCells: 0, chargeEligible: false },
           segsWrap,
           segFills,
-          paceWrap,
-          paceTimeFill,
-          paceGap,
-          paceTick,
-          paceTimeText,
-          paceTierPill,
           estEl
         };
         quotaNodeRefsMap.set(row, refs);
@@ -18201,8 +17094,7 @@
 
       const {
         nameEl, miniSvg, miniFill, miniDot, pctEl, resetEl, track, fillEl,
-        chargeStage, chargeRef, segsWrap, segFills,
-        paceWrap, paceTimeFill, paceGap, paceTick, paceTimeText, paceTierPill, estEl
+        chargeStage, chargeRef, segsWrap, segFills, estEl
       } = refs;
       if (nameEl) setQuotaTextIfChanged(nameEl, formatQuotaWindowTitle(b));
 
@@ -18358,63 +17250,6 @@
           if (chargeEligible && Array.isArray(opts.chargeTargets)) {
             opts.chargeTargets.push(chargeRef);
           }
-        }
-      }
-
-      if (paceWrap) {
-        if (pace) {
-          setQuotaHiddenIfChanged(paceWrap, false);
-          setQuotaAttrIfChanged(paceWrap, 'data-pace-tier', String(pace.tier));
-          const timeLeftPctStr = `${(pace.timeRemaining * 100).toFixed(2)}%`;
-          if (paceTimeFill?.style && paceTimeFill.style.width !== timeLeftPctStr) {
-            paceTimeFill.style.width = timeLeftPctStr;
-          }
-          if (paceTick?.style && paceTick.style.left !== timeLeftPctStr) {
-            paceTick.style.left = timeLeftPctStr;
-          }
-          if (paceGap) {
-            if (pace.hasGap && pace.gapWidthPct > 0) {
-              setQuotaHiddenIfChanged(paceGap, false);
-              setQuotaAttrIfChanged(paceGap, 'data-pace-tier', String(pace.tier));
-              if (paceGap.style) {
-                const lStr = `${pace.gapLeftPct.toFixed(2)}%`;
-                const wStr = `${pace.gapWidthPct.toFixed(2)}%`;
-                if (paceGap.style.left !== lStr) paceGap.style.left = lStr;
-                if (paceGap.style.width !== wStr) paceGap.style.width = wStr;
-              }
-            } else {
-              setQuotaHiddenIfChanged(paceGap, true);
-            }
-          }
-          const countdownStr = formatCountdownMsCompact(pace.remainingTimeMs);
-          if (paceTimeText) {
-            setQuotaTextIfChanged(paceTimeText, t('quota.pace.resetIn', { countdown: countdownStr, pct: pace.timePct }));
-          }
-          const pillLabel = formatQuotaPaceDeltaText(pace);
-          if (paceTierPill) {
-            setQuotaAttrIfChanged(paceTierPill, 'data-pace-tier', String(pace.tier));
-            setQuotaTextIfChanged(paceTierPill, pillLabel);
-          }
-          const deltaSign = pace.deltaPct >= 0 ? '+' : '';
-          const tipLines = [
-            t('quota.pace.tooltip', {
-              quotaPct: pace.quotaPct,
-              timePct: pace.timePct,
-              countdown: countdownStr,
-              window: formatQuotaWindowTitle(b),
-              deltaStr: `${deltaSign}${pace.deltaPct}%`,
-              tierLabel: getQuotaPaceTierLabel(pace)
-            })
-          ];
-          if (pace.estRunoutMs) {
-            tipLines.push(t('quota.pace.estRunout', { eta: formatCountdownMsCompact(pace.estRunoutMs) }));
-          }
-          const tipText = tipLines.join('\n');
-          if (paceWrap.title !== tipText) paceWrap.title = tipText;
-        } else {
-          setQuotaHiddenIfChanged(paceWrap, true);
-          removeQuotaAttrIfPresent(paceWrap, 'data-pace-tier');
-          if (paceGap) setQuotaHiddenIfChanged(paceGap, true);
         }
       }
 
@@ -18842,37 +17677,8 @@
       } else {
         removeQuotaAttrIfPresent(bQuota, 'data-quota-pace-tier');
       }
-      const tipModel = view.currentModel?.productLabel || t('quota.current.unmatched');
-      const matchedPoolObj = matchedPoolObjTop;
-      const reasonMap = {
-        tighter_window: '最紧缩窗口优先',
-        tie_window: '同余量优先短窗口',
-        single_window: '单一限额窗口',
-        user_5h: t('quota.modeTag.5h'),
-        user_weekly: t('quota.modeTag.weekly')
-      };
-      const winLines = (matchedPoolObj?.buckets || []).map(b => {
-        const wTag = b.windowShort || formatQuotaWindowTitle(b);
-        const wReset = b.hasResetTime ? `${b.resetTimeText} (${formatCountdownMsCompact((b.resetAtMs || 0) - nowMs)})` : t('quota.time.unknown');
-        const paceNote = (b.pace && b.pace.available && topPaceAllowed) ? ` · ${formatQuotaPaceDeltaText(b.pace)}` : '';
-        return `${wTag}: ${b.percentText || t('quota.time.unknown')} (${wReset}${paceNote})`;
-      });
-      const selNote = matchedPoolObj?.primaryBucket
-        ? `${matchedPoolObj.primaryBucket.windowShort || formatQuotaWindowTitle(matchedPoolObj.primaryBucket)} · ${reasonMap[matchedPoolObj.selectionReason] || ''}`
-        : '';
-      const modeTag = t(`quota.modeTag.${quotaBadgeWindowMode}`);
-      const updatedStr = view.fetchedAtMs ? new Date(view.fetchedAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : t('quota.time.unknown');
-      const poolHeader = matchedPoolObj?.title ? ` · ${matchedPoolObj.title}` : '';
-      const tipReset = view.activeReset?.hasResetTime
-        ? `${view.activeReset.resetTimeText} (${formatCountdownMsCompact((view.activeReset.resetAtMs || 0) - nowMs)})`
-        : t('quota.time.unknown');
-      const nextTitle = [
-        `${tipModel}${poolHeader} · ${view.activeStatusLabel} (${view.badge.text})${selNote ? ` [${selNote}]` : ''} · [${modeTag}]`,
-        winLines.length ? winLines.join(' | ') : `${t('quota.time.reset')}: ${tipReset}`,
-        `更新: ${updatedStr}`,
-        t('settings.quotaBadgeMode.desc')
-      ].filter(Boolean).join('\n');
-      if (bQuota.title !== nextTitle) bQuota.title = nextTitle;
+      if (bQuota.title) bQuota.title = '';
+      removeQuotaAttrIfPresent(bQuota, 'title');
       setQuotaAttrIfChanged(bQuota, 'aria-label', `${t('badge.quota.aria')}: ${view.badge.text} (${view.activeStatusLabel})`);
     }
     if (qPaceDot) {
@@ -18908,8 +17714,7 @@
         quotaBadgeLastHasFraction = true;
       }
     }
-    const useDualDisplay = quotaBadgeWindowMode === 'both'
-      && state.layoutMode !== 'compact'
+    const useDualDisplay = state.layoutMode !== 'compact'
       && Array.isArray(view.badge.dualBuckets)
       && view.badge.dualBuckets.length === 2;
     if (bQuota) {
@@ -19067,10 +17872,9 @@
       }
     }
 
-    // 三时间分列渲染：数据更新时间 / 下次自动刷新 / 当前额度重置
+    // 双时间分列渲染：数据更新时间 / 下次自动刷新
     const tUpd = el('quota-time-updated');
     const tNext = el('quota-time-next');
-    const tReset = el('quota-time-reset');
     if (tUpd) {
       const updStr = formatQuotaDateTime(view.fetchedAtMs);
       setQuotaTextIfChanged(tUpd, updStr);
@@ -19098,17 +17902,6 @@
         setQuotaTextIfChanged(tNext, nextStr);
         if (tNext.title !== nextStr) tNext.title = nextStr;
       }
-    }
-    if (tReset) {
-      let resetStr = t('quota.time.unknown');
-      if (view.activeReset?.hasResetTime) {
-        const diffText = view.activeReset.isResetPassed
-          ? t('quota.resetPassReason')
-          : formatCountdownMsCompact((view.activeReset.resetAtMs || 0) - nowMs);
-        resetStr = `${view.activeReset.resetTimeText} (${diffText})`;
-      }
-      setQuotaTextIfChanged(tReset, resetStr);
-      if (tReset.title !== resetStr) tReset.title = resetStr;
     }
 
     // 当前会话模型概览卡片（唯一主池双轨与所属模型芯片）
@@ -19157,10 +17950,7 @@
     };
 
     const curModelEl = el('quota-cur-model');
-    const curPoolEl = el('quota-cur-pool');
     const curEstEl = el('quota-cur-est');
-    const curStatusEl = el('quota-cur-status');
-    const curPacePillEl = el('quota-cur-pace-pill');
     const curAlertEl = el('quota-cur-alert');
     const curBucketsEl = el('quota-cur-buckets');
     const curModelsChipsEl = el('quota-cur-models-chips');
@@ -19170,9 +17960,6 @@
 
     if (curModelEl) {
       setQuotaTextIfChanged(curModelEl, view.currentModel?.productLabel || t('quota.current.unmatched'));
-    }
-    if (curPoolEl) {
-      setQuotaTextIfChanged(curPoolEl, view.currentModel?.poolTitle ? `${view.currentModel.poolTitle}` : '');
     }
     if (curEstEl) {
       const curEstText = !view.currentModel?.noPermission && matchedPoolObj?.primaryBucket?.tokenEstimate
@@ -19186,36 +17973,11 @@
         setQuotaTextIfChanged(curEstEl, '');
       }
     }
-    if (curStatusEl) {
-      setQuotaClassIfChanged(curStatusEl, `key-pill ${getQuotaPillClass(view.activeStatus)}`);
-      setQuotaTextIfChanged(curStatusEl, getQuotaStatusLabelText(view.activeStatus));
-    }
-    if (curPacePillEl) {
-      const curPrimaryPace = !view.currentModel?.noPermission && !paceSuppressedGlobal && matchedPoolObj?.primaryBucket?.pace?.available
-        ? matchedPoolObj.primaryBucket.pace
-        : null;
-      if (curPrimaryPace) {
-        setQuotaHiddenIfChanged(curPacePillEl, false);
-        setQuotaAttrIfChanged(curPacePillEl, 'data-pace-tier', String(curPrimaryPace.tier));
-        setQuotaTextIfChanged(curPacePillEl, `${t('quota.pace.labelPrefix')} · ${formatQuotaPaceDeltaText(curPrimaryPace)}`);
-      } else {
-        setQuotaHiddenIfChanged(curPacePillEl, true);
-        removeQuotaAttrIfPresent(curPacePillEl, 'data-pace-tier');
-        setQuotaTextIfChanged(curPacePillEl, '');
-      }
-    }
     if (curAlertEl) {
       if (view.currentModel?.noPermission && view.currentModel?.unavailabilityReason) {
         setQuotaHiddenIfChanged(curAlertEl, false);
         setQuotaAttrIfChanged(curAlertEl, 'data-kind', 'noperm');
         setQuotaTextIfChanged(curAlertEl, view.currentModel.unavailabilityReason);
-      } else if (
-        view.currentModel?.noticeText &&
-        !/^(?:new|beta|preview|updated|notice|recommended)$/i.test(String(view.currentModel.noticeText).trim())
-      ) {
-        setQuotaHiddenIfChanged(curAlertEl, false);
-        setQuotaAttrIfChanged(curAlertEl, 'data-kind', 'notice');
-        setQuotaTextIfChanged(curAlertEl, `Notice: ${view.currentModel.noticeText}`);
       } else {
         setQuotaHiddenIfChanged(curAlertEl, true);
       }
@@ -19697,55 +18459,6 @@
     }
   }
 
-  el('btn-ctx-timing-diag-toggle')?.addEventListener('click', () => {
-    state.timingDiagExpanded = !state.timingDiagExpanded;
-    state.speedBreakdownOpen = state.timingDiagExpanded;
-    syncTimingDiagFoldUi?.();
-    if (typeof evaluateGenerationExperience === 'function') {
-      renderSpeedExperienceInPlace(evaluateGenerationExperience(resolveSpeedEvaluationInput(), currentPanelLanguage));
-    }
-    positionFloatingPanels();
-  });
-
-  el('latest-call-summary-row')?.addEventListener('click', () => {
-    state.latestCallDetailOpen = !state.latestCallDetailOpen;
-    if (!state.latestCallDetailOpen && state.pinnedCallRecord) {
-      state.pinnedCallRecord = null;
-      renderSessionTimeline();
-    }
-    if (!state.latestCallDetailOpen && state.pendingLatestCallRecord) {
-      renderLatestCallCard({ fromUserAction: true });
-    } else {
-      syncLatestCallDetailsVisibility();
-    }
-    positionFloatingPanels();
-  });
-  el('latest-call-summary-row')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      el('latest-call-summary-row')?.click();
-    }
-  });
-  el('latest-call-new-banner')?.addEventListener('click', () => {
-    state.pinnedCallRecord = null;
-    state.pendingLatestCallRecord = null;
-    renderLatestCallCard({ fromUserAction: true });
-    if (state.historyDrawerOpen) renderSessionTimeline();
-    positionFloatingPanels();
-  });
-  el('btn-session-history-toggle')?.addEventListener('click', () => {
-    state.historyDrawerOpen = !state.historyDrawerOpen;
-    if (!state.historyDrawerOpen && state.pinnedCallRecord) {
-      state.pinnedCallRecord = null;
-      renderLatestCallCard({ fromUserAction: true, skipAnim: true });
-    }
-    renderSessionTimeline();
-    if (state.historyDrawerOpen && state.route) {
-      void fetchSessionTimeline(state.route, { force: !state.sessionTimeline });
-    }
-    positionFloatingPanels();
-    syncPanelPickerActiveState();
-  });
   el('btn-timeline-load-more')?.addEventListener('click', () => {
     state.timelinePageLimit = (Number(state.timelinePageLimit) || 10) + 10;
     renderSessionTimeline();
@@ -19779,22 +18492,6 @@
       positionFloatingPanels();
     }
   });
-  el('ctx-trend-mode-total')?.addEventListener('click', () => {
-    state.contextTrendMode = 'total';
-    renderContextTrendCard();
-  });
-  el('ctx-trend-mode-delta')?.addEventListener('click', () => {
-    state.contextTrendMode = 'delta';
-    renderContextTrendCard();
-  });
-  el('ctx-trend-gran-step')?.addEventListener('click', () => {
-    state.contextTrendGranularity = 'step';
-    renderContextTrendCard();
-  });
-  el('ctx-trend-gran-turn')?.addEventListener('click', () => {
-    state.contextTrendGranularity = 'turn';
-    renderContextTrendCard();
-  });
   el('btn-ctx-return-latest')?.addEventListener('click', () => {
     returnToLatestSessionPoint();
   });
@@ -19806,7 +18503,6 @@
   let refreshFeedbackState = 'idle';
   let refreshFeedbackInFlight = false;
   let refreshStateTimer = null;
-  let refreshShimmerTimer = null;
 
   function applyRefreshFeedbackState(nextState) {
     refreshFeedbackState = nextState;
@@ -19823,25 +18519,6 @@
       return typeof window?.matchMedia === 'function'
         && Boolean(window.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
     } catch { return false; }
-  }
-
-  /**
-   * 仅在手动刷新成功瞬间给当前卡片上下文主进度条触发一次轻扫高光。
-   * 只改伪元素的 transform 与 opacity，零重排、不跳滚动条；后台静默轮询绝不调用。
-   */
-  function triggerOverviewTrackShimmer() {
-    const track = el('ctx-main-track');
-    if (!track) return false;
-    if (isReducedMotionPreferred()) return false;
-    track.removeAttribute?.('data-refresh-shimmer');
-    try { void track.offsetWidth; } catch { }
-    track.setAttribute?.('data-refresh-shimmer', 'on');
-    if (refreshShimmerTimer) clearTimeout(refreshShimmerTimer);
-    refreshShimmerTimer = setTimeout(() => {
-      refreshShimmerTimer = null;
-      try { track.removeAttribute?.('data-refresh-shimmer'); } catch { }
-    }, 460);
-    return true;
   }
 
   function scheduleRefreshTerminal(state) {
@@ -19875,7 +18552,6 @@
     refreshFeedbackInFlight = false;
     if (ok) {
       scheduleRefreshTerminal('done');
-      triggerOverviewTrackShimmer();
     } else {
       scheduleRefreshTerminal('error');
     }
@@ -19884,56 +18560,6 @@
 
   el('btn-ctx-session-refresh')?.addEventListener('click', () => {
     void runSessionRefreshFeedback();
-  });
-  el('btn-ctx-return-latest')?.addEventListener('click', () => {
-    returnToLatestSessionPoint();
-  });
-  el('ctx-subtrack-mode-comp')?.addEventListener('click', () => {
-    state.ctxSubtrackMode = 'comp';
-    renderSessionBentoSections();
-  });
-  el('ctx-subtrack-mode-cache')?.addEventListener('click', () => {
-    state.ctxSubtrackMode = 'cache';
-    renderSessionBentoSections();
-  });
-
-  el('btn-ctx-cmp-step')?.addEventListener('click', () => {
-    state.ctxCompareBase = 'prev_step';
-    renderSessionBentoSections();
-  });
-  el('btn-ctx-cmp-turn')?.addEventListener('click', () => {
-    state.ctxCompareBase = 'prev_turn';
-    renderSessionBentoSections();
-  });
-  el('ctx-trend-card')?.addEventListener('keydown', (e) => {
-    const pts = Array.isArray(state.lastTrendSeries?.points) ? state.lastTrendSeries.points : [];
-    if (!pts.length) return;
-    if (e.key === 'Escape') {
-      e.preventDefault?.();
-      returnToLatestSessionPoint();
-      return;
-    }
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault?.();
-    let curIdx = pts.findIndex(p =>
-      (state.selectedTrendCallId && ((p.callId && p.callId === state.selectedTrendCallId) || (p.stepIndex != null && `step:${p.stepIndex}` === state.selectedTrendCallId) || String(p.index) === String(state.selectedTrendCallId)))
-      || (state.pinnedCallRecord && ((p.callId && p.callId === state.pinnedCallRecord.callId) || (p.stepIndex != null && p.stepIndex === state.pinnedCallRecord.stepIndex)))
-    );
-    if (curIdx < 0) curIdx = pts.length - 1;
-    let nextIdx = curIdx;
-    if (e.key === 'ArrowLeft') nextIdx = Math.max(0, curIdx - 1);
-    else if (e.key === 'ArrowRight') nextIdx = Math.min(pts.length - 1, curIdx + 1);
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = pts.length - 1;
-    const targetPt = pts[nextIdx];
-    if (targetPt) {
-      jumpToStepOrTurn({ stepIndex: targetPt.stepIndex ?? null, turnIndex: targetPt.turnIndex ?? null, callId: targetPt.callId || null });
-    }
-  });
-  ['btn-save-default-view-ctx', 'btn-save-default-view-tokens'].forEach(btnId => {
-    el(btnId)?.addEventListener('click', () => {
-      void saveCurrentViewAsDefault(btnId);
-    });
   });
 
   el('btn-quota-refresh')?.addEventListener('click', () => {
@@ -20090,7 +18716,7 @@
       if (keepAuxOpen && activeContextTab === 'session') {
         state.historyDrawerOpen = true;
       }
-      hideContextTooltip(); renderFiles(state.scan?.session || null); render();
+      renderFiles(state.scan?.session || null); render();
       syncAuxContextBar();
       if (keepAuxOpen && id && activeContextTab === 'session' && !state.timelineLoading) {
         void fetchSessionTimeline(id, { force: true });
@@ -20331,7 +18957,6 @@
     switchHeatView: view => switchHeatView(view),
     getActiveHeatView: () => activeHeatView,
     renderHeatmapMonthly: () => renderHeatmapMonthly(),
-    renderHeatmapYearly: () => renderHeatmapYearly(),
     checkUpdate: manual => checkAppUpdate(manual),
     applyUpdate: () => applyAppUpdate(),
     getLatestRelease: () => cachedLatestRelease,
@@ -20913,7 +19538,6 @@
       holdMs: REFRESH_TERMINAL_HOLD_MS,
       shimmerActive: el('ctx-main-track')?.getAttribute?.('data-refresh-shimmer') === 'on'
     }),
-    triggerOverviewTrackShimmerForTest: () => triggerOverviewTrackShimmer(),
     toggleRadialMenuForTest: (mode, anchorNode) => toggleRadialMenu(mode, anchorNode),
     closeRadialMenuForTest: (immediate) => closeRadialMenu(Boolean(immediate)),
     computeRadialGeometryForTest: (mode, rect, vw, vh) => computeRadialGeometry(mode, rect, vw, vh),
@@ -21066,6 +19690,7 @@
       syncHostStackingElevation(false);
       try { uninstallRequestInterceptor(); } catch { }
       try { themeObserver?.disconnect(); } catch { }
+      try { panelResizeObserver?.disconnect?.(); panelResizeObserver = null; } catch { }
       try {
         window.removeEventListener?.('mousemove', onPointerMove);
         window.removeEventListener?.('mouseup', onPointerUp);
@@ -21083,7 +19708,6 @@
   };
   if (el('v-tokens')) el('v-tokens').textContent = formatDisplayVersion(METER_RENDERER_VERSION);
   syncDockPositionUi();
-  syncQuotaWindowModeUi();
   syncAllViewPrefControlsUi();
   syncRadialSwitchesUi();
   if (el('chk-show-composer-quota')) el('chk-show-composer-quota').checked = showComposerQuotaSummary;
@@ -21109,8 +19733,6 @@
     }
   } catch { }
   if (typeof initSessionCockpitGrid === 'function') initSessionCockpitGrid();
-  if (typeof initTrendPulseControls === 'function') initTrendPulseControls();
-  if (typeof initCrossSessionInsightsControls === 'function') initCrossSessionInsightsControls();
   hostSettingsCtrl?.start?.();
   if (inheritedHotReloadState) {
     applyInheritedHotReloadState(inheritedHotReloadState);

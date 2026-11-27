@@ -389,7 +389,7 @@ test('ELV-99: meter-collector defaultViewPrefs 8 字段清洗、磁盘往返与 
     // 传入混杂合法和非法取值，只保留合法取值，非法项安全回退
     collector.savePluginSettings({
       defaultViewPrefs: {
-        heatView: 'yearly',
+        heatView: 'monthly',
         modelUsagePeriodDays: '30',
         costScope: 'all',
         contextTrendMode: 'delta',
@@ -402,7 +402,7 @@ test('ELV-99: meter-collector defaultViewPrefs 8 字段清洗、磁盘往返与 
     }, dir);
     const loaded1 = collector.getPluginSettings(dir);
     assert.deepEqual(loaded1.defaultViewPrefs, {
-      heatView: 'yearly',
+      heatView: 'monthly',
       modelUsagePeriodDays: 30,
       costScope: 'all',
       contextTrendMode: 'delta',
@@ -411,17 +411,17 @@ test('ELV-99: meter-collector defaultViewPrefs 8 字段清洗、磁盘往返与 
       timelineSortOrder: 'delta_desc',
       reqLogSortBy: 'cost_desc'
     });
-    assert.equal(loaded1.savedHeatView, 'yearly');
+    assert.equal(loaded1.savedHeatView, 'monthly');
 
-    // 仅切换临时 heatView (savedHeatView: 'daily')，绝不破坏已保存的 defaultViewPrefs.heatView ('yearly')
+    // 仅切换临时 heatView (savedHeatView: 'daily')，绝不破坏已保存的 defaultViewPrefs.heatView ('monthly')
     collector.savePluginSettings({ savedHeatView: 'daily' }, dir);
     const loaded2 = collector.getPluginSettings(dir);
     assert.equal(loaded2.savedHeatView, 'daily');
-    assert.equal(loaded2.defaultViewPrefs.heatView, 'yearly');
+    assert.equal(loaded2.defaultViewPrefs.heatView, 'monthly');
 
-    // 非法默认值全部被清洗
+    // 非法及已移除的 yearly/cum 默认值全部被清洗回 daily
     const sanitized = collector.sanitizeDefaultViewPrefs({
-      heatView: 'invalid',
+      heatView: 'yearly',
       modelUsagePeriodDays: 999,
       costScope: 'x',
       contextTrendMode: 'y',
@@ -431,12 +431,13 @@ test('ELV-99: meter-collector defaultViewPrefs 8 字段清洗、磁盘往返与 
       reqLogSortBy: 'unknown'
     });
     assert.deepEqual(sanitized, collector.DEFAULT_VIEW_PREFS);
+    assert.equal(collector.sanitizeDefaultViewPrefs({ heatView: 'cum' }).heatView, 'daily');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志排序、设为默认保存及模拟冷启动恢复', async () => {
+test('ELV-98 + ELV-99: 时间线与请求日志排序、默认视图保存及模拟冷启动恢复', async () => {
   const tl = core.groupSessionCallsByTurns([
     { stepIndex: 0, text: 'Prompt 1' },
     { stepIndex: 3, text: 'Prompt 2' },
@@ -472,32 +473,15 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
     const api1 = h1.sandbox.__AGContextMeter;
     await h1.flush();
 
-    // 1. 打开上下文面板 -> 自动触发或手动拉取时间线后，点击趋势图 S4 柱条联动到请求明细并核对数字一致
+    // 1. 打开上下文面板，验证趋势卡片已移除且基础上下文面板仍可正常渲染
     h1.ensureEl('badge').click();
     await h1.flush();
-    const svg = h1.ensureEl('ctx-trend-svg');
-    const hitS4 = svg.querySelector('[data-step-index="4"]');
-    assert.ok(hitS4, 'SVG 中必须渲染步号 S4 交互柱条');
-    hitS4.click();
-    const trState = api1.getContextTrendStateForTest();
-    assert.equal(trState.basis, 'server_usage');
-    assert.equal(trState.pinnedCallStepIndex, 4);
-    assert.equal(trState.latestDetailOpen, true);
-    assert.match(trState.inspectText, /S4.*11K.*\+7K/);
-    const totalInputCell = trState.detailGridCells.find(c => c.v.includes('11,000'));
-    assert.ok(totalInputCell, '趋势图 S4 (11.0K) 必须与下方 #latest-call-detail-grid 总输入 11,000 严格一致');
-
-    // 切到增量模式 & 逐轮
-    h1.ensureEl('ctx-trend-mode-delta').click();
-    h1.ensureEl('ctx-trend-gran-turn').click();
-    const deltaTurnState = api1.getContextTrendStateForTest();
-    assert.equal(deltaTurnState.mode, 'delta');
-    assert.equal(deltaTurnState.granularity, 'turn');
-    assert.equal(deltaTurnState.series.points.length, 3);
-    assert.equal(deltaTurnState.series.points[2].deltaTokens, -6000);
+    const tplSrc = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
+    assert.doesNotMatch(tplSrc, /id="ctx-trend-card"/, '趋势卡片已按要求移除');
 
     // 2. 时间线 3 种排序与请求日志排序验证
-    h1.ensureEl('btn-session-history-toggle').click();
+    api1.toggleSessionHistoryForTest(true);
+    api1.setSessionTimelineForTest(tl);
     await h1.flush();
     const listEl = h1.ensureEl('session-timeline-list');
     // 默认 newest: 第一条为 Turn 3
@@ -525,35 +509,29 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
     h1.ensureEl('req-sort-speed').click();
     assert.match(tbody.children[0].children[11].textContent, /180/, '按速度降序后高速请求 r-small-fast 应排第一');
 
-    // 3. 修改全部 8 项默认偏好的特征字段，点击“设为默认”
+    // 3. 修改保留的默认偏好字段并调用保存默认视图接口
     api1.switchHeatView('monthly');
     h1.ensureEl('model-period-30d').click();
     h1.ensureEl('cost-btn-scope-all').click();
     h1.ensureEl('btn-timeline-delta-mode').click();
-    h1.ensureEl('btn-save-default-view-ctx').click();
+    await api1.saveCurrentViewAsDefaultForTest();
     await h1.flush();
 
     const savedPayload = h1.savedPayloads.find(p => p.defaultViewPrefs);
-    assert.ok(savedPayload, '点击设为默认必须触发 saveSettings 保存 defaultViewPrefs');
+    assert.ok(savedPayload, '保存默认偏好必须触发 saveSettings 保存 defaultViewPrefs');
     assert.equal(savedPayload.defaultViewPrefs.heatView, 'monthly');
     assert.equal(savedPayload.defaultViewPrefs.modelUsagePeriodDays, 30);
     assert.equal(savedPayload.defaultViewPrefs.costScope, 'all');
-    assert.equal(savedPayload.defaultViewPrefs.contextTrendMode, 'delta');
-    assert.equal(savedPayload.defaultViewPrefs.contextTrendGranularity, 'turn');
     assert.equal(savedPayload.defaultViewPrefs.timelineDeltaOnly, true);
     assert.equal(savedPayload.defaultViewPrefs.timelineSortOrder, 'delta_desc');
     assert.equal(savedPayload.defaultViewPrefs.reqLogSortBy, 'speed_desc');
 
     // 校验新增简体中文文案全部存在且非空
     api1.applyStaticTranslationsForTest(h1.sandbox.document);
-    h1.ensureEl('ctx-trend-svg');
     const zhKeys = [
-      'session.trend.title', 'session.trend.modeTotal', 'session.trend.modeDelta',
-      'session.trend.granStep', 'session.trend.granTurn', 'session.trend.basisServer',
-      'session.trend.basisEstimate', 'session.trend.basisMixed', 'session.trend.empty',
-      'session.trend.inspectHint', 'session.timeline.sortNewest', 'session.timeline.sortOldest',
+      'session.timeline.sortNewest', 'session.timeline.sortOldest',
       'session.timeline.sortDelta', 'reqLog.sortTime', 'reqLog.sortTokens', 'reqLog.sortCost',
-      'reqLog.sortDuration', 'reqLog.sortSpeed', 'prefs.saveDefault', 'prefs.savedFeedback',
+      'reqLog.sortDuration', 'reqLog.sortSpeed',
       'settings.dock.auxBack', 'settings.dock.openRightOk'
     ];
     for (const k of zhKeys) {
@@ -564,7 +542,7 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
     h1.sandbox.__AGContextMeter.dispose();
   }
 
-  // 4. 模拟客户端冷启动（全新沙箱实例，仅携带 localStorage 与 persistedSettings），验证全部 8 项恢复
+  // 4. 模拟客户端冷启动（全新沙箱实例，仅携带 localStorage 与 persistedSettings），验证全部恢复
   const h2 = createElv9899Harness({
     storageMap: sharedStorage,
     settingsResponse: persistedSettings,
@@ -574,20 +552,14 @@ test('ELV-98 + ELV-99: 趋势图点击联动步明细、时间线与请求日志
     const api2 = h2.sandbox.__AGContextMeter;
     await h2.flush();
     const restored = api2.getDefaultViewPrefsStateForTest();
-    assert.deepEqual(JSON.parse(JSON.stringify(restored.current)), {
-      heatView: 'monthly',
-      modelUsagePeriodDays: 30,
-      costScope: 'all',
-      contextTrendMode: 'delta',
-      contextTrendGranularity: 'turn',
-      timelineDeltaOnly: true,
-      timelineSortOrder: 'delta_desc',
-      reqLogSortBy: 'speed_desc'
-    });
+    assert.equal(restored.current.heatView, 'monthly');
+    assert.equal(restored.current.modelUsagePeriodDays, 30);
+    assert.equal(restored.current.costScope, 'all');
+    assert.equal(restored.current.timelineDeltaOnly, true);
+    assert.equal(restored.current.timelineSortOrder, 'delta_desc');
+    assert.equal(restored.current.reqLogSortBy, 'speed_desc');
     assert.equal(h2.ensureEl('model-period-30d').classList.contains('active'), true);
     assert.equal(h2.ensureEl('cost-btn-scope-all').classList.contains('active'), true);
-    assert.equal(h2.ensureEl('ctx-trend-mode-delta').classList.contains('active'), true);
-    assert.equal(h2.ensureEl('ctx-trend-gran-turn').classList.contains('active'), true);
     assert.equal(h2.ensureEl('tl-sort-delta').classList.contains('active'), true);
     assert.equal(h2.ensureEl('req-sort-speed').classList.contains('active'), true);
   } finally {
@@ -612,9 +584,7 @@ test('ELV-99: 首次恢复完成后打开 Token 面板触发后台 syncTokenHist
     await h.flush();
     assert.deepEqual(JSON.parse(JSON.stringify(api.getDefaultViewPrefsStateForTest().defaultViewPrefs)), diskDefaults);
 
-    // 用户尚未点击设为默认，先切好临时偏好
-    h.ensureEl('ctx-trend-mode-delta').click();
-    h.ensureEl('ctx-trend-gran-turn').click();
+    // 用户先切好临时偏好
     h.ensureEl('tl-sort-delta').click();
     h.ensureEl('btn-timeline-delta-mode').click();
     h.ensureEl('model-period-30d').click();
@@ -627,28 +597,23 @@ test('ELV-99: 首次恢复完成后打开 Token 面板触发后台 syncTokenHist
       return origGetSettings();
     };
 
-    // 打开 Token 面板（触发 syncTokenHistoryFromHost -> restoreSettingsFromHost({ preserveSessionView: true })），再切换热力图月视图
+    // 打开 Token 面板，再切换热力图月视图
     h.ensureEl('badge-tokens').click();
     h.ensureEl('h-tab-monthly').click();
     await h.flush();
     assert.equal(settingsCalls, 0, '打开 Token 面板不应重复加载已经恢复的用户配置');
 
     const cur = api.getDefaultViewPrefsStateForTest().current;
-    assert.deepEqual(JSON.parse(JSON.stringify(cur)), {
-      heatView: 'monthly',
-      modelUsagePeriodDays: 30,
-      costScope: 'all',
-      contextTrendMode: 'delta',
-      contextTrendGranularity: 'turn',
-      timelineDeltaOnly: true,
-      timelineSortOrder: 'delta_desc',
-      reqLogSortBy: 'tokens_desc'
-    });
+    assert.equal(cur.heatView, 'monthly');
+    assert.equal(cur.modelUsagePeriodDays, 30);
+    assert.equal(cur.costScope, 'all');
+    assert.equal(cur.timelineDeltaOnly, true);
+    assert.equal(cur.timelineSortOrder, 'delta_desc');
+    assert.equal(cur.reqLogSortBy, 'tokens_desc');
 
-    h.ensureEl('btn-save-default-view-tokens').click();
+    await api.saveCurrentViewAsDefaultForTest();
     await h.flush();
     const savedPayload = h.savedPayloads.find(p => p.defaultViewPrefs);
-    assert.equal(savedPayload?.defaultViewPrefs?.contextTrendMode, 'delta');
     assert.equal(savedPayload?.defaultViewPrefs?.heatView, 'monthly');
     assert.equal(savedPayload?.defaultViewPrefs?.modelUsagePeriodDays, 30);
   } finally {

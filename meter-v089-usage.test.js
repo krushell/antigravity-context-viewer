@@ -406,26 +406,27 @@ test('v0.8.9 4: 缓存读取占比口径（加权求和、缺失与零分母区�
 
   const h = createV089DomSandbox();
   try {
+    assert.equal(h.elements.has('src-tab-cli'), false, 'CLI 来源标签已移除');
     h.api.applyTokenHistoryPayload({
       summary: { firstUseDate: '2026-11-16' },
       dailyMapBySource: {
         all: { '2026-11-16': { total: 10500, input: 1000, cache: 9000, output: 500, steps: 2 } },
-        desktop: { '2026-11-16': { total: 10500, input: 1000, cache: 9000, output: 500, steps: 2 } },
-        cli: { '2026-11-16': { total: 5000, input: 0, cache: 0, output: 0, steps: 1 } }
+        desktop: { '2026-11-16': { total: 5000, input: 0, cache: 0, output: 0, steps: 1 } }
       }
     });
     assert.equal(h.api.getTokenCacheBreakdownForTest().ratio, '90%');
-    h.elements.get('src-tab-cli').click();
+    h.elements.get('src-tab-desktop').click();
     assert.equal(h.api.getTokenCacheBreakdownForTest().ratio, '未知');
   } finally {
     h.api.dispose();
   }
 });
 
-test('v0.8.9 5: 最新调用卡片替换动画、同快照去重、阅读保护与 reduced-motion 与切会话重置', () => {
-  // 5a. 正常动画、同快照去重、点击展开阅读保护与滚动位置保持
+test('v0.8.9 5: 最新调用卡片已随趋势卡片移除，调用数据更新与切会话重置仍安全不报错', () => {
   const h = createV089DomSandbox({ reducedMotion: false });
   try {
+    const tplSrc = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
+    assert.doesNotMatch(tplSrc, /id="latest-call-card"/, '#latest-call-card 已随趋势脉冲卡片移除');
     const call1 = {
       callId: 'c1',
       model: 'gemini-4-hydrogen',
@@ -443,39 +444,11 @@ test('v0.8.9 5: 最新调用卡片替换动画、同快照去重、阅读保护�
     h.api.setSessionCallsForTest([call1], { replace: true });
     let st = h.api.getLatestCallCardStateForTest();
     assert.equal(st.displayedCall.callId, 'c1');
-    assert.equal(st.isEntering, false, '首次展示无需替换动画');
 
-    // 新调用到来完成 -> 播一次进入动画
     const call2 = { ...call1, callId: 'c2', outputTokens: 900, timestamp: 1700000005000 };
     h.api.setSessionCallsForTest([call1, call2]);
     st = h.api.getLatestCallCardStateForTest();
     assert.equal(st.displayedCall.callId, 'c2');
-    assert.equal(st.isEntering, true, '新调用替换完成应播一次进入动画');
-
-    // 手动模拟动画结束清 class，再推相同快照 -> 不得重播
-    h.elements.get('latest-call-body').classList.remove('is-entering');
-    h.api.setSessionCallsForTest([call1, { ...call2 }]);
-    st = h.api.getLatestCallCardStateForTest();
-    assert.equal(st.isEntering, false, '相同快照刷新严禁重播动画');
-
-    // 展开详情并验证阅读保护（到来 call3 时不自动覆盖，不更改 scrollTop，弹出新调用横幅）
-    h.elements.get('latest-call-summary-row').click();
-    assert.equal(h.api.getLatestCallCardStateForTest().detailOpen, true);
-    h.elements.get('panel').scrollTop = 260;
-
-    const call3 = { ...call1, callId: 'c3', outputTokens: 1500, timestamp: 1700000010000 };
-    h.api.setSessionCallsForTest([call1, call2, call3]);
-    st = h.api.getLatestCallCardStateForTest();
-    assert.equal(st.displayedCall.callId, 'c2', '详情阅读期间不得自动替换当前详情');
-    assert.equal(st.pendingLatestCall.callId, 'c3');
-    assert.equal(st.bannerVisible, true);
-    assert.equal(h.elements.get('panel').scrollTop, 260, '不得改写滚动位置');
-
-    // 点击横幅跳到最新
-    h.elements.get('latest-call-new-banner').click();
-    st = h.api.getLatestCallCardStateForTest();
-    assert.equal(st.displayedCall.callId, 'c3');
-    assert.equal(st.bannerVisible, false);
 
     // 切会话路由后状态必须清空隔离
     h.sandbox.location.pathname = '/c/22222222-2222-2222-2222-222222222222';
@@ -484,16 +457,6 @@ test('v0.8.9 5: 最新调用卡片替换动画、同快照去重、阅读保护�
     assert.equal(st.displayedCall, null);
   } finally {
     h.api.dispose();
-  }
-
-  // 5b. prefers-reduced-motion 时不施加动画 class
-  const hReduced = createV089DomSandbox({ reducedMotion: true });
-  try {
-    hReduced.api.setSessionCallsForTest([{ callId: 'r1', status: 'final', inputTokens: 100, outputTokens: 20, timestamp: 1700000001000 }], { replace: true });
-    hReduced.api.setSessionCallsForTest([{ callId: 'r2', status: 'final', inputTokens: 200, outputTokens: 40, timestamp: 1700000002000 }]);
-    assert.equal(hReduced.api.getLatestCallCardStateForTest().isEntering, false);
-  } finally {
-    hReduced.api.dispose();
   }
 });
 

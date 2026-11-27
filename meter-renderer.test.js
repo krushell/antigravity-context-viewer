@@ -192,19 +192,17 @@ test('badge renders visual progress bar and concise context number when unhovere
   assert.match(h.elements.get('hover-extra').textContent, /\/ 256K/);
   assert.equal(h.elements.get('key-used').textContent, '216.1K (84.4%)');
   assert.equal(h.elements.get('key-limit').textContent, '256K');
-  assert.match(h.elements.get('key-remaining').textContent, /39\.9K \(15\.6%\)/);
-  assert.match(h.elements.get('key-takeaway').textContent, /已使用 84\.4%/);
+  assert.equal(h.elements.get('key-remaining'), undefined);
+  assert.equal(h.elements.get('key-takeaway'), undefined);
   assert.equal(h.elements.get('key-badge').textContent, '偏高');
   h.sandbox.__AGContextMeter.dispose();
 });
-test('key summary card shows overflow alert and zeroes remaining when exceeded', async () => {
+test('key summary card shows overflow alert when exceeded', async () => {
   const h = harness(); h.finishScan();
   h.pending[0].resolve(response({ retryInfos: [{ error: 'The input token count exceeds the maximum number of tokens allowed 1048576.' }] })); await h.flush();
   assert.equal(h.elements.get('bar-fill').style.width, '100%');
   assert.equal(h.elements.get('amount').textContent, '服务端超限');
   assert.equal(h.elements.get('key-badge').textContent, '已超限');
-  assert.equal(h.elements.get('key-remaining').textContent, '0 (已溢出)');
-  assert.match(h.elements.get('key-takeaway').textContent, /已超出服务端最大限制/);
   h.sandbox.__AGContextMeter.dispose();
 });
 test('theme mode switches freely between light and dark', () => {
@@ -237,8 +235,8 @@ test('speed badge and speed summary card accurately render model output speed an
   assert.equal(h.elements.get('speed-duration').textContent, '21.3s');
   assert.equal(h.elements.get('speed-ttft').textContent, '8.4s');
   assert.match(h.elements.get('speed-tokens').textContent, /2,388 tok/);
-  assert.equal(h.elements.get('speed-badge').textContent, '⚡ 83.7 分 · A');
-  assert.match(h.elements.get('speed-takeaway').textContent, /83\.8 分|整体均速 112\.1 tok\/s/);
+  assert.equal(h.elements.get('speed-badge'), undefined);
+  assert.equal(h.elements.get('speed-takeaway'), undefined);
   h.sandbox.__AGContextMeter.dispose();
 });
 test('decoupled dual panels and hover switching between context and tokens', () => {
@@ -288,7 +286,7 @@ test('decoupled dual panels and hover switching between context and tokens', () 
   h.sandbox.__AGContextMeter.dispose();
 });
 
-test('circular ring indicator and 3-layer tooltip bubble match reference hierarchy on hover and focus', async () => {
+test('circular ring indicator stays determinate and hover/focus shows no tooltip or overflow popup', async () => {
   const h = harness(); h.finishScan();
   h.pending[0].resolve(response({
     usage: { inputTokens: 36500, outputTokens: 500 },
@@ -297,35 +295,21 @@ test('circular ring indicator and 3-layer tooltip bubble match reference hierarc
   await h.flush();
 
   const ringFill = h.elements.get('ring-fill');
-  const tip = h.elements.get('context-tooltip');
-  const tipTitle = h.elements.get('ctx-tip-title');
-  const tipPct = h.elements.get('ctx-tip-pct');
-  const tipDetail = h.elements.get('ctx-tip-detail');
   const badge = h.elements.get('badge');
+  const om = h.elements.get('overflow-menu');
 
   assert.equal(ringFill.getAttribute('data-ring-state'), 'determinate');
-  // 37k / 475k = 7.789% -> rounds to 8% used (92% remaining)
-  assert.equal(tipTitle.textContent, '上下文窗口：');
-  assert.equal(tipPct.textContent, '8% 已用（剩余 92%）');
-  assert.equal(tipDetail.textContent, '已用 37k token，共 475k');
+  assert.equal(h.elements.get('context-tooltip'), undefined, '悬停气泡 #context-tooltip 已移除');
 
-  // Hover opens tooltip, mouseleave closes
-  assert.equal(tip.getAttribute('data-visible'), 'false');
   badge.trigger('mouseenter');
-  assert.equal(tip.getAttribute('data-visible'), 'true');
-  badge.trigger('mouseleave');
-  assert.equal(tip.getAttribute('data-visible'), 'false');
-
-  // Keyboard focus opens tooltip, blur closes
+  assert.equal(om.hidden, true, '悬停 #badge 不得弹出选择器菜单');
   badge.trigger('focus');
-  assert.equal(tip.getAttribute('data-visible'), 'true');
-  badge.trigger('blur');
-  assert.equal(tip.getAttribute('data-visible'), 'false');
+  assert.equal(om.hidden, true, '聚焦 #badge 不得弹出选择器菜单');
 
   h.sandbox.__AGContextMeter.dispose();
 });
 
-test('unknown capacity and estimated states never draw ring as 0% or 100% and preserve estimation labels', async () => {
+test('unknown capacity and estimated states never draw ring as 0% or 100%', async () => {
   const h = harness(); h.finishScan();
   // Case 1: estimated only, no actual server usage
   h.pending[0].resolve(response({
@@ -334,15 +318,8 @@ test('unknown capacity and estimated states never draw ring as 0% or 100% and pr
   await h.flush();
 
   const ringFill = h.elements.get('ring-fill');
-  const tipTitle = h.elements.get('ctx-tip-title');
-  const tipPct = h.elements.get('ctx-tip-pct');
-  const tipDetail = h.elements.get('ctx-tip-detail');
-
   assert.equal(ringFill.getAttribute('data-ring-state'), 'estimated');
   assert.equal(ringFill.getAttribute('stroke-dasharray'), '3.2 4.97');
-  assert.match(tipTitle.textContent, /本地估算/);
-  assert.match(tipPct.textContent, /仅估算/);
-  assert.match(tipDetail.textContent, /≈ 42k token，共 256k/);
 
   h.sandbox.__AGContextMeter.dispose();
 });
@@ -381,19 +358,18 @@ test('progressive width collapse transitions smoothly across 4 stages with hyste
   api.dispose();
 });
 
-test('high-occupancy (>=90%) sets danger occupancy attribute and explicit warning text in tooltip bubble', async () => {
+test('high-occupancy (>=90%) sets danger occupancy attribute and danger badge state', async () => {
   const h = harness(); h.finishScan();
   const api = h.sandbox.__AGContextMeter;
 
-  // High occupancy (>=90%) sets data-occupancy="danger" and explicit text warning in bubble
+  // High occupancy (>=90%) sets data-occupancy="danger"
   h.pending[0].resolve(response({
     usage: { inputTokens: 240000, outputTokens: 2000 },
     chatStartMetadata: { contextWindowMetadata: { maxContextTokens: 256000 } }
   }));
   await h.flush();
   assert.equal(h.host.getAttribute('data-occupancy'), 'danger');
-  assert.match(h.elements.get('ctx-tip-title').textContent, /高占用告警/);
-  assert.match(h.elements.get('ctx-tip-pct').textContent, /接近上限/);
+  assert.equal(h.elements.get('key-badge').textContent, '紧张');
   assert.equal(api.setCustomColor, undefined, '自定义配色 API 必须已移除');
   api.dispose();
 });
@@ -580,7 +556,7 @@ test('timeline starts at actual firstUseDate with zero leading blank cells and s
   const win1 = api.getTimelineWindow();
   assert.equal(win1.firstUseDate, '2026-10-20');
   assert.equal(win1.winStart, '2026-10-20');
-  assert.equal(h.elements.get('first-use-badge').textContent, '首次使用：2026年10月20日');
+  assert.equal(h.elements.get('first-use-badge'), undefined, '首次使用徽标已精简移除');
 
   const colsBox = h.elements.get('h-grid-cols');
   assert.equal(colsBox.children.length, 52);
@@ -596,7 +572,6 @@ test('timeline starts at actual firstUseDate with zero leading blank cells and s
   });
   const win2 = api.getTimelineWindow();
   assert.equal(win2.firstUseDate, '2025-03-15');
-  assert.equal(h.elements.get('first-use-badge').textContent, '首次使用：2025年3月15日');
   assert.equal(win2.canPrev, true);
 
   // Page back to earliest history; winStart must never go earlier than 2025-03-15
@@ -872,7 +847,7 @@ test('tray/root startup visibility and ensureAlive idempotency', async () => {
   api.dispose();
 });
 
-test('network errors are consistently displayed across badge, tooltip, and key summary without clearing context metrics', async () => {
+test('network errors are consistently displayed across badge and key summary without clearing context metrics', async () => {
   const h = harness();
   h.finishScan();
 
@@ -885,25 +860,15 @@ test('network errors are consistently displayed across badge, tooltip, and key s
   }));
   await h.flush();
 
-  // 验证三处对齐：
   // 1. 顶部徽章
   assert.equal(h.elements.get('badge-pct-val').textContent, '网络');
   assert.equal(h.elements.get('amount').textContent, '网络故障');
 
-  // 2. 悬停提示气泡
-  h.elements.get('badge').trigger('mouseenter');
-  assert.equal(h.elements.get('ctx-tip-title').textContent, '网络连接（连接故障）：');
-  assert.equal(h.elements.get('ctx-tip-pct').textContent, '网络连接失败或超时');
-  assert.match(h.elements.get('ctx-tip-detail').textContent, /超时|网络/);
-  assert.doesNotMatch(h.elements.get('ctx-tip-detail').textContent, /未送达服务端/);
-
-  // 3. 核心用量速览卡片
+  // 2. 核心用量速览卡片
   assert.equal(h.elements.get('key-badge').textContent, '网络故障');
-  assert.match(h.elements.get('key-takeaway').textContent, /网络连接出现异常/);
   // 解耦验证：非超限错误保留预算与已有上下文，绝不归零
   assert.equal(h.elements.get('key-limit').textContent, '983K');
   assert.notEqual(h.elements.get('key-used').textContent, '—');
-  assert.notEqual(h.elements.get('key-remaining').textContent, '0 (已溢出)');
 
   h.sandbox.__AGContextMeter.dispose();
 });
@@ -926,27 +891,22 @@ test('cancellation status is muted, describes the recorded request, and clears a
       }
     }, { previousValidContext: previous });
     api.setContextLatestForTest(canceled);
-    h.elements.get('badge').trigger('mouseenter');
     assert.equal(h.elements.get('badge-pct-val').textContent, '已中断');
     assert.equal(h.elements.get('amount').textContent, '上次中断');
     assert.equal(h.host.getAttribute('data-occupancy'), 'normal');
     assert.equal(h.elements.get('key-badge').className, 'key-pill pill-muted');
-    assert.match(h.elements.get('ctx-tip-title').textContent, /最近一次/);
-    assert.match(h.elements.get('ctx-tip-detail').textContent, /无法确定/);
-    assert.doesNotMatch(h.elements.get('ctx-tip-detail').textContent, /用户取消|重新发送/);
     assert.match(h.elements.get('status').textContent, /最近一次.*中断/);
     assert.notEqual(h.elements.get('key-used').textContent, '—');
     assert.equal(h.elements.get('key-limit').textContent, '512K');
     assert.equal(api.snapshot().latest.actual, previous.actual);
     api.setContextLatestForTest(previous);
     assert.doesNotMatch(h.elements.get('badge-pct-val').textContent, /中断|待确认/);
-    assert.doesNotMatch(h.elements.get('key-takeaway').textContent, /中断|原因未知/);
   } finally {
     api.dispose();
   }
 });
 
-test('quota exhaustion status across badge, tooltip, and summary displays affected pool and reset time', async () => {
+test('quota exhaustion status across badge and summary displays affected pool', async () => {
   const h = harness();
   h.finishScan();
 
@@ -959,11 +919,10 @@ test('quota exhaustion status across badge, tooltip, and summary displays affect
   }));
   await h.flush();
 
-  // 验证三处对齐为额度耗尽：
+  // 验证对齐为额度耗尽：
   assert.equal(h.elements.get('badge-pct-val').textContent, '额度耗尽');
   assert.equal(h.elements.get('amount').textContent, '额度耗尽');
   assert.equal(h.elements.get('key-badge').textContent, '额度耗尽');
-  assert.match(h.elements.get('key-takeaway').textContent, /额度已耗尽.*可手动切换/);
 
   h.sandbox.__AGContextMeter.dispose();
 });
@@ -1007,7 +966,7 @@ test('model and conversation switching isolates previous error state and recover
   h.sandbox.__AGContextMeter.dispose();
 });
 
-test('5 heatmap views switching, segmented pill slider active state, and settings persistence', async () => {
+test('3 heatmap views switching (daily/weekly/monthly), removed yearly/cum fallback, and settings persistence', async () => {
   let savedSettings = null;
   const h = harness();
   h.sandbox.window.contextMeterAPI = {
@@ -1020,6 +979,8 @@ test('5 heatmap views switching, segmented pill slider active state, and setting
   assert.equal(api.getActiveHeatView(), 'daily');
   assert.equal(h.elements.get('h-tab-daily').getAttribute('aria-selected'), 'true');
   assert.equal(h.elements.get('h-daily-box').style.display, 'block');
+  assert.equal(h.elements.get('h-tab-yearly'), undefined);
+  assert.equal(h.elements.get('h-tab-cum'), undefined);
 
   // 1. 切换至 weekly 视图
   api.switchHeatView('weekly');
@@ -1038,28 +999,15 @@ test('5 heatmap views switching, segmented pill slider active state, and setting
   assert.equal(h.elements.get('h-weekly-box').style.display, 'none');
   assert.equal(savedSettings?.savedHeatView, 'monthly');
 
-  // 3. 切换至 yearly 视图
+  // 3. 传入已移除的 yearly / cum 视图自动回退至 daily
   api.switchHeatView('yearly');
-  assert.equal(api.getActiveHeatView(), 'yearly');
-  assert.equal(h.elements.get('h-tab-yearly').getAttribute('aria-selected'), 'true');
-  assert.equal(h.elements.get('h-yearly-box').style.display, 'flex');
-  assert.equal(h.elements.get('h-monthly-box').style.display, 'none');
-  assert.equal(savedSettings?.savedHeatView, 'yearly');
-
-  // 4. 切换至 cum 视图
-  api.switchHeatView('cum');
-  assert.equal(api.getActiveHeatView(), 'cum');
-  assert.equal(h.elements.get('h-tab-cum').getAttribute('aria-selected'), 'true');
-  assert.equal(h.elements.get('h-cum-box').style.display, 'block');
-  assert.equal(h.elements.get('h-yearly-box').style.display, 'none');
-  assert.equal(savedSettings?.savedHeatView, 'cum');
-
-  // 5. 切换回 daily
-  api.switchHeatView('daily');
   assert.equal(api.getActiveHeatView(), 'daily');
   assert.equal(h.elements.get('h-tab-daily').getAttribute('aria-selected'), 'true');
   assert.equal(h.elements.get('h-daily-box').style.display, 'block');
   assert.equal(savedSettings?.savedHeatView, 'daily');
+
+  api.switchHeatView('cum');
+  assert.equal(api.getActiveHeatView(), 'daily');
 
   api.dispose();
 });
@@ -1266,8 +1214,9 @@ test('插件面板仅保留简体中文、模型名保留且历史多语言配�
   });
   await h.flush();
   assert.equal(h.elements.get('ctx-ov-model').textContent, 'Gemini 3.1 Pro (High)', '模型正式名称应保持原样不被翻译');
-  assert.equal(h.elements.get('speed-badge').textContent, '⚡ 82.7 分 · A');
-  assert.match(h.elements.get('speed-sub-label').textContent, /流式 56\.3 tok\/s/);
+  assert.equal(h.elements.get('speed-val').textContent, '56.3 tok/s');
+  assert.equal(api.getSpeedPanelStateForTest().lastEval.badge.text, '82.7 分 · A');
+  assert.match(api.getSpeedPanelStateForTest().lastEval.subLabel, /流式 56\.3 tok\/s/);
   assert.equal(restartCalls, 0);
 
   // 验证静态属性遍历器在标准 DOM 下会同步更新 data-i18n 节点
@@ -3514,7 +3463,6 @@ test('ELV-84: 静止浮层避免常驻合成层与冗余模糊，混合 DPI 坐�
   assert.match(source, /\.ag-panel\s*\{[^}]*transform:\s*none;[^}]*\}/, '.ag-panel 静止打开态必须回退到 transform:none');
   assert.doesNotMatch(source, /\.ag-panel\s*\{[^}]*will-change:\s*opacity,\s*transform;/, '.ag-panel 不应常驻 will-change:opacity,transform');
   assert.doesNotMatch(source, /\.ag-panel\s*\{[^}]*contain:\s*layout paint;/, '.ag-panel 不应常驻 contain:layout paint');
-  assert.match(source, /#context-tooltip\[data-visible="true"\]\s*\{[^}]*transform:\s*none;/, '悬停气泡可见态应使用 transform:none');
   assert.doesNotMatch(source, /#overflow-menu\s*\{[^}]*will-change:\s*opacity,\s*transform;/, '溢出菜单不应常驻 will-change');
   assert.match(source, /@keyframes agSmoothExpand\s*\{\s*0%\s*\{[^}]*\}\s*100%\s*\{[^}]*transform:\s*none;/, '展开关键帧结束态应使用 transform:none');
   assert.doesNotMatch(source, /animation:\s*agSmoothExpand[^;]*forwards/, '折叠展开动画不得使用 forwards 永久锁定合成层');
@@ -3845,24 +3793,9 @@ test('v0.8.8 顶栏收尾回归: ring-only 保留溢出菜单入口，无菜单�
   }
 });
 
-test('v0.8.8 chart visual redesign E2E: single 1.82M vs heavy 100..3.64B, cross-tier monotonic invariance, cumulative A+C strip/ruler/lock, stacked bars and theme/narrow', () => {
+test('v0.8.8 chart visual redesign E2E: cache breakdown, API cost share, stacked model bars, and removed yearly/cum views', () => {
   const h = harness();
   const api = h.sandbox.__AGContextMeter;
-
-  // 为 yearly/cum SVG 提供 createElementNS 与测量追踪能力
-  api.switchHeatView('cum');
-  api.switchHeatView('yearly');
-  api.switchHeatView('daily');
-  const origCreateEl = h.sandbox.document.createElement;
-  h.sandbox.document.createElementNS = (_ns, tag) => {
-    const node = origCreateEl();
-    node.tagName = tag;
-    return node;
-  };
-
-  const scrollBox = h.elements.get('h-scroll-box');
-  let mockChartWidth = 670;
-  scrollBox.getBoundingClientRect = () => ({ left: 0, top: 0, width: mockChartWidth, height: 120, right: mockChartWidth, bottom: 120 });
 
   const today = new Date();
   const y = today.getFullYear();
@@ -3870,20 +3803,10 @@ test('v0.8.8 chart visual redesign E2E: single 1.82M vs heavy 100..3.64B, cross-
   const pad = n => String(n).padStart(2, '0');
   const todayStr = `${y}-${pad(m + 1)}-${pad(today.getDate())}`;
   const ymCur = `${y}-${pad(m + 1)}`;
-
-  const findAll = (root, pred) => {
-    const out = [];
-    const walk = n => {
-      if (!n) return;
-      if (pred(n)) out.push(n);
-      if (Array.isArray(n.children)) n.children.forEach(walk);
-    };
-    walk(root);
-    return out;
-  };
+  const fmtD = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
   try {
-    // 场景 1: 全年单月 1.82M（今天所在月，早先为未启用，未来为虚线）
+    // 场景 1: 单月 1.82M 缓存占比条与 API 明细卡微进度条
     const activeDay = `${ymCur}-${pad(Math.min(28, Math.max(1, today.getDate())))}`;
     api.applyTokenHistoryPayload({
       schemaVersion: '0.8.5',
@@ -3910,7 +3833,6 @@ test('v0.8.8 chart visual redesign E2E: single 1.82M vs heavy 100..3.64B, cross-
       dailyModelMapBySource: { all: { [activeDay]: { 'gemini-4-hydrogen': { total: 1.82e6, input: 100e3, cache: 1.7e6, output: 20e3, steps: 2 } } } }
     });
 
-    // 缓存占比条与 API 明细卡微进度条
     const tcbState = api.getTokenCacheBreakdownForTest();
     assert.equal(tcbState.ratio, '94.4%');
     assert.equal(tcbState.ratioBarWidth, '94.4%');
@@ -3918,190 +3840,16 @@ test('v0.8.8 chart visual redesign E2E: single 1.82M vs heavy 100..3.64B, cross-
     assert.match(h.elements.get('ref-cost-output-share').textContent, /%$/);
     h.elements.get('tok-view-tokens').click();
 
-    // 「今年」视图：单月 1.82M 直径 33.64px、无峰值圈、同心参考环、三态区分
-    api.switchHeatView('yearly');
-    const yearlyBox = h.elements.get('h-yearly-box');
-    assert.equal(yearlyBox.getAttribute('data-scale-tier'), '10M');
-    const svg = yearlyBox.children[0];
-    assert.equal(findAll(svg, n => String(n.className || '').includes('bubble-peak-badge')).length, 0);
-    assert.equal(findAll(svg, n => String(n.className || '').includes('yearly-ref-rings')).length, 1);
-    const monthGroups = findAll(svg, n => String(n.className || '').includes('heat-yearly-bubble-group'));
-    const curCircle182 = findAll(monthGroups[m], n => String(n.className || '').includes('bubble-main'))[0];
-    const diam182Single = Number(curCircle182.getAttribute('data-diameter'));
-    const color182Single = curCircle182.getAttribute('fill');
-    assert.ok(Math.abs(diam182Single - 33.64) < 0.08, `连续分锚点映射下 1.82M 气泡应约 33.64px，实测 ${diam182Single}`);
+    // 已精简移除今年与累计总量热力图视图
+    assert.equal(h.elements.get('h-tab-yearly'), undefined);
+    assert.equal(h.elements.get('h-tab-cum'), undefined);
+    assert.equal(h.elements.get('h-yearly-box'), undefined);
+    assert.equal(h.elements.get('h-cum-box'), undefined);
 
-    // 窄窗 (W=360) 验证：同心参考环不挡月份标签
-    mockChartWidth = 360;
-    api.switchHeatView('yearly');
-    const monthLbls = findAll(h.elements.get('h-yearly-box').children[0], n => String(n.className || '').includes('bubble-month-lbl'));
-    assert.ok(Number(monthLbls[11].getAttribute('x')) < 360 - 52);
-    mockChartWidth = 670;
-
-    // 场景 2: 同一张图跨 100M -> 1B+ 边界：其他同值月 1.82M 与 100M 的尺寸与颜色绝不缩小！
-    const otherMonth = m > 0 ? 0 : 1;
-    const mPad = pad(otherMonth + 1);
-    const crossDm = {
-      [`${y}-${mPad}-05`]: { total: 100e6, input: 10e6, cache: 85e6, output: 5e6 }
-    };
-    crossDm[activeDay] = { total: 1.82e6, input: 100e3, cache: 1.7e6, output: 20e3 };
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      firstUseDate: `${y}-01-01`,
-      dailyMap: crossDm,
-      dailyMapBySource: { all: crossDm },
-      summary: { firstUseDate: `${y}-01-01`, grandTotalTokens: 101.82e6 }
-    });
-    api.switchHeatView('yearly');
-    assert.equal(h.elements.get('h-yearly-box').getAttribute('data-scale-tier'), '100M');
-    let mGroupsCross = findAll(h.elements.get('h-yearly-box').children[0], n => String(n.className || '').includes('heat-yearly-bubble-group'));
-    const d100M_at100M = Number(findAll(mGroupsCross[otherMonth], n => String(n.className || '').includes('bubble-main'))[0].getAttribute('data-diameter'));
-    const c100M_at100M = findAll(mGroupsCross[otherMonth], n => String(n.className || '').includes('bubble-main'))[0].getAttribute('fill');
-    assert.equal(d100M_at100M, 49.0);
-    // 同值 1.82M 在 100M 包络下与 10M 包络下像素/颜色完全相等
-    assert.equal(Number(findAll(mGroupsCross[m], n => String(n.className || '').includes('bubble-main'))[0].getAttribute('data-diameter')), diam182Single);
-    assert.equal(findAll(mGroupsCross[m], n => String(n.className || '').includes('bubble-main'))[0].getAttribute('fill'), color182Single);
-
-    // 将 otherMonth 增加到 100M + 1 -> 跨入 1B 包络，此时自身不得缩小且 1.82M 也不得缩小！
-    crossDm[`${y}-${mPad}-06`] = { total: 1, input: 1, cache: 0, output: 0 };
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      firstUseDate: `${y}-01-01`,
-      dailyMap: crossDm,
-      dailyMapBySource: { all: crossDm },
-      summary: { firstUseDate: `${y}-01-01`, grandTotalTokens: 101.82e6 + 1 }
-    });
-    api.switchHeatView('yearly');
-    assert.equal(h.elements.get('h-yearly-box').getAttribute('data-scale-tier'), '1B');
-    mGroupsCross = findAll(h.elements.get('h-yearly-box').children[0], n => String(n.className || '').includes('heat-yearly-bubble-group'));
-    const d100M_at1B = Number(findAll(mGroupsCross[otherMonth], n => String(n.className || '').includes('bubble-main'))[0].getAttribute('data-diameter'));
-    const c100M_at1B = findAll(mGroupsCross[otherMonth], n => String(n.className || '').includes('bubble-main'))[0].getAttribute('fill');
-    assert.ok(d100M_at1B >= d100M_at100M, `100M+1 (${d100M_at1B}) 不得小于 100M (${d100M_at100M})`);
-    assert.equal(c100M_at1B, c100M_at100M);
-    assert.equal(Number(findAll(mGroupsCross[m], n => String(n.className || '').includes('bubble-main'))[0].getAttribute('data-diameter')), diam182Single);
-
-    // 场景 3: 重做「累计总量」A+C — 30 天 ~4.86B（含 4 个零用量日 + 3 个连续高峰日）
+    // 场景 2: 按模型 100 vs 418.3M -> 跨 500M+ 与 800M 边界柱高单调 + 1.5px 微段保底 & 求和恒等 + 图例折叠与锁定
     const d30End = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const d30Start = new Date(d30End.getTime() - 29 * 86400000);
-    const fmtD = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const dm30 = {};
-    const zeroIdxSet = new Set([4, 13, 19, 20]);
-    const peakIdxMap = { 9: 620e6, 10: 710e6, 11: 580e6 };
-    let sum30 = 0;
-    for (let i = 0; i < 30; i++) {
-      const ds = fmtD(new Date(d30Start.getTime() + i * 86400000));
-      if (zeroIdxSet.has(i)) continue;
-      const val = peakIdxMap[i] || (i >= 7 && i <= 12 ? 220e6 : 100e6);
-      sum30 += val;
-      dm30[ds] = { total: val, input: Math.round(val * 0.1), cache: Math.round(val * 0.85), output: Math.round(val * 0.05) };
-    }
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      firstUseDate: fmtD(d30Start),
-      dailyMap: dm30,
-      dailyMapBySource: { all: dm30 },
-      summary: { firstUseDate: fmtD(d30Start), grandTotalTokens: sum30 }
-    });
-    api.switchHeatView('cum');
-    const cumBox = h.elements.get('h-cum-box');
-    const byId = id => findAll(cumBox, n => n.id === id)[0];
-    const cumState30 = api.getCumulativeViewStateForTest();
-    assert.equal(cumState30.summary.totalDays, 30);
-    assert.equal(cumState30.summary.activeDays, 26);
-    assert.equal(cumState30.summary.zeroDays, 4);
-    assert.equal(cumState30.summary.grouping, 'daily');
-    assert.equal(h.elements.get('h-sum-tokens-wrap').style.display, 'none', '累计页顶部已显示总量，底部区间合计必须隐藏防重复');
-    assert.equal(h.elements.get('h-sum-cost-wrap').style.display, 'none', '累计页顶部已显示参考金额，底部预估费用必须隐藏防重复');
-    assert.equal(byId('cum-ruler-marker').getAttribute('data-ruler-status'), 'in_range');
-    const stripSegs = byId('cum-strip').children;
-    assert.equal(stripSegs.length, 26, '横带仅包含 26 个活跃日，4 个 0 用量日不占宽度');
-    const pctTotal = stripSegs.reduce((acc, el) => acc + parseFloat(el.getAttribute('data-width-pct')), 0);
-    assert.ok(Math.abs(pctTotal - 100) < 0.02);
-    const axisZeroSlots = byId('cum-axis-row').children.filter(el => el.getAttribute('data-zero') === 'true');
-    assert.equal(axisZeroSlots.length, 4, '等距日期轴应标出 4 个 0 用量日的 ✕ 标记');
-    assert.ok(byId('cum-peak-chips').children.length >= 1);
-    assert.match(byId('cum-conclusion-row').textContent, /50%/);
-
-    // 点击锁定某段 -> 出现详情与定位按钮 -> 按 Esc 取消锁定但不关闭面板 -> 再锁定并点击定位「每天」热力图高亮
-    const peakKey = cumState30.summary.peakDay.date;
-    const peakSegEl = stripSegs.find(el => el.getAttribute('data-cum-key') === peakKey);
-    peakSegEl.click();
-    assert.equal(api.getCumulativeViewStateForTest().lockedKey, peakKey);
-    assert.ok(byId('cum-inspector'));
-    api.getCumulativeViewStateForTest().pressEscape();
-    assert.equal(api.getCumulativeViewStateForTest().lockedKey, null, 'Esc 应取消累计段锁定');
-    // 再次点击锁定并定位到「每天」
-    byId('cum-strip').children.find(el => el.getAttribute('data-cum-key') === peakKey).click();
-    byId('cum-btn-locate-daily').click();
-    assert.equal(api.getActiveHeatView(), 'daily');
-    const linkedCell = findAll(h.elements.get('h-grid-cols'), n => n.getAttribute?.('data-date') === peakKey)[0];
-    assert.ok(linkedCell && String(linkedCell.className || '').includes('is-cum-linked'), '跳转「每天」后应高亮联动同一天格子');
-
-    // 场景 4: 3 天轻量账号 -> 省略集中度结论，保留峰值与 <10M 量级尺提示，切换清理旧锁定
     const d3Start = new Date(d30End.getTime() - 2 * 86400000);
-    const dm3 = {};
-    for (let i = 0; i < 3; i++) {
-      dm3[fmtD(new Date(d3Start.getTime() + i * 86400000))] = { total: (i + 1) * 5000, input: 1000, cache: 3000, output: 1000 };
-    }
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      firstUseDate: fmtD(d3Start),
-      dailyMap: dm3,
-      dailyMapBySource: { all: dm3 },
-      summary: { firstUseDate: fmtD(d3Start), grandTotalTokens: 30000 }
-    });
-    api.switchHeatView('cum');
-    const cum3State = api.getCumulativeViewStateForTest();
-    assert.equal(cum3State.lockedKey, null, '切换账号数据后应清理失效锁定');
-    assert.equal(cum3State.summary.totalDays, 3);
-    assert.equal(cum3State.summary.concentration, null);
-    assert.equal(byId('cum-ruler-marker').getAttribute('data-ruler-status'), 'below_min');
-
-    // 场景 5: 0 用量空态（避免除零）
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      isAccountSwitched: true,
-      firstUseDate: fmtD(d3Start),
-      dailyMap: {},
-      dailyMapBySource: { all: {} },
-      summary: { firstUseDate: fmtD(d3Start), grandTotalTokens: 0 }
-    });
-    api.switchHeatView('cum');
-    assert.ok(byId('cum-empty-state'));
-    assert.equal(byId('cum-ruler-marker').getAttribute('data-ruler-status'), 'zero');
-
-    // 场景 6: 超过 90 天 + 历史翻页 + 按周分组展开到日 + 窄窗 + 深浅主题切换
-    const d400Start = new Date(d30End.getTime() - 420 * 86400000);
-    const dmLong = {};
-    for (let i = 0; i <= 420; i += 3) {
-      dmLong[fmtD(new Date(d400Start.getTime() + i * 86400000))] = { total: 50e6, input: 5e6, cache: 40e6, output: 5e6 };
-    }
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      firstUseDate: fmtD(d400Start),
-      dailyMap: dmLong,
-      dailyMapBySource: { all: dmLong },
-      summary: { firstUseDate: fmtD(d400Start), grandTotalTokens: 7e9 }
-    });
-    api.switchHeatView('cum');
-    assert.equal(api.getCumulativeViewStateForTest().summary.grouping, 'weekly');
-    // 点击第 1 段周分组并展开日明细
-    byId('cum-strip').children[0].click();
-    assert.ok(byId('cum-week-days'), '按周分组选中后可展开日明细');
-    // 历史翻页：保留历史窗口末日，不强制改成今天
-    h.elements.get('h-page-prev').click();
-    const pagedCum = api.getCumulativeViewStateForTest().summary;
-    assert.ok(pagedCum.endDate < todayStr, `历史翻页区间末日 (${pagedCum.endDate}) 应早于今天 (${todayStr})`);
-    // 窄窗模式 & 浅色主题切换
-    mockChartWidth = 360;
-    api.switchHeatView('cum');
-    assert.ok(String(cumBox.children[0].className || '').includes('is-narrow'));
-    h.sandbox.__AGContextMeter.setTheme('light');
-    assert.equal(h.elements.get('h-cum-box').style.display, 'block');
-    h.sandbox.__AGContextMeter.setTheme('dark');
-    mockChartWidth = 670;
-
-    // 场景 7: 按模型 100 vs 418.3M -> 跨 500M+ 与 800M 边界柱高单调 + 1.5px 微段保底 & 求和恒等 + 图例折叠与锁定
+    const dm30 = { [todayStr]: { total: 430e6, input: 43e6, cache: 365e6, output: 22e6 } };
     const modelDayMap = {};
     for (let k = 0; k < 7; k++) {
       modelDayMap[`series-${k}`] = { total: k === 0 ? 418.3e6 : (k === 1 ? 100 : (7 - k) * 1e6), input: 10, cache: 10, output: 10, steps: 1 };
@@ -4112,7 +3860,7 @@ test('v0.8.8 chart visual redesign E2E: single 1.82M vs heavy 100..3.64B, cross-
       firstUseDate: fmtD(d3Start),
       dailyMap: dm30,
       dailyMapBySource: { all: dm30 },
-      summary: { firstUseDate: fmtD(d3Start), grandTotalTokens: sum30 },
+      summary: { firstUseDate: fmtD(d3Start), grandTotalTokens: 430e6 },
       dailyModelMap: {
         [todayStr]: modelDayMap,
         [dayMinorKey]: { 'series-0': { total: 100, input: 40, cache: 40, output: 20, steps: 1 } }
@@ -4146,15 +3894,6 @@ test('v0.8.8 chart visual redesign E2E: single 1.82M vs heavy 100..3.64B, cross-
     mLegend.children[1].click();
     assert.equal(api.getModelUsageScaleForTest().lockedKey, targetLegendKey);
     assert.equal(mBars.children[mBars.children.length - 1].children[0].children[0].getAttribute('data-series-key'), targetLegendKey);
-
-    // 场景 8: 累计页容器不被 height:105px 或 overflow-y:hidden 裁切，切回其他页正确还原
-    const stylesSrc = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'styles.css'), 'utf8');
-    assert.ok(!/#h-cum-box\s*\{[^}]*height\s*:\s*105px/i.test(stylesSrc), '#h-cum-box 不得存在 height:105px 覆盖规则');
-    assert.ok(/\.heat-scroll-box\.is-cum-active\s*\{\s*overflow\s*:\s*visible\s*\}/i.test(stylesSrc), '缺少 .heat-scroll-box.is-cum-active{overflow:visible}');
-    api.switchHeatView('cum');
-    assert.ok(String(h.elements.get('h-scroll-box').className || '').includes('is-cum-active'));
-    api.switchHeatView('daily');
-    assert.ok(!String(h.elements.get('h-scroll-box').className || '').includes('is-cum-active'));
   } finally {
     api.dispose();
   }
@@ -4238,8 +3977,8 @@ test('i18n completeness: all static t()/data-i18n keys and known dynamic keys ex
   const dict = ctx.__I18N;
 
   const files = [
-    'main.js', 'heatmap.js', 'colors.js', 'dashboard-grid.js', 'trend-pulse.js',
-    'cross-session-insights.js', 'context-settings-ui.js', 'host-settings.js', 'template.html'
+    'main.js', 'heatmap.js', 'colors.js', 'dashboard-grid.js',
+    'context-settings-ui.js', 'host-settings.js', 'template.html'
   ];
   const staticKeys = new Set();
   const reT = /\bt\(\s*'([^']+)'/g;
@@ -4267,7 +4006,7 @@ test('i18n completeness: all static t()/data-i18n keys and known dynamic keys ex
   assert.equal(dict['update.restartBtn'], '重启客户端');
 });
 
-test('cumulative ResizeObserver auto-toggles is-narrow across 460px threshold without redundant rerenders and disconnects on dispose', () => {
+test('removed cumulative heatmap view and ResizeObserver disconnect on dispose', () => {
   const observerInstances = [];
   class MockResizeObserver {
     constructor(cb) {
@@ -4283,66 +4022,17 @@ test('cumulative ResizeObserver auto-toggles is-narrow across 460px threshold wi
 
   const h = harness(session(), { ResizeObserver: MockResizeObserver });
   const api = h.sandbox.__AGContextMeter;
-  const origCreateEl = h.sandbox.document.createElement;
-  h.sandbox.document.createElementNS = (_ns, tag) => {
-    const node = origCreateEl();
-    node.tagName = tag;
-    return node;
-  };
-
-  let mockWidth = 670;
-  const scrollBox = h.elements.get('h-scroll-box');
-  const panelTokens = h.elements.get('panel-tokens');
-  scrollBox.getBoundingClientRect = () => ({ left: 0, top: 0, width: mockWidth, height: 120, right: mockWidth, bottom: 120 });
-  panelTokens.getBoundingClientRect = () => ({ left: 0, top: 0, width: mockWidth + 56, height: 420, right: mockWidth + 56, bottom: 420 });
-
-  const today = new Date();
-  const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const d0 = fmt(today);
-  const d1 = fmt(new Date(today.getTime() - 86400000));
-  const dm = {
-    [d1]: { total: 10e6, input: 1e6, cache: 8e6, output: 1e6 },
-    [d0]: { total: 20e6, input: 2e6, cache: 16e6, output: 2e6 }
-  };
-
   try {
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      firstUseDate: d1,
-      dailyMap: dm,
-      dailyMapBySource: { all: dm },
-      summary: { firstUseDate: d1, grandTotalTokens: 30e6 }
-    });
+    assert.equal(h.elements.get('h-tab-cum'), undefined, '累计视图标签已移除');
+    assert.equal(h.elements.get('h-cum-box'), undefined, '累计视图容器已移除');
     api.switchHeatView('cum');
-
-    const cumBox = h.elements.get('h-cum-box');
-    const panelObserver = observerInstances.find(inst => inst.observed.includes(panelTokens));
-    assert.ok(panelObserver, '#panel-tokens 必须被 ResizeObserver 监听');
-
-    const rootWide1 = cumBox.children[0];
-    assert.equal(String(rootWide1.className || '').includes('is-narrow'), false);
-
-    // 仍在 >=460px 同一侧收缩，不应触发冗余重绘（DOM 根节点引用不变）
-    mockWidth = 520;
-    panelObserver.trigger();
-    assert.equal(cumBox.children[0], rootWide1);
-
-    // 跨过 460px 阈值降至 360px：自动重绘并加上 .is-narrow
-    mockWidth = 360;
-    panelObserver.trigger();
-    const rootNarrow = cumBox.children[0];
-    assert.notEqual(rootNarrow, rootWide1);
-    assert.ok(String(rootNarrow.className || '').includes('is-narrow'));
-
-    // 再从 360px 恢复至 670px：自动重绘并移除 .is-narrow
-    mockWidth = 670;
-    panelObserver.trigger();
-    const rootWide2 = cumBox.children[0];
-    assert.notEqual(rootWide2, rootNarrow);
-    assert.equal(String(rootWide2.className || '').includes('is-narrow'), false);
-
+    assert.equal(api.getActiveHeatView(), 'daily', '切换到已移除的 cum 视图自动回落至 daily');
+    api.setPanelWidthForTest(600);
+    const panelEl = h.elements.get('panel');
+    const panelObserver = observerInstances.find(inst => inst.observed.length === 1 && inst.observed[0] === panelEl);
+    assert.ok(panelObserver, '#panel 应挂载 ResizeObserver');
     api.dispose();
-    assert.equal(panelObserver.disconnected, true, 'dispose 时必须断开 panelTokensResizeObserver');
+    assert.equal(panelObserver.disconnected, true, 'dispose 时必须断开 #panel ResizeObserver');
   } finally {
     try { api.dispose(); } catch { }
   }
@@ -4699,10 +4389,9 @@ test('v0.8.9 UI 精简 4 项实装: 标题栏/卡片瘦身、ELV-94 五态停靠
   };
   try {
     h.finishScan();
-    // 50% 安全状态 -> #key-takeaway 隐藏
     h.pending[0].resolve(response({ usage: { inputTokens: 128000 }, chatStartMetadata: { contextWindowMetadata: { maxContextTokens: 256000 } } }));
     await h.flush();
-    assert.equal(h.elements.get('key-takeaway').hidden, true, '正常 <75% 占用时 #key-takeaway 应隐藏');
+    assert.equal(h.elements.get('key-takeaway'), undefined, '#key-takeaway 已精简移除');
 
     // 点击版本号胶囊 #v 自动展开主面板并切至设置 Tab
     assert.equal(h.elements.get('panel').hidden, true);
@@ -4727,7 +4416,7 @@ test('v0.8.9 UI 精简 4 项实装: 标题栏/卡片瘦身、ELV-94 五态停靠
     api.setDockPosition('flow');
     assert.equal(api.getDockPosition().dockPosition, 'flow');
 
-    // 4. Issue #41 顶栏额度窗口模式 4 选 1 (auto / 5h / weekly / both) 逐一点按 DOM 按钮与右键/Alt+点击切换
+    // 4. 顶栏额度入口固定同时显示 5h 与 7d，左键直接打开/关闭额度面板（不再轮转窗口）
     const nowQuotaTs = Date.now();
     api.setContextLatestForTest({ model: 'Gemini 4 Hydrogen (High)', modelId: 'gemini-4-hydrogen-high', actual: 12000, budget: 256000 });
     api.setQuotaSnapshotForTest({
@@ -4746,60 +4435,23 @@ test('v0.8.9 UI 精简 4 项实装: 标题栏/卡片瘦身、ELV-94 五态停靠
         }]
       }
     }, nowQuotaTs);
-    assert.equal(h.elements.get('quota-badge-val').textContent, '64%', 'auto 模式默认显示更紧缩的 7d 64%');
-
-    // 逐一点按 4 个 DOM 按钮断言顶栏文本即时变化
-    const segQuota = h.elements.get('quota-mode-segmented');
-    const clickQuotaMode = (mode) => {
-      segQuota.trigger('click', {
-        target: {
-          closest: (sel) => ({ getAttribute: (k) => (k === 'data-quota-window-mode' ? mode : null) })
-        }
-      });
-    };
-
-    clickQuotaMode('5h');
-    assert.equal(h.elements.get('quota-badge-val').textContent, '92%', '点按 5h 按钮立即刷新为 92%');
-    assert.equal(h.elements.get('quota-badge-tag').textContent, '5h');
-
-    clickQuotaMode('weekly');
-    assert.equal(h.elements.get('quota-badge-val').textContent, '64%', '点按周额度按钮立即刷新为 64%');
-    assert.equal(h.elements.get('quota-badge-tag').textContent, '7d');
-
-    clickQuotaMode('both');
-    assert.equal(h.elements.get('quota-badge-dual').hidden, false, '点按双显按钮立即展示双行额度');
+    assert.equal(h.elements.get('quota-mode-segmented'), undefined, '窗口模式分段控件已移除');
+    assert.equal(api.getQuotaBadgeWindowMode(), 'both');
+    assert.equal(h.elements.get('quota-badge-dual').hidden, false);
     assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 92%');
     assert.equal(h.elements.get('quota-badge-dual').children[1].textContent, '7d 64%');
 
-    clickQuotaMode('auto');
-    assert.equal(h.elements.get('quota-badge-dual').hidden, true, '点按自动按钮双显隐藏并恢复单显');
-    assert.equal(h.elements.get('quota-badge-val').textContent, '64%');
-
     const quotaBadge = h.elements.get('badge-quota');
     const quotaPanel = h.elements.get('panel-quota');
-    // 左键轮转，提示和数值即时更新，面板保持关闭。
     quotaBadge.trigger('click', { detail: 1 });
-    assert.equal(api.getQuotaBadgeWindowMode(), '5h');
-    assert.equal(h.elements.get('quota-badge-val').textContent, '92%');
-    assert.equal(quotaPanel.hidden, true);
-
-    let prevented = false;
-    let stopped = false;
-    quotaBadge.trigger('contextmenu', {
-      preventDefault() { prevented = true; },
-      stopPropagation() { stopped = true; }
-    });
-    assert.ok(prevented && stopped);
-    assert.equal(quotaPanel.hidden, false);
-    assert.equal(api.getQuotaBadgeWindowMode(), '5h');
-    quotaBadge.trigger('click', { altKey: true, detail: 1 });
-    assert.equal(quotaPanel.hidden, true);
-    assert.equal(api.getQuotaBadgeWindowMode(), '5h');
+    assert.equal(quotaPanel.hidden, false, '左键点击额度圆环直接打开额度面板');
+    assert.equal(api.getQuotaBadgeWindowMode(), 'both');
+    quotaBadge.trigger('click', { detail: 1 });
+    assert.equal(quotaPanel.hidden, true, '再次左键点击额度圆环关闭额度面板');
     quotaBadge.trigger('click', { detail: 0 });
     assert.equal(quotaPanel.hidden, false);
-    assert.equal(api.getQuotaBadgeWindowMode(), '5h');
     h.elements.get('close-quota').click();
-    assert.equal(savedPayloads.at(-1).quotaBadgeWindowMode, '5h');
+    assert.equal(quotaPanel.hidden, true);
 
     // 5. ELV-93 顶栏等待状态改为纯 SVG 沙漏动效（去除 Wait Xs / 等待 Xs 文本抖动）
     api.setSpeedEvaluationForTest({ phase: 'waiting', elapsedSec: 4 });
@@ -4933,7 +4585,7 @@ test('Issue #54 & Issue #59: 顶栏内联锚定打开 IDE 左侧、右侧辅助�
   assert.ok(styleFix, '必须注入避让样式表');
   assert.match(styleFix.textContent, /#ag-context-meter[\s\S]*-webkit-app-region:\s*no-drag/);
 
-  // 4. 自动化 DOM 测试逐一点按 4 个额度窗口按钮立即从 buckets 重算 5h 与 7d 数值并当场刷新 #badge-quota
+  // 4. 顶栏额度入口已固定同时显示 5h 与 7d，设置页不再提供窗口切换分段按钮
   const nowTs = Date.now();
   api.setQuotaSnapshotForTest({
     snapshot: {
@@ -4950,35 +4602,10 @@ test('Issue #54 & Issue #59: 顶栏内联锚定打开 IDE 左侧、右侧辅助�
     }
   }, nowTs);
 
-  const segQuota = h.elements.get('quota-mode-segmented');
-  const clickQuotaMode = (mode) => {
-    segQuota.trigger('click', {
-      target: {
-        closest: (sel) => ({ getAttribute: (k) => (k === 'data-quota-window-mode' ? mode : null) })
-      }
-    });
-  };
-
-  // a) 点按 5h 窗口
-  clickQuotaMode('5h');
-  assert.equal(h.elements.get('quota-badge-val').textContent, '85%', '点按 5h 按钮后 #badge-quota 文本即时变化为 85%');
-  assert.equal(h.elements.get('quota-badge-tag').textContent, '5h');
-
-  // b) 点按周额度
-  clickQuotaMode('weekly');
-  assert.equal(h.elements.get('quota-badge-val').textContent, '42%', '点按周额度按钮后 #badge-quota 文本即时变化为 42%');
-  assert.equal(h.elements.get('quota-badge-tag').textContent, '7d');
-
-  // c) 点按 5h+周双显
-  clickQuotaMode('both');
-  assert.equal(h.elements.get('quota-badge-dual').hidden, false, '点按双显按钮后双显行立即展示');
+  assert.equal(h.elements.get('quota-mode-segmented'), undefined, '额度窗口切换控件已移除');
+  assert.equal(h.elements.get('quota-badge-dual').hidden, false, '双窗额度行默认展示');
   assert.equal(h.elements.get('quota-badge-dual').children[0].textContent, '5h 85%');
   assert.equal(h.elements.get('quota-badge-dual').children[1].textContent, '7d 42%');
-
-  // d) 点按自动（最紧缩）
-  clickQuotaMode('auto');
-  assert.equal(h.elements.get('quota-badge-dual').hidden, true);
-  assert.equal(h.elements.get('quota-badge-val').textContent, '42%', '点按自动按钮立即根据 buckets 选出最紧缩 42%');
 });
 
 test('桌面端四种停靠形态与隐藏顶栏开关: 常态、缩略、右侧辅助面板、独立页面，旧偏好安全兼容', async () => {
@@ -5422,8 +5049,6 @@ test('/compact 端到端闭环：压缩中稳态提示、完成后强制重扫�
     assert.equal(h.elements.get('badge-pct-val').textContent, '压缩中…', '顶栏圆环旁胶囊在压缩进行中必须即时显示“压缩中…”反馈');
     assert.equal(h.elements.get('key-badge').textContent, '压缩中…');
     assert.equal(h.elements.get('request-status').textContent, '正在压缩上下文…');
-    assert.equal(h.elements.get('ctx-tip-title').textContent, '上下文窗口（正在压缩…）：');
-    assert.equal(h.elements.get('ctx-tip-pct').textContent, '正在生成压缩摘要，完成后自动更新');
 
     // 3. /compact RPC 完成：立即触发 scan(id, force=true) 绕过 20s 周期与 12s 缓存
     nowMs += 600;
@@ -5476,12 +5101,8 @@ test('/compact 端到端闭环：压缩中稳态提示、完成后强制重扫�
     assert.ok(postArcLen > 1.8 && postArcLen < 5, `压缩后圆环弧长应回落至 ~7%（实测 ${postArcLen}）`);
     assert.equal(h.elements.get('amount').textContent, '~18K (7%)');
     assert.equal(h.elements.get('badge-pct-val').textContent, '~7%');
-    assert.equal(h.elements.get('ctx-tip-title').textContent, '上下文窗口（已压缩 · 预估）：');
-    assert.equal(h.elements.get('ctx-tip-pct').textContent, '约 7% 已用（剩余约 93% · 已压缩）');
-    assert.equal(h.elements.get('ctx-tip-detail').textContent, '压缩后预估 ≈ 18k / 256k token（发新消息后切换精确值）');
     assert.equal(h.elements.get('key-badge').textContent, '已压缩 · 预估');
     assert.equal(h.elements.get('key-used').textContent, '~18K (7.0%)');
-    assert.equal(h.elements.get('key-remaining').textContent, '~238K (93.0%)');
     assert.equal(h.elements.get('request-status').textContent, '已压缩（待下一轮实测校准）');
     assert.equal(h.elements.get('actual').textContent, '待压缩后首条消息返回');
     assert.equal(h.elements.get('percent').textContent, '~7.0%（按压缩后估算）');
@@ -5509,7 +5130,6 @@ test('/compact 端到端闭环：压缩中稳态提示、完成后强制重扫�
 
     // 5. 压缩后简体中文状态文案验证
     assert.equal(h.elements.get('key-badge').textContent, '已压缩 · 预估');
-    assert.equal(h.elements.get('ctx-tip-title').textContent, '上下文窗口（已压缩 · 预估）：');
     assert.equal(h.elements.get('request-status').textContent, '已压缩（待下一轮实测校准）');
     assert.equal(h.elements.get('actual').textContent, '待压缩后首条消息返回');
     assert.match(h.elements.get('summaries').textContent, /1 次压缩/);
@@ -5877,9 +5497,7 @@ test('ELV-95: renderSessionTimeline 渲染五类上下文变化事件及前后 T
   const cascadeId = '11111111-1111-1111-1111-111111111111';
   const h = harness();
   const api = h.sandbox.__AGContextMeter;
-  h.sandbox.window.contextMeterAPI.getSessionTimeline = async () => ({
-    ok: true,
-    data: {
+  const timelineData = {
       cascadeId,
       turns: [{ turnIndex: 1, stepIndex: 0, preview: 'hi', callCount: 1, inputTokens: 1000, cacheReadTokens: 0, outputTokens: 200, calls: [] }],
       unlinkedSubagentCalls: [],
@@ -5892,8 +5510,8 @@ test('ELV-95: renderSessionTimeline 渲染五类上下文变化事件及前后 T
         { type: 'inject', stepIndex: 4, detail: 'post-compact-rehydrate', beforeTokens: 14500, afterTokens: 15800, deltaTokens: 1300 },
         { type: 'model', stepIndex: 5, detail: 'Carbon → Hydrogen', beforeTokens: 15800, afterTokens: 16000, deltaTokens: 200 }
       ]
-    }
-  });
+  };
+  h.sandbox.window.contextMeterAPI.getSessionTimeline = async () => ({ ok: true, data: timelineData });
   const collectText = (node) => {
     if (!node) return '';
     const own = node.textContent ? String(node.textContent) : '';
@@ -5901,7 +5519,8 @@ test('ELV-95: renderSessionTimeline 渲染五类上下文变化事件及前后 T
     return `${own} ${kids}`.trim();
   };
   try {
-    h.elements.get('btn-session-history-toggle').click();
+    api.toggleSessionHistoryForTest(true);
+    api.setSessionTimelineForTest(timelineData);
     await h.flush();
     const eventsEl = h.elements.get('session-timeline-events');
     assert.equal(eventsEl.hidden, false, '应显示 session-timeline-events 容器');
@@ -6329,7 +5948,8 @@ test('会话深度剖析桌面 UI: 注入/技能组成对照与时间线 5 视�
     assert.match(h.elements.get('composition-gap').textContent, /9\.2K|9K|9000/);
 
     // 展开历史时间线抽屉并逐项验证 5 个洞察标签页及 Δ 切换
-    h.elements.get('btn-session-history-toggle').click();
+    h.sandbox.__AGContextMeter.toggleSessionHistoryForTest(true);
+    h.sandbox.__AGContextMeter.setSessionTimelineForTest(timelineMock);
     await h.flush();
     assert.equal(h.elements.get('session-timeline-drawer').style.display, 'flex');
     assert.match(collectText(h.elements.get('session-timeline-summary')), /\+8K|8K/);
@@ -6908,13 +6528,20 @@ test('v0.9.0-beta.1 顶栏圆形入口悬停面板切换、不关闭右栏/重�
     assert.equal(api.getAuxDockStateForTest().actualDock, 'aux');
     assert.equal(h.elements.get('panel-quota').hidden, false);
 
-    // 悬停额度圆形图标 -> 展开选择器并标出 quota 为当前激活项；移入菜单取消关闭
+    // 悬停/聚焦额度图标与上下文图标均不再弹出选择器（仅 #badge-overflow 触发）
     const bQuota = h.elements.get('badge-quota');
+    const bOverflow = h.elements.get('badge-overflow');
     const om = h.elements.get('overflow-menu');
     bQuota.trigger('mouseenter');
+    assert.equal(om.hidden, true, '悬停额度圆形图标不得弹出选择器菜单');
+    h.elements.get('badge').trigger('mouseenter');
+    assert.equal(om.hidden, true, '悬停上下文圆形图标不得弹出选择器菜单');
+
+    // 从 #badge-overflow 展开选择器并移入菜单取消关闭
+    bOverflow.trigger('mouseenter');
     assert.equal(om.hidden, false);
     assert.equal(api.getPanelPickerStateForTest().currentTarget, 'quota');
-    bQuota.trigger('mouseleave');
+    bOverflow.trigger('mouseleave');
     om.trigger('mouseenter');
     assert.equal(om.hidden, false, '鼠标跨越间隙进入选择器时必须保持展开');
 
@@ -6926,20 +6553,17 @@ test('v0.9.0-beta.1 顶栏圆形入口悬停面板切换、不关闭右栏/重�
     assert.equal(api.getConversationScopeStateForTest().activeRoute, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
     assert.equal(api.getPanelPickerStateForTest().currentTarget, 'context_detail');
 
-    // 悬停 -> 切到请求明细
-    h.elements.get('badge').trigger('mouseenter');
+    // 经由 #badge-overflow 切到请求明细
+    bOverflow.trigger('mouseenter');
     assert.equal(om.hidden, false);
     h.elements.get('overflow-requests-btn').click();
     assert.equal(h.elements.get('panel-tokens').hidden, false);
     assert.equal(h.elements.get('requests-live-view').style.display, 'flex');
     assert.equal(api.getAuxDockStateForTest().actualDock, 'aux');
 
-    // 误点已选项 -> 面板继续保持展开；按 Esc 时若选择器打开则仅关闭选择器并保留面板（即使焦点回到触发按钮）
-    const bOverflow = h.elements.get('badge-overflow');
+    // 误点已选项 -> 面板继续保持展开；按 Esc 时若选择器打开则仅关闭选择器并保留面板
     bOverflow.focus = () => bOverflow.trigger('focus');
-    const bQuotaFocusOrig = h.elements.get('badge-quota');
-    bQuotaFocusOrig.focus = () => bQuotaFocusOrig.trigger('focus');
-    bQuotaFocusOrig.trigger('focus');
+    bOverflow.trigger('focus');
     assert.equal(om.hidden, false);
     h.elements.get('overflow-requests-btn').click();
     assert.equal(h.elements.get('panel-tokens').hidden, false, '误点当前已选面板时必须保持开启');
@@ -7350,34 +6974,18 @@ test('v0.9.0-beta.1: 当前会话 4 行 Bento 3 档宽度断点、双轨 <25% �
     let dash = api.getSessionDashboardStateForTest();
     assert.equal(dash.widthTier, 'wide');
     assert.equal(dash.ovTitle, '重构测试会话');
-    assert.equal(dash.subtrackMode, 'comp', '<25% 低占用默认应展示已用构成 100%');
-    assert.equal(dash.subtrackCompHidden, false);
-    assert.equal(dash.keySegTrackHidden, true, '内容构成与缓存构成禁止混在同一条显示');
-    assert.equal(dash.unaccountedHidden, false, '实报高于估算时应独立展示灰色斜纹未归类开销');
+    const tplSrc = fs.readFileSync(path.join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
+    assert.doesNotMatch(tplSrc, /id="ctx-subtrack-mode-cache"/, '双轨切换按钮已移除');
+    assert.doesNotMatch(tplSrc, /id="ctx-trend-card"/, '上下文趋势卡片已移除');
 
-    // 手动切换至「缓存结构」副轨，验证互相切换彻底隔离
-    h.elements.get('ctx-subtrack-mode-cache').click();
-    dash = api.getSessionDashboardStateForTest();
-    assert.equal(dash.subtrackMode, 'cache');
-    assert.equal(dash.subtrackCompHidden, true);
-    assert.equal(dash.keySegTrackHidden, false);
-
-    // 2. 固定历史点后，触发新轮询不得冲掉已固定的 callId，且显示返回最新按钮
+    // 2. 固定历史点后，触发返回最新按钮恢复
     api.jumpToStepOrTurnForTest({ stepIndex: 1, callId: 'call-1' });
     let trend = api.getContextTrendStateForTest();
     assert.equal(trend.pinnedCallId, 'call-1');
     dash = api.getSessionDashboardStateForTest();
     assert.equal(dash.returnLatestHidden, false);
 
-    // 模拟刷新动作，仍应保持 call-1 固定不动
-    h.elements.get('ctx-subtrack-mode-comp').click();
-    trend = api.getContextTrendStateForTest();
-    assert.equal(trend.pinnedCallId, 'call-1', '新请求或刷新不得覆盖用户已固定的历史步骤');
-
-    // 键盘右键移动到下一步 call-2，按 Escape 回到最新
-    h.elements.get('ctx-trend-card').trigger('keydown', { key: 'ArrowRight', preventDefault() { } });
-    assert.equal(api.getContextTrendStateForTest().pinnedCallId, 'call-2');
-    h.elements.get('ctx-trend-card').trigger('keydown', { key: 'Escape', preventDefault() { } });
+    h.elements.get('btn-ctx-return-latest')?.click();
     assert.equal(api.getContextTrendStateForTest().pinnedCallId, null);
     assert.equal(api.getSessionDashboardStateForTest().returnLatestHidden, true);
   } finally {
@@ -7515,7 +7123,7 @@ test('v0.9.0-beta.1: Customizations/插件市场/详情子页(含搜索框)全�
     assert.equal(elements.get('overflow-menu').hidden, true, '自定义扩展页点击溢出口禁止弹出 picker 菜单');
     elements.get('badge').trigger('mouseenter');
     assert.equal(elements.get('overflow-menu').hidden, true, '自定义扩展页悬停顶栏禁止弹出 picker 菜单');
-    assert.equal(elements.get('context-tooltip').getAttribute('data-visible'), 'false');
+    assert.equal(elements.get('context-tooltip'), undefined);
 
     // 切入插件详情子页 (只有 Back + Install 按钮，无 Heading) -> 依然持续避让
     mode = 'plugin_detail';
@@ -7686,7 +7294,8 @@ test('v0.9.0-beta.1: 当前会话双栏驾驶舱(>=860/窄屏) + 零删除既有
   assert.match(stylesSrc, /#pane-ctx-session\s+\.ctx-main-track\s*\{[^}]*height:\s*14px/);
   assert.match(stylesSrc, /#pane-ctx-session\s+\.ctx-cockpit-grid\s*\{[^}]*repeat\(12,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(stylesSrc, /#pane-ctx-session\s+\.ctx-ov-kpi-row\.ctx-ov-kpi-row-bottom\s*\{[^}]*repeat\(3,/);
-  assert.match(tplSrc, /id="ctx-timing-donut-wrap"|class="ctx-timing-donut-wrap"\s+hidden/);
+  assert.doesNotMatch(tplSrc, /id="ctx-timing-donut-wrap"/, '耗时环图视觉区已按要求移除');
+  assert.doesNotMatch(tplSrc, /id="ctx-ov-pct-summary"/, '总览状态行已按要求移除');
 
   const overlayCalls = [];
   const h = harness(session(), {
@@ -7723,7 +7332,7 @@ test('v0.9.0-beta.1: 当前会话双栏驾驶舱(>=860/窄屏) + 零删除既有
     assert.equal(wWide.tier, 'wide');
     const wNarrow = api.setPanelWidthForTest(520);
     assert.equal(wNarrow.tier, 'narrow');
-    assert.ok(h.elements.get('ctx-ov-pct-summary').textContent.includes('%'));
+    assert.ok(h.elements.get('key-used').textContent.includes('%'));
 
     // 4. 右侧打开文案核验（无硬编码括号）
     await api.setPanelLanguage('zh-CN', { persist: false });
@@ -7775,12 +7384,11 @@ test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏原
 
     badge.focus = () => badge.trigger('focus');
 
-    // 1. 顶栏互斥状态机
+    // 1. 顶栏互斥状态机（已移除 #context-tooltip 与顶栏悬停弹窗）
     api.setQuickMenuStyleForTest('topbar', { persist: false });
     badge.trigger('mouseenter');
-    const tip = h.elements.get('context-tooltip');
+    assert.equal(h.elements.get('context-tooltip'), undefined, '已移除 #context-tooltip 悬停气泡');
     assert.equal(om.hidden, true, 'topbar 模式下 mouseenter #badge 禁止弹出 #overflow-menu');
-    assert.equal(tip.getAttribute('data-visible'), 'true', 'topbar 模式下未展开时悬停应展示轻 #context-tooltip');
 
     badge.trigger('focus');
     assert.equal(om.hidden, true, 'topbar 模式下 focus #badge 禁止弹出 #overflow-menu');
@@ -7789,7 +7397,6 @@ test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏原
     const layer = h.elements.get('ctx-radial-layer');
     assert.equal(api.getRadialMenuStateForTest().open, true);
     assert.equal(layer.getAttribute('data-mode'), 'topbar');
-    assert.equal(tip.getAttribute('data-visible'), 'false', '点击展开径向菜单瞬间必须强关 #context-tooltip');
     assert.equal(om.hidden, true, '点击展开径向菜单瞬间必须强关 #overflow-menu');
     assert.equal(badge.getAttribute('data-radial-open'), 'true', 'topbar 展开态必须原位激活 #badge');
     assert.equal(badge.getAttribute('aria-expanded'), 'true');
@@ -7797,7 +7404,6 @@ test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏原
     badge.trigger('mouseenter');
     badge.trigger('focus');
     assert.equal(om.hidden, true);
-    assert.equal(tip.getAttribute('data-visible'), 'false', '径向展开期间必须彻底屏蔽悬停浮层');
 
     h.sandbox.document.dispatchEvent({ type: 'keydown', key: 'Escape' });
     assert.equal(api.getRadialMenuStateForTest().open, false);
