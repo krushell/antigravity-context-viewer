@@ -1192,19 +1192,6 @@ const {
     <div class="ag-ns-card">
       <div class="ag-ns-row">
         <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="settings.radial.orb.title">悬浮圆环</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.radialOrb.desc">窗口顶层可拖拽悬浮球，点击展开 360° 径向菜单</div>
-        </div>
-        <div class="ag-ns-control">
-          <div class="ag-ns-switch-wrap">
-            <span class="ag-ns-switch-state" data-ag-ns-sw-status="radialOrb" aria-live="polite"></span>
-            <button type="button" id="ag-ns-sw-radialOrb" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="radialOrb"></button>
-          </div>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
           <div class="ag-ns-row-title" data-i18n="settings.radial.topbar.title">顶栏径向展开</div>
           <div class="ag-ns-row-desc" data-i18n="ns.radialTopbar.desc">点击顶栏上下文圆环原地收缩为正圆并向下展开 180° 扇形</div>
         </div>

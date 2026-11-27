@@ -3942,12 +3942,8 @@ function getPluginSettings(options = {}) {
   const uiPrefs = settings.uiPreferences || {};
   const validDockPositions = new Set(['flow', 'compact', 'fixed', 'aux', 'page', 'hide']);
   const validQuotaWindowModes = new Set(['auto', '5h', 'weekly', 'both']);
-  const validQuickMenuStyles = new Set(['floating', 'topbar', 'bottombar', 'classic']);
+  const validQuickMenuStyles = new Set(['topbar', 'bottombar', 'classic']);
   const defaultViewPrefs = sanitizeDefaultViewPrefs(uiPrefs.defaultViewPrefs, uiPrefs.savedHeatView);
-  const savedOrbPos = (uiPrefs.radialOrbPos && typeof uiPrefs.radialOrbPos === 'object'
-    && Number.isFinite(Number(uiPrefs.radialOrbPos.x)) && Number.isFinite(Number(uiPrefs.radialOrbPos.y)))
-    ? { x: Math.round(Number(uiPrefs.radialOrbPos.x)), y: Math.round(Number(uiPrefs.radialOrbPos.y)) }
-    : null;
   const sessionCockpitLayout = sanitizeSessionCockpitLayout(uiPrefs.sessionCockpitLayout) || null;
 
   const resolvedTopbarMode = (() => {
@@ -3974,11 +3970,6 @@ function getPluginSettings(options = {}) {
   const resolvedRadialBottombarEnabled = typeof uiPrefs.radialBottombarEnabled === 'boolean'
     ? uiPrefs.radialBottombarEnabled
     : legacyQuickMenuStyle === 'bottombar';
-  const resolvedRadialOrbEnabled = (() => {
-    if (typeof uiPrefs.radialOrbEnabled === 'boolean') return uiPrefs.radialOrbEnabled;
-    if (typeof uiPrefs.floatingOrbHidden === 'boolean') return !uiPrefs.floatingOrbHidden;
-    return legacyQuickMenuStyle === 'floating';
-  })();
   return {
     ok: true,
     uiPreferences: uiPrefs,
@@ -3998,11 +3989,8 @@ function getPluginSettings(options = {}) {
       ? Math.round(Number(uiPrefs.auxWidthPx))
       : null,
     quickMenuStyle: legacyQuickMenuStyle,
-    radialOrbEnabled: resolvedRadialOrbEnabled,
     radialTopbarEnabled: resolvedRadialTopbarEnabled,
     radialBottombarEnabled: resolvedRadialBottombarEnabled,
-    floatingOrbHidden: !resolvedRadialOrbEnabled,
-    radialOrbPos: savedOrbPos,
     quotaBadgeWindowMode: validQuotaWindowModes.has(uiPrefs.quotaBadgeWindowMode) ? uiPrefs.quotaBadgeWindowMode : 'auto',
     panelLanguage: 'zh-CN',
     showTurnFooterStats: uiPrefs.showTurnFooterStats !== false,
@@ -4029,7 +4017,7 @@ function savePluginSettings(payload = {}, options = {}) {
   }
   const validDockPositions = new Set(['flow', 'compact', 'fixed', 'aux', 'page', 'hide']);
   const validQuotaWindowModes = new Set(['auto', '5h', 'weekly', 'both']);
-  const validQuickMenuStyles = new Set(['floating', 'topbar', 'bottombar', 'classic']);
+  const validQuickMenuStyles = new Set(['topbar', 'bottombar', 'classic']);
   if (typeof payload.autoCheckUpdate === 'boolean') {
     topLevelUiPrefs.autoCheckUpdate = payload.autoCheckUpdate;
   }
@@ -4088,27 +4076,11 @@ function savePluginSettings(payload = {}, options = {}) {
   if (typeof payload.quickMenuStyle === 'string' && validQuickMenuStyles.has(payload.quickMenuStyle)) {
     topLevelUiPrefs.quickMenuStyle = payload.quickMenuStyle;
   }
-  if (typeof payload.radialOrbEnabled === 'boolean' || typeof payload.floatingOrbHidden === 'boolean') {
-    const orbEnabled = typeof payload.radialOrbEnabled === 'boolean'
-      ? payload.radialOrbEnabled
-      : !payload.floatingOrbHidden;
-    topLevelUiPrefs.radialOrbEnabled = orbEnabled;
-    topLevelUiPrefs.floatingOrbHidden = !orbEnabled;
-  }
   if (typeof payload.radialTopbarEnabled === 'boolean') {
     topLevelUiPrefs.radialTopbarEnabled = payload.radialTopbarEnabled;
   }
   if (typeof payload.radialBottombarEnabled === 'boolean') {
     topLevelUiPrefs.radialBottombarEnabled = payload.radialBottombarEnabled;
-  }
-  if (payload.radialOrbPos && typeof payload.radialOrbPos === 'object'
-    && Number.isFinite(Number(payload.radialOrbPos.x)) && Number.isFinite(Number(payload.radialOrbPos.y))) {
-    topLevelUiPrefs.radialOrbPos = {
-      x: Math.round(Number(payload.radialOrbPos.x)),
-      y: Math.round(Number(payload.radialOrbPos.y))
-    };
-  } else if (payload.radialOrbPos === null) {
-    topLevelUiPrefs.radialOrbPos = null;
   }
   if (typeof payload.quotaBadgeWindowMode === 'string' && validQuotaWindowModes.has(payload.quotaBadgeWindowMode)) {
     topLevelUiPrefs.quotaBadgeWindowMode = payload.quotaBadgeWindowMode;

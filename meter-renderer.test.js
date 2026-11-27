@@ -7497,7 +7497,6 @@ test('v0.9.0-beta.1: Customizations/插件市场/详情子页(含搜索框)全�
     await new Promise(r => setImmediate(r));
     flushScheduledTimers();
     const api = sandbox.__AGContextMeter;
-    api.setRadialOrbEnabledForTest(true, { persist: false });
     api.setDockPosition('aux');
     elements.get('badge').click();
     assert.equal(elements.get('panel').hidden, false);
@@ -7511,7 +7510,6 @@ test('v0.9.0-beta.1: Customizations/插件市场/详情子页(含搜索框)全�
     assert.equal(host.getAttribute('data-marketplace-active'), 'true');
     assert.equal(elements.get('panel').hidden, true);
     assert.equal(elements.get('dock-aux-context-bar').hidden, true);
-    assert.equal(elements.get('ctx-radial-orb').hidden, true, '自定义扩展页必须隐藏悬浮球');
     assert.equal(elements.get('ctx-radial-layer').hidden, true, '自定义扩展页必须收起径向菜单');
     elements.get('badge-overflow').click();
     assert.equal(elements.get('overflow-menu').hidden, true, '自定义扩展页点击溢出口禁止弹出 picker 菜单');
@@ -7543,7 +7541,6 @@ test('v0.9.0-beta.1: Customizations/插件市场/详情子页(含搜索框)全�
     capturedObserverCbs.forEach(cb => { try { cb([{ type: 'childList', addedNodes: [{}] }]); } catch { } });
     flushScheduledTimers();
     assert.equal(host.getAttribute('data-marketplace-active'), null);
-    assert.equal(elements.get('ctx-radial-orb').hidden, false, '返回聊天页应恢复悬浮球');
     elements.get('badge').click();
     assert.equal(elements.get('panel').hidden, false, '退出返回聊天页面后应恢复正常打开面板');
   } finally {
@@ -7607,7 +7604,7 @@ test('v0.9.0-beta.1: 正常状态隐藏空蓝框(#ctx-ov-pinned-banner / #dock-f
   }
 });
 
-test('v0.9.0-beta.1: 径向菜单 3 形态 / 锁定物理动效参数 / 靠边安全扇区 / 拖拽阈值 / CLI 右键直达配置 / Customizations 避让', async () => {
+test('v0.9.0-beta.1: 顶栏/底栏径向菜单 / 锁定物理动效参数 / 靠边安全扇区 / 经典降级', async () => {
   const h = harness(session());
   const api = h.sandbox.__AGContextMeter;
   const stylesSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'styles.css'), 'utf8');
@@ -7623,54 +7620,26 @@ test('v0.9.0-beta.1: 径向菜单 3 形态 / 锁定物理动效参数 / 靠边�
     assert.match(stylesSrc, /280ms\s+ease-out\s+calc\(var\(--i\)\s*\*\s*34ms\)/);
     assert.match(stylesSrc, /190ms\s+cubic-bezier\(0\.4,\s*0,\s*1,\s*1\)\s+0ms/);
     assert.match(stylesSrc, /scale\(1\.09\)/);
-    assert.match(stylesSrc, /scale\(0\.94\)/);
+    assert.match(stylesSrc, /scale\(0\.95\)/);
     assert.match(stylesSrc, /blur\(10px\)/);
     assert.match(stylesSrc, /\.ctx-radial-slot[\s\S]*rotate\(var\(--angle\)\)[\s\S]*translateY\(calc\(-1\s*\*\s*var\(--r-far\)\)\)[\s\S]*rotate\(calc\(-1\s*\*\s*var\(--angle\)\)\)/);
     assert.match(stylesSrc, /\.ctx-radial-layer\[data-state="open"\]\s+\.ctx-radial-slot[\s\S]*translateY\(calc\(-1\s*\*\s*var\(--r-rest\)\)\)[\s\S]*rotate\(calc\(-1\s*\*\s*var\(--angle\)\)\)/);
     assert.ok(!fs.existsSync(require('node:path').join(__dirname, 'antigravity_contextmeter.html')), '不得将只读原型 HTML 复制进项目目录');
 
-    api.setRadialOrbEnabledForTest(true, { persist: false });
     const rSt0 = api.getRadialMenuStateForTest();
     assert.deepStrictEqual(JSON.parse(JSON.stringify(rSt0.constants)), {
       STAGGER_MS: 34,
-      R_REST_360: 56,
       R_REST_180: 92,
       R_FAR_MULTIPLIER: 1.85,
       R_CLOSE_MULTIPLIER: 1.75,
       BLUR_START_PX: 10
     });
-    assert.equal(rSt0.quickMenuStyle, 'floating');
-    assert.equal(h.elements.get('ctx-radial-orb').hidden, false);
+    assert.equal(h.elements.get('ctx-radial-orb'), undefined, '悬浮球节点必须已彻底移除');
 
-    // 2. 四周留白 >= 84px 展开完整 360° 四瓣花环；四角与四边靠边收束安全扇区且 100% 不越界
-    const gCenter = api.computeRadialGeometryForTest('floating', { left: 500, top: 380, width: 40, height: 40 }, 1280, 800);
-    assert.equal(gCenter.isFull360, true);
-    assert.equal(gCenter.restRadius, 56);
-    assert.equal(gCenter.items.length, 4);
-    assert.equal(gCenter.items[0].angleDeg, 0);
-    assert.equal(gCenter.items[2].angleDeg, 180);
-
-    const checkSafeBounds = (geom, msg) => {
-      for (const it of geom.items) {
-        assert.ok(it.absX >= 20 && it.absX <= 1260 && it.absY >= 20 && it.absY <= 780, msg);
-      }
-    };
-    const gCornerTL = api.computeRadialGeometryForTest('floating', { left: 10, top: 10, width: 40, height: 40 }, 1280, 800);
-    const gCornerTR = api.computeRadialGeometryForTest('floating', { left: 1230, top: 10, width: 40, height: 40 }, 1280, 800);
-    const gCornerBL = api.computeRadialGeometryForTest('floating', { left: 10, top: 750, width: 40, height: 40 }, 1280, 800);
-    const gCornerBR = api.computeRadialGeometryForTest('floating', { left: 1230, top: 750, width: 40, height: 40 }, 1280, 800);
-    assert.equal(gCornerTR.isFull360, false);
-    checkSafeBounds(gCornerTL, '左上角安全扇区不得被视口裁切');
-    checkSafeBounds(gCornerTR, '右上角安全扇区不得被视口裁切');
-    checkSafeBounds(gCornerBL, '左下角安全扇区不得被视口裁切');
-    checkSafeBounds(gCornerBR, '右下角安全扇区不得被视口裁切');
-    checkSafeBounds(api.computeRadialGeometryForTest('floating', { left: 500, top: 10, width: 40, height: 40 }, 1280, 800), '顶边避让不得越界');
-    checkSafeBounds(api.computeRadialGeometryForTest('floating', { left: 500, top: 750, width: 40, height: 40 }, 1280, 800), '底边避让不得越界');
-    checkSafeBounds(api.computeRadialGeometryForTest('floating', { left: 10, top: 380, width: 40, height: 40 }, 1280, 800), '左边避让不得越界');
-    checkSafeBounds(api.computeRadialGeometryForTest('floating', { left: 1230, top: 380, width: 40, height: 40 }, 1280, 800), '右边避让不得越界');
-
+    // 2. 顶栏与底栏 180° 安全扇区与贴边防越界验证
     const gTopCenter = api.computeRadialGeometryForTest('topbar', { left: 600, top: 6, width: 40, height: 28 }, 1280, 800);
     assert.equal(gTopCenter.restRadius, 92);
+    assert.equal(gTopCenter.items.length, 4);
     for (const it of gTopCenter.items) {
       assert.ok(it.absY - 18 >= 34 + 6, '顶栏居中展开时 36px 卫星上边缘必须在工具栏底边下方净空区');
     }
@@ -7687,16 +7656,12 @@ test('v0.9.0-beta.1: 径向菜单 3 形态 / 锁定物理动效参数 / 靠边�
       assert.ok(it.absY + 18 <= 750 - 6 && it.absX >= 22 && it.absY >= 22, '底栏贴边向上扇形及防左裁切不得压底栏或越界');
     }
 
-    // 3. 悬浮圆环点击展开 -> 切顶栏/底栏/经典模式验证切换与隐藏悬浮球
-    h.elements.get('ctx-radial-orb').click();
-    assert.equal(api.getRadialMenuStateForTest().open, true);
-    assert.equal(h.elements.get('ctx-radial-layer').hidden, false);
-
+    // 3. 顶栏 / 底栏 / 经典模式切换验证
     api.setQuickMenuStyleForTest('topbar', { persist: false });
-    assert.equal(h.elements.get('ctx-radial-orb').hidden, true);
     h.elements.get('badge').click();
     assert.equal(api.getRadialMenuStateForTest().open, true);
     assert.equal(api.getRadialMenuStateForTest().anchorMode, 'topbar');
+    assert.equal(h.elements.get('ctx-radial-layer').hidden, false);
 
     api.setQuickMenuStyleForTest('bottombar', { persist: false });
     assert.equal(api.getRadialMenuStateForTest().open, false);
@@ -7705,7 +7670,6 @@ test('v0.9.0-beta.1: 径向菜单 3 形态 / 锁定物理动效参数 / 靠边�
     assert.equal(api.getRadialMenuStateForTest().anchorMode, 'bottombar');
 
     api.setQuickMenuStyleForTest('classic', { persist: false });
-    assert.equal(h.elements.get('ctx-radial-orb').hidden, true);
     assert.equal(h.elements.get('ctx-radial-layer').hidden, true);
   } finally {
     api.dispose();
@@ -7772,20 +7736,18 @@ test('v0.9.0-beta.1: 当前会话双栏驾驶舱(>=860/窄屏) + 零删除既有
   }
 });
 
-test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏去假圆盖子原位变形 + 悬浮圆球三态与二级菜单联动', async () => {
+test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏原位变形关闭图标', async () => {
   const stylesSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'styles.css'), 'utf8');
   const tplSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
   const mainSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'main.js'), 'utf8');
 
   assert.ok(tplSrc.includes('id="badge-radial-close-svg"'), '顶栏 #badge 必须内置原地变形关闭图标');
   assert.ok(tplSrc.includes('id="csb-radial-close-svg"'), '底栏 #csb-group-context 必须内置原地变形关闭图标');
-  assert.match(stylesSrc, /\.ctx-radial-layer\[data-mode="topbar"\]\s+\.ctx-radial-center-close/);
-  assert.match(stylesSrc, /\.ctx-radial-layer\[data-mode="bottombar"\]\s+\.ctx-radial-center-close/);
+  assert.equal(tplSrc.includes('id="ctx-radial-center-close"'), false, '独立假大圆盖子 #ctx-radial-center-close 必须已彻底移除');
+  assert.equal(tplSrc.includes('id="ctx-radial-orb"'), false, '悬浮球节点 #ctx-radial-orb 必须已彻底移除');
   assert.match(stylesSrc, /#badge\.ag-unit-ring\[data-radial-open="true"\]\s+\.ag-ring-close-svg[\s\S]*rotate\(45deg\)/);
   assert.match(stylesSrc, /#csb-group-context\[data-radial-open="true"\]\s+\.csb-ring-close-svg[\s\S]*rotate\(45deg\)/);
   assert.match(stylesSrc, /\.ctx-radial-layer\[data-mode="topbar"\]\s+\.ctx-radial-item[\s\S]*width:\s*36px;\s*height:\s*36px/);
-  assert.match(stylesSrc, /\.ctx-radial-orb\s*\{[^}]*width:\s*46px;\s*height:\s*46px/);
-  assert.match(stylesSrc, /ctx-orb-swap-in\s+160ms/);
   assert.match(mainSrc, /#composer-status-bar\s+#csb-group-context\[data-radial-open="true"\]\s+\.csb-ring-close-svg[\s\S]*rotate\(45deg\)/, '宿主 Light DOM #composer-status-bar 必须同步注入底栏原地变形样式');
 
   const capturedTimeouts = [];
@@ -7825,12 +7787,10 @@ test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏去
 
     badge.click();
     const layer = h.elements.get('ctx-radial-layer');
-    const centerClose = h.elements.get('ctx-radial-center-close');
     assert.equal(api.getRadialMenuStateForTest().open, true);
     assert.equal(layer.getAttribute('data-mode'), 'topbar');
     assert.equal(tip.getAttribute('data-visible'), 'false', '点击展开径向菜单瞬间必须强关 #context-tooltip');
     assert.equal(om.hidden, true, '点击展开径向菜单瞬间必须强关 #overflow-menu');
-    assert.equal(centerClose.hidden, true, 'topbar 模式必须隐藏独立假大圆盖子');
     assert.equal(badge.getAttribute('data-radial-open'), 'true', 'topbar 展开态必须原位激活 #badge');
     assert.equal(badge.getAttribute('aria-expanded'), 'true');
 
@@ -7853,94 +7813,18 @@ test('v0.9.0-beta.1: 顶栏悬停/点击严格互斥状态机 + 顶栏/底栏去
     csbCtx.click();
     assert.equal(api.getRadialMenuStateForTest().open, true);
     assert.equal(layer.getAttribute('data-mode'), 'bottombar');
-    assert.equal(centerClose.hidden, true, 'bottombar 模式必须隐藏独立假大圆盖子');
     assert.equal(csbCtx.getAttribute('data-radial-open'), 'true', 'bottombar 展开态必须原位激活 #csb-group-context');
     assert.equal(csbCtx.getAttribute('aria-expanded'), 'true');
 
     h.sandbox.document.dispatchEvent({ type: 'click', composedPath: () => [] });
     assert.equal(api.getRadialMenuStateForTest().open, false);
     assert.equal(csbCtx.getAttribute('data-radial-open'), null);
-
-    // 3. 悬浮圆球实时三态 + 6 项二级菜单联动 + 新请求抢占 + CLI 1.2s 回落
-    api.setQuickMenuStyleForTest('floating', { persist: false });
-    api.setContextLatestForTest({ model: 'Gemini 4 Neon', modelId: 'gemini-4-neon', actual: 30720, budget: 512000, percent: 6 });
-    const nowTs = Date.now();
-    api.setQuotaSnapshotForTest({
-      snapshot: {
-        fetchedAtMs: nowTs,
-        currentModel: { productKey: 'product:google:gemini-4-neon', productLabel: 'Gemini 4 Neon', poolKey: 'shared_gemini_main' },
-        activeStatus: 'available',
-        pools: [{
-          poolKey: 'shared_gemini_main',
-          title: 'Gemini 主池',
-          models: [{ productKey: 'product:google:gemini-4-neon', productLabel: 'Gemini 4 Neon', modelIds: ['gemini-4-neon'] }],
-          buckets: [{ bucketId: 'b5h', windowKey: '5h', windowShort: '5h', remainingFraction: 0.43, percentText: '43%' }]
-        }]
-      }
-    }, nowTs);
-    api.applyTokenHistoryPayload({
-      schemaVersion: '0.8.5',
-      dailyMap: { '2026-11-23': { total: 6400000, input: 1400000, cache: 4800000, output: 200000, costUSD: 2.0 } },
-      summary: { grandTotalTokens: 6400000, todayTokens: 6400000, monthTokens: 6400000, yearTokens: 6400000, totalConversations: 1 }
-    });
-    api.setSpeedEvaluationForTest({ phase: 'final', streamSpeed: 114, overallTps: 114, outputTokens: 200, streamingSec: 1.75 });
-    api.setSessionCallsForTest([
-      { callId: 'c_orb_1', stepIndex: 2, modelLabel: 'Gemini 4 Neon', inputTokens: 20000, outputTokens: 200, streamingTps: 114, status: 'final' }
-    ], { replace: true });
-
-    let orbSt = api.getFloatingOrbStateForTest();
-    assert.equal(orbSt.mode, 'idle');
-    assert.equal(orbSt.text, '6%');
-
-    h.elements.get('ctx-radial-orb').click();
-    h.elements.get('radial-item-quota').click();
-    orbSt = api.getFloatingOrbStateForTest();
-    assert.equal(orbSt.mode, 'panel');
-    assert.equal(orbSt.subKind, 'quota');
-    assert.equal(orbSt.text, '43%');
-
-    orbSt = api.setFloatingOrbLiveOverrideForTest({ phase: 'waiting', elapsedSec: 6 });
-    assert.equal(orbSt.mode, 'waiting');
-    assert.equal(orbSt.text, '6s');
-    assert.equal(orbSt.tone, 'mid');
-
-    orbSt = api.setFloatingOrbLiveOverrideForTest({ phase: 'waiting', elapsedSec: 78 });
-    assert.equal(orbSt.mode, 'waiting');
-    assert.equal(orbSt.text, '1m18s');
-    assert.equal(orbSt.tone, 'slow');
-
-    orbSt = api.setFloatingOrbLiveOverrideForTest({ phase: 'streaming', streamSpeed: 129 });
-    assert.equal(orbSt.mode, 'streaming');
-    assert.equal(orbSt.text, '129/s');
-    assert.equal(orbSt.tone, 'fast');
-
-    orbSt = api.setFloatingOrbLiveOverrideForTest(null);
-    assert.equal(orbSt.mode, 'panel');
-    assert.equal(orbSt.text, '43%');
-
-    h.elements.get('ctx-radial-orb').click();
-    h.elements.get('radial-item-tokens').click();
-    assert.equal(api.getFloatingOrbStateForTest().text, '6.4M');
-
-    h.elements.get('ctx-radial-orb').click();
-    h.elements.get('radial-item-requests').click();
-    assert.equal(api.getFloatingOrbStateForTest().text, '1');
-
-    h.elements.get('ctx-radial-orb').click();
-    h.elements.get('radial-item-context').click();
-    assert.equal(api.getFloatingOrbStateForTest().text, '6%');
-
-    api.toggle(false);
-    orbSt = api.getFloatingOrbStateForTest();
-    assert.equal(orbSt.mode, 'idle');
-    assert.equal(orbSt.linkedPanel, null);
-    assert.equal(orbSt.text, '6%');
   } finally {
     api.dispose();
   }
 });
 
-test('v0.9.0 三项 UI 精修: 独立顶层挂载至 body 末尾 + 快捷隐藏悬浮球 + 顶/底栏正圆收缩与白滑块 Tab', async () => {
+test('v0.9.0 UI 精修: 独立顶层径向容器挂载至 body 末尾 + 孤儿清理 + 顶/底栏正圆收缩与白滑块 Tab', async () => {
   const stylesSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'styles.css'), 'utf8');
   const tplSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
   const mainSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'main.js'), 'utf8');
@@ -7960,10 +7844,10 @@ test('v0.9.0 三项 UI 精修: 独立顶层挂载至 body 末尾 + 快捷隐藏�
   assert.doesNotMatch(tabBlockMatch[0], /#FF2E88|#FCE7F3|#BE185D/i, '#ctx-tabs-bar 严禁残留旧洋红配色');
   assert.match(mainSrc, /#composer-status-bar\s+#csb-group-context\[data-radial-open="true"\]\s*\{[\s\S]*width:\s*22px\s*!important;[\s\S]*height:\s*22px\s*!important;[\s\S]*border-radius:\s*50%\s*!important/);
   assert.match(mainSrc, /#composer-status-bar\s+#csb-group-context\[data-radial-open="true"\]\s+#csb-context-text[\s\S]*max-width:\s*0\s*!important;[\s\S]*opacity:\s*0\s*!important/);
-  assert.ok(tplSrc.includes('id="chk-hide-radial-orb"'), '配置页必须包含隐藏悬浮圆球开关');
-  assert.ok(tplSrc.includes('id="overflow-show-orb-btn"'), '顶栏菜单必须包含一键恢复悬浮圆球项');
+  assert.equal(tplSrc.includes('id="chk-hide-radial-orb"'), false, '已移除悬浮球隐藏复选框');
+  assert.equal(tplSrc.includes('id="overflow-show-orb-btn"'), false, '已移除顶栏恢复悬浮球入口');
 
-  // 2. 独立顶层容器 #ag-context-meter-radial-host + 孤儿清理 + 属性镜像 + 点击防误关 + 快捷隐藏全链路
+  // 2. 独立顶层容器 #ag-context-meter-radial-host + 孤儿清理 + 属性镜像 + 点击防误关
   const store = new Map();
   const mockLocalStorage = {
     getItem: (k) => (store.has(k) ? store.get(k) : null),
@@ -8109,9 +7993,7 @@ test('v0.9.0 三项 UI 精修: 独立顶层挂载至 body 末尾 + 快捷隐藏�
           elNode.id = id;
           elNode.className = id.startsWith('overflow-') ? 'overflow-item' : '';
           createdById.set(id, elNode);
-          if (id.startsWith('ctx-orb-') && id !== 'ctx-radial-orb' && createdById.has('ctx-radial-orb')) {
-            createdById.get('ctx-radial-orb').appendChild(elNode);
-          } else if ((id === 'ctx-radial-center-close' || id.startsWith('radial-slot-') || id.startsWith('radial-item-')) && createdById.has('ctx-radial-layer')) {
+          if ((id.startsWith('radial-slot-') || id.startsWith('radial-item-')) && createdById.has('ctx-radial-layer')) {
             createdById.get('ctx-radial-layer').appendChild(elNode);
           } else {
             sr.appendChild(elNode);
@@ -8130,11 +8012,11 @@ test('v0.9.0 三项 UI 精修: 独立顶层挂载至 body 末尾 + 快捷隐藏�
     docEl.appendChild(body);
     const orphanRadial = makeNode('div');
     orphanRadial.id = 'ag-context-meter-radial-host';
-    attachShadowPoly(orphanRadial).innerHTML = '<button id="ctx-radial-orb">staleA</button>';
+    attachShadowPoly(orphanRadial).innerHTML = '<div id="ctx-radial-layer">staleA</div>';
     body.appendChild(orphanRadial);
     const orphanExtra = makeNode('div');
     orphanExtra.setAttribute('data-ag-radial-top-layer', 'true');
-    attachShadowPoly(orphanExtra).innerHTML = '<button id="ctx-radial-orb">staleB</button>';
+    attachShadowPoly(orphanExtra).innerHTML = '<div id="ctx-radial-layer">staleB</div>';
     body.appendChild(orphanExtra);
     const sidebarSibling = makeNode('div');
     sidebarSibling.id = 'mock-left-sidebar';
@@ -8186,9 +8068,9 @@ test('v0.9.0 三项 UI 精修: 独立顶层挂载至 body 末尾 + 快捷隐藏�
   const api1 = env1.sandbox.__AGContextMeter;
   try {
     assert.equal(env1.orphanRadial.parentElement, null, '必须清除旧 #ag-context-meter-radial-host');
-    assert.equal(env1.orphanExtra.parentElement, null, '必须清除无 ID 但带 data-ag-radial-top-layer 的第二颗悬浮球宿主');
+    assert.equal(env1.orphanExtra.parentElement, null, '必须清除无 ID 但带 data-ag-radial-top-layer 的残留宿主');
     assert.equal(env1.orphanRadial.shadowRoot.innerHTML, '', '清除孤儿宿主时必须清空 shadowRoot');
-    assert.equal(env1.orphanExtra.shadowRoot.innerHTML, '', '清除第二颗残留宿主时必须清空 shadowRoot');
+    assert.equal(env1.orphanExtra.shadowRoot.innerHTML, '', '清除残留宿主时必须清空 shadowRoot');
     const topHosts = env1.body.querySelectorAll('#ag-context-meter-radial-host, [data-ag-radial-top-layer]');
     assert.equal(topHosts.length, 1, '启动时必须清除旧孤儿 #ag-context-meter-radial-host 且仅保留唯一实例');
     const radialHost = topHosts[0];
@@ -8203,18 +8085,16 @@ test('v0.9.0 三项 UI 精修: 独立顶层挂载至 body 末尾 + 快捷隐藏�
 
     const radialShadow = radialHost.shadowRoot;
     const mainShadow = meterHost.shadowRoot;
-    const orbNode = radialShadow.getElementById('ctx-radial-orb');
     const layerNode = radialShadow.getElementById('ctx-radial-layer');
-    assert.ok(orbNode && layerNode, '悬浮球与径向菜单必须位于独立顶层 radialShadow 中');
-    assert.equal(mainShadow.getElementById('ctx-radial-orb'), null, '主 shadow 内不应保留悬浮球重复节点');
+    assert.ok(layerNode, '径向菜单层必须位于独立顶层 radialShadow 中');
+    assert.equal(radialShadow.getElementById('ctx-radial-orb'), null, '已彻底移除悬浮球节点');
     assert.equal(mainShadow.getElementById('ctx-radial-layer'), null, '主 shadow 内不应保留径向层重复节点');
     const radialStyle = radialShadow.querySelector('style')?.textContent || '';
     assert.doesNotMatch(radialStyle.match(/:host\s*\{[^}]*\}/)?.[0] || '', /app-region/);
     assert.match(radialStyle, /:host\s*\{[\s\S]*z-index:\s*2147483000\s*!important[\s\S]*pointer-events:\s*none\s*!important/);
-    assert.match(radialStyle, /\.ctx-radial-orb\s*\{[\s\S]*pointer-events:\s*auto/);
-    assert.match(radialStyle, /:host\(\[data-marketplace-active="true"\]\)\s+#ctx-radial-orb/);
+    assert.match(radialStyle, /:host\(\[data-marketplace-active="true"\]\)\s+#ctx-radial-layer/);
 
-    api1.setRadialOrbEnabledForTest(true, { persist: false });
+    api1.setRadialTopbarEnabledForTest(true, { persist: false });
     api1.setTheme('light');
     assert.equal(radialHost.getAttribute('data-theme'), 'light', 'data-theme 必须实时镜像到独立顶层宿主');
     const rSt = api1.getRadialMenuStateForTest();
@@ -8222,115 +8102,52 @@ test('v0.9.0 三项 UI 精修: 独立顶层挂载至 body 末尾 + 快捷隐藏�
     assert.equal(rSt.topLayerHostId, 'ag-context-meter-radial-host');
     assert.equal(rSt.topLayerParentTag, 'BODY');
     assert.equal(rSt.topLayerZIndex, '2147483000');
-    assert.equal(rSt.radialOrbHidden, false);
 
     const lateOverlay = env1.sandbox.document.createElement('div');
     lateOverlay.id = 'late-host-panel';
     env1.body.appendChild(lateOverlay);
-    orbNode.click();
+    const badgeNode = mainShadow.getElementById('badge');
+    badgeNode.click();
     assert.equal(env1.body.lastElementChild, radialHost, '展开径向菜单前必须确保顶层容器位于 body 末尾');
     assert.equal(api1.getRadialMenuStateForTest().open, true);
-    env1.sandbox.document.dispatchEvent({ type: 'click', composedPath: () => [orbNode, radialHost] });
-    assert.equal(api1.getRadialMenuStateForTest().open, true, '点击独立顶层中的悬浮球路径不得被 outside 误关');
+    env1.sandbox.document.dispatchEvent({ type: 'click', composedPath: () => [layerNode, radialHost] });
+    assert.equal(api1.getRadialMenuStateForTest().open, true, '点击独立顶层中的径向菜单路径不得被 outside 误关');
     env1.sandbox.document.dispatchEvent({ type: 'click', composedPath: () => [lateOverlay] });
     assert.equal(api1.getRadialMenuStateForTest().open, false, '点击外部宿主区域必须干净关闭径向菜单');
-
-    let prevented = false;
-    let stopped = false;
-    orbNode.trigger('contextmenu', {
-      preventDefault() { prevented = true; },
-      stopPropagation() { stopped = true; }
-    });
-    assert.equal(prevented, true);
-    assert.equal(stopped, true);
-    assert.equal(orbNode.hidden, true, '右键悬浮球必须立即隐藏悬浮球');
-    assert.equal(store.get('ag_radial_orb_hidden'), 'true', '快捷隐藏状态必须持久化到 localStorage');
-    const chkHideOrb = mainShadow.getElementById('chk-hide-radial-orb');
-    const showOrbBtn = mainShadow.getElementById('overflow-show-orb-btn');
-    assert.equal(chkHideOrb.checked, true, '配置页隐藏悬浮球开关必须同步勾选');
-    assert.equal(showOrbBtn.hidden, false, '隐藏悬浮球后顶栏恢复入口必须显现');
-
-    showOrbBtn.click();
-    assert.equal(orbNode.hidden, false, '点击顶栏恢复入口必须重新显示悬浮球');
-    assert.equal(store.get('ag_radial_orb_hidden'), 'false');
-    assert.equal(chkHideOrb.checked, false);
-    assert.equal(showOrbBtn.hidden, true, '悬浮球显示后应自动收起顶栏恢复入口');
-
-    chkHideOrb.checked = true;
-    chkHideOrb.trigger('change', { target: chkHideOrb });
-    assert.equal(orbNode.hidden, true);
-    assert.equal(store.get('ag_radial_orb_hidden'), 'true');
   } finally {
     api1.dispose();
   }
   assert.equal(env1.body.getElementById('ag-context-meter-radial-host'), null, 'dispose 后必须移除独立顶层宿主容器');
-  api1.setRadialOrbHiddenForTest(false, { persist: false });
-  assert.equal(env1.body.querySelectorAll('[data-ag-radial-top-layer]').length, 0, 'dispose 后调用显隐控制不得将悬浮球重新插回 body');
-
-  const env2 = runInTopLayerSandbox();
-  const api2 = env2.sandbox.__AGContextMeter;
-  try {
-    const radialHost2 = env2.body.getElementById('ag-context-meter-radial-host');
-    const meterHost2 = env2.body.getElementById('ag-context-meter');
-    assert.equal(radialHost2.shadowRoot.getElementById('ctx-radial-orb').hidden, true, '重启后应保留悬浮球隐藏持久化状态');
-    assert.equal(meterHost2.shadowRoot.getElementById('chk-hide-radial-orb').checked, true);
-    assert.equal(meterHost2.shadowRoot.getElementById('overflow-show-orb-btn').hidden, false);
-    api2.setRadialOrbHiddenForTest(false, { persist: true });
-    assert.equal(radialHost2.shadowRoot.getElementById('ctx-radial-orb').hidden, false);
-  } finally {
-    api2.dispose();
-  }
+  assert.equal(env1.body.querySelectorAll('[data-ag-radial-top-layer]').length, 0, 'dispose 后不得残留顶层径向容器');
 });
 
-test('径向Tooltip朝外防遮挡 + 去套娃叠环去12点圆点 + 溢出菜单CLI树莓色与缓存命中率 + 会话缓存命中率直达实时请求', () => {
+test('径向Tooltip朝外防遮挡 + 溢出菜单缓存命中率 + 会话缓存命中率直达实时请求', () => {
   const stylesSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'styles.css'), 'utf8');
   const i18nSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'i18n.js'), 'utf8');
   const tplSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
 
-  // A. CSS 与模板契约验证（z-index、去套娃叠环与光晕、12点圆点属性、56px 半径与极细描边、树莓色 CLI 图标）
-  const orbZ = Number((stylesSrc.match(/\.ctx-radial-orb\s*\{[^}]*z-index\s*:\s*(\d+)/) || [])[1] || 0);
+  // A. CSS 与模板契约验证
   const layerZ = Number((stylesSrc.match(/\.ctx-radial-layer\s*\{[^}]*z-index\s*:\s*(\d+)/) || [])[1] || 0);
-  assert.ok(layerZ > orbZ && orbZ >= 2147483645, `径向浮层 z-index(${layerZ}) 必须严格高于悬浮球 z-index(${orbZ})`);
+  assert.ok(layerZ >= 2147483646, `径向浮层 z-index(${layerZ}) 必须保持顶层`);
   assert.match(stylesSrc, /\.ctx-radial-label\s*\{[\s\S]*z-index:\s*90;/);
   assert.match(stylesSrc, /\.ctx-radial-slot:hover,\s*\.ctx-radial-slot:focus-within\s*\{\s*z-index:\s*40;/);
   assert.match(stylesSrc, /\.ctx-radial-item\[data-label-pos="bottom"\]\s+\.ctx-radial-label/);
   assert.match(stylesSrc, /\.ctx-radial-item\[data-label-pos="right"\]\s+\.ctx-radial-label/);
   assert.match(stylesSrc, /\.ctx-radial-item\[data-label-pos="left"\]\s+\.ctx-radial-label/);
-  assert.match(stylesSrc, /\.ctx-radial-orb\[aria-expanded="true"\]\s+\.ctx-orb-ring-svg\s*\{[^}]*opacity:\s*0;/);
-  assert.doesNotMatch(stylesSrc, /\.ctx-radial-orb\[aria-expanded="true"\][^{]*\{[^}]*0 0 0 4px/);
-  assert.match(stylesSrc, /\.ctx-orb-ring-fill\[data-empty="true"\]\s*\{[^}]*opacity:\s*0;[^}]*stroke:\s*none;/);
   assert.match(stylesSrc, /\.ctx-radial-slot\s*\{[\s\S]*--r-rest:\s*56px;/);
   assert.match(stylesSrc, /\.ctx-radial-item\s*\{[^}]*border:\s*1px solid rgba\(255,\s*255,\s*255,\s*0\.10\);/);
   assert.match(i18nSrc, /['"]overflow\.cacheHit['"]:\s*['"]缓存命中率['"]/);
   assert.match(tplSrc, /id="overflow-cache-btn"[\s\S]*id="overflow-cache-val"/);
 
-  // B. 四方向径向 Tooltip + 贴边翻转 + 12 点残余圆点彻底清除
+  // B. 顶栏与底栏径向 Tooltip 朝外防遮挡
   const h = harness();
   const api = h.sandbox.__AGContextMeter;
   try {
-    const gCenter = api.computeRadialGeometryForTest('floating', { left: 500, top: 380, width: 40, height: 40 }, 1280, 800);
-    assert.deepStrictEqual(
-      Array.from(gCenter.items.map(it => it.labelPos)),
-      ['top', 'right', 'bottom', 'left'],
-      '360° 四瓣卫星必须按方位沿径向朝外弹出 Tooltip（top/right/bottom/left）'
-    );
-    const gRightEdge = api.computeRadialGeometryForTest('floating', { left: 1230, top: 380, width: 40, height: 40 }, 1280, 800);
-    assert.ok(gRightEdge.items.every(it => ['top', 'bottom', 'left'].includes(it.labelPos)), '贴右边缘不得向外右侧裁切');
     const gTopEdge = api.computeRadialGeometryForTest('topbar', { left: 900, top: 4, width: 58, height: 26 }, 1280, 800);
     assert.equal(gTopEdge.items[0].labelPos, 'right', 'topbar 最右翼应向右朝外弹出');
     assert.equal(gTopEdge.items[gTopEdge.items.length - 1].labelPos, 'left', 'topbar 最左翼应向左朝外弹出');
     const gBottomEdge = api.computeRadialGeometryForTest('bottombar', { left: 600, top: 760, width: 58, height: 22 }, 1280, 800);
     assert.ok(gBottomEdge.items.every(it => it.labelPos !== 'bottom'), 'bottombar 卫星 Tooltip 严禁向下撞底栏');
-
-    const ringFill = h.elements.get('ctx-orb-ring-fill');
-    assert.equal(ringFill.getAttribute('data-empty'), 'true', '无数据 --% 初始必须隐藏进度弧以防 12 点小圆点');
-    assert.equal(ringFill.getAttribute('stroke-opacity'), '0');
-    api.setContextLatestForTest({ model: 'Gemini 4 Neon', actual: 0, budget: 512000, percent: 0 });
-    assert.equal(ringFill.getAttribute('data-empty'), 'true', '0% 时同样必须隐藏进度弧 stroke');
-    assert.equal(ringFill.getAttribute('stroke-opacity'), '0');
-    api.setContextLatestForTest({ model: 'Gemini 4 Neon', actual: 215040, budget: 512000, percent: 42 });
-    assert.equal(ringFill.getAttribute('data-empty'), null, '非零进度时必须恢复显示进度弧');
-    assert.equal(ringFill.getAttribute('stroke-opacity'), '1');
 
     // C. 溢出菜单「缓存命中率」真实数据展示 + 点击直达实时请求 + 底部入口两次点击零闪烁直达「实时请求」
     const oCacheVal = h.elements.get('overflow-cache-val');
@@ -8407,12 +8224,11 @@ test('径向Tooltip朝外防遮挡 + 去套娃叠环去12点圆点 + 溢出菜�
   }
 });
 
-test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮圆球悬停同心居中契约', async () => {
+test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行', async () => {
   const stylesSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'styles.css'), 'utf8');
-  const tplSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'template.html'), 'utf8');
   const mainSrc = fs.readFileSync(require('node:path').join(__dirname, 'src', 'renderer', 'main.js'), 'utf8');
 
-  // 1. 第 2 项 CSS 与 Light DOM 样式契约（禁止全局 72px 裁切、允许 wrap + overflow visible、保留径向收缩）
+  // 1. CSS 与 Light DOM 样式契约（禁止全局 72px 裁切、允许 wrap + overflow visible、保留径向收缩）
   assert.doesNotMatch(stylesSrc, /\.csb-text\s*\{[^}]*max-width:\s*72px/);
   assert.match(stylesSrc, /\.composer-status-bar\s*\{[^}]*flex-wrap:\s*wrap;[^}]*overflow:\s*visible;/s);
   assert.match(stylesSrc, /\.csb-quota-pill\s*\{[^}]*overflow:\s*visible;/s);
@@ -8420,14 +8236,7 @@ test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮�
   assert.match(mainSrc, /#composer-status-bar\s+\.csb-text\s*\{[^}]*max-width:\s*none\s*!important;[^}]*overflow:\s*visible\s*!important;/s);
   assert.match(mainSrc, /#composer-status-bar\s+\.csb-quota-pill\s*\{[^}]*overflow:\s*visible\s*!important;/s);
 
-  // 2. 第 3 项悬浮球同心居中契约（严格 border-box、grid 居中、hover 不放大位移、svg inset:0 100% 匹配 cx=cy=23）
-  assert.match(stylesSrc, /\.ctx-radial-orb\s*\{[^}]*box-sizing:\s*border-box;[^}]*width:\s*46px;[^}]*height:\s*46px;[^}]*margin:\s*0;[^}]*padding:\s*0;[^}]*display:\s*grid;[^}]*place-items:\s*center;/s);
-  assert.doesNotMatch(stylesSrc, /\.ctx-radial-orb:hover\s*\{[^}]*scale\(/);
-  assert.match(stylesSrc, /\.ctx-orb-ring-svg\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*display:\s*block;/s);
-  assert.match(tplSrc, /<svg class="ctx-orb-ring-svg" viewBox="0 0 46 46" aria-hidden="true">/);
-  assert.match(tplSrc, /class="ctx-orb-ring-track" cx="23" cy="23" r="19\.5"/);
-
-  // 3. 第 1 项行为与零闪烁验证
+  // 2. 行为与零闪烁验证
   const h = harness(session());
   const api = h.sandbox.__AGContextMeter;
   try {
@@ -8498,7 +8307,7 @@ test('上下文直达零闪烁 + 底栏消除硬裁切自适应换行 + 悬浮�
     }, '关闭后点溢出菜单上下文入口，首帧即须是当前会话');
 
     // 非径向模式下直接点顶栏 #badge 也遵循同规则（先停在配置时切回当前会话，再点才关闭）
-    api.setQuickMenuStyleForTest('floating', { persist: false });
+    api.setQuickMenuStyleForTest('classic', { persist: false });
     api.openContextSettingsForTest();
     h.elements.get('badge').click();
     assert.equal(pCtx.hidden, false);

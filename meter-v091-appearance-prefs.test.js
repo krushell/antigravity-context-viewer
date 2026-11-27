@@ -236,7 +236,7 @@ test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 3 个分组（已移�
     TPL_SOURCE.indexOf('<div id="dock-fallback-note"')
   );
   const rowStarts = Array.from(prefsRegion.matchAll(/<div class="ctx-prefs-row[^"]*" id="([^"]+)">/g));
-  assert.ok(rowStarts.length >= 8, `设置行数量必须覆盖全部选项，实际 ${rowStarts.length}`);
+  assert.ok(rowStarts.length >= 7, `设置行数量必须覆盖全部选项，实际 ${rowStarts.length}`);
   for (let i = 0; i < rowStarts.length; i++) {
     const startIdx = rowStarts[i].index;
     const endIdx = i + 1 < rowStarts.length ? rowStarts[i + 1].index : prefsRegion.length;
@@ -256,20 +256,23 @@ test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 3 个分组（已移�
   assert.equal(TPL_SOURCE.includes('id="btn-dock-open-browser"'), false, '独立浏览器按钮必须已删除');
   assert.equal(TPL_SOURCE.includes('id="btn-dock-fb-copy"'), false, '复制独立看板链接按钮必须已删除');
 
-  // 分组 2：旧 4 选 1 单选与反向复选框彻底移除，改为 3 个正向开关
+  // 分组 2：悬浮球开关彻底移除，保留顶栏与底栏 2 个独立径向正向开关
   assert.equal(TPL_SOURCE.includes('id="radial-menu-style-segmented"'), false, '旧的 4 选 1 径向单选必须移除');
   assert.equal(TPL_SOURCE.includes('data-quick-menu='), false, '旧单选按钮彻底移除');
   assert.equal(TPL_SOURCE.includes('id="radial-orb-hidden-row"'), false, '旧的反向隐藏行必须移除');
+  assert.equal(TPL_SOURCE.includes('id="chk-radial-orb"'), false, '悬浮球开关必须已删除');
+  assert.equal(TPL_SOURCE.includes('id="chk-hide-radial-orb"'), false, '旧悬浮球隐藏复选框必须已删除');
+  assert.equal(TPL_SOURCE.includes('id="ctx-radial-orb"'), false, '悬浮球按钮必须已删除');
+  assert.equal(TPL_SOURCE.includes('id="overflow-show-orb-btn"'), false, '顶栏恢复悬浮球入口必须已删除');
   const radialGroup = TPL_SOURCE.match(/<section class="ctx-prefs-group" id="ctx-prefs-group-radial"[\s\S]*?<\/section>/)?.[0] || '';
-  for (const switchId of ['chk-radial-orb', 'chk-radial-topbar', 'chk-radial-bottombar']) {
+  for (const switchId of ['chk-radial-topbar', 'chk-radial-bottombar']) {
     assert.equal((radialGroup.match(new RegExp(`id="${switchId}"`, 'g')) || []).length, 1, `${switchId} 必须且仅出现一次`);
   }
   // 兼容桥保留但不下发可见 UI
-  assert.ok(TPL_SOURCE.includes('id="chk-hide-radial-orb"'), '旧隐藏复选框必须保留为兼容桥接节点');
   assert.ok(TPL_SOURCE.includes('id="chk-hide-topbar"'), '旧顶栏隐藏复选框必须保留为兼容桥接节点');
 
   // 全部布尔项统一为正向滑动开关，禁止出现反向语义
-  const switchLabels = ['chk-autohide-topbar-docked', 'chk-radial-orb', 'chk-radial-topbar', 'chk-radial-bottombar', 'chk-show-composer-quota', 'chk-show-turn-footer-stats'];
+  const switchLabels = ['chk-autohide-topbar-docked', 'chk-radial-topbar', 'chk-radial-bottombar', 'chk-show-composer-quota', 'chk-show-turn-footer-stats'];
   for (const id of switchLabels) {
     const block = TPL_SOURCE.match(new RegExp(`<label class="ctx-toggle"[^>]*>\\s*<input id="${id}"`, 'g')) || [];
     assert.equal(block.length, 1, `${id} 必须是正向滑动开关`);
@@ -278,7 +281,7 @@ test('v0.9.1 模块一 / A: 外观与停靠配置页渲染 3 个分组（已移�
   assert.match(STYLES_SOURCE, /\.ctx-prefs-row\s*\{[\s\S]*?display:\s*flex/, '设置行必须为左文右控弹性布局');
 });
 
-test('v0.9.1 模块一 / B: 三开关全开共存、单开与全关降级、运行期互斥只展开一处', async () => {
+test('v0.9.1 模块一 / B: 顶栏与底栏径向双开关共存、单开与全关降级、运行期互斥只展开一处', async () => {
   const h = harness();
   const api = h.sandbox.__AGContextMeter;
   const host = h.host;
@@ -286,18 +289,16 @@ test('v0.9.1 模块一 / B: 三开关全开共存、单开与全关降级、运�
     h.finishScan();
     await h.flush();
 
-    // 全开
-    api.setRadialOrbEnabledForTest(true, { persist: false });
+    // 双开
     api.setRadialTopbarEnabledForTest(true, { persist: false });
     api.setRadialBottombarEnabledForTest(true, { persist: false });
     let state = api.getRadialMenuStateForTest();
-    assert.equal(state.radialOrbEnabled, true);
     assert.equal(state.radialTopbarEnabled, true);
     assert.equal(state.radialBottombarEnabled, true);
-    assert.equal(host.getAttribute('data-radial-modes'), 'orb topbar bottombar', '三开关全开时宿主必须汇总三个入口');
-    assert.equal(h.elements.get('ctx-radial-orb').hidden, false, '全开时悬浮球必须可见');
+    assert.equal(host.getAttribute('data-radial-modes'), 'topbar bottombar', '双开关全开时宿主必须汇总顶栏与底栏入口');
+    assert.equal(h.elements.get('ctx-radial-orb'), undefined, '悬浮球节点必须已移除');
 
-    // 三个入口共存，但同一时刻只展开一处
+    // 顶栏与底栏入口共存，但同一时刻只展开一处
     api.toggleRadialMenuForTest('topbar', h.elements.get('badge'));
     state = api.getRadialMenuStateForTest();
     assert.equal(state.open, true, '顶栏入口必须能展开径向菜单');
@@ -314,14 +315,11 @@ test('v0.9.1 模块一 / B: 三开关全开共存、单开与全关降级、运�
     state = api.getRadialMenuStateForTest();
     assert.equal(state.open, false, '再次点击当前入口必须收起');
 
-    // 单开降级：仅开顶栏时底栏点击首次直达会话面板
+    // 全关降级：底栏点击首次直达会话面板
     api.setRadialTopbarEnabledForTest(false, { persist: false });
     api.setRadialBottombarEnabledForTest(false, { persist: false });
-    api.setRadialOrbEnabledForTest(false, { persist: false });
     state = api.getRadialMenuStateForTest();
     assert.equal(host.getAttribute('data-radial-modes'), 'none', '全关时必须标记 none');
-    assert.equal(h.elements.get('ctx-radial-orb').hidden, true, '全关时悬浮圆球必须隐藏');
-    assert.equal(h.elements.get('chk-radial-orb').checked, false);
 
     const pContext = h.elements.get('panel');
     const csbContext = h.elements.get('csb-group-context');
@@ -337,53 +335,43 @@ test('v0.9.1 模块一 / B: 三开关全开共存、单开与全关降级、运�
   }
 });
 
-test('v0.9.1 模块一 / C: 右键隐藏悬浮球同步关闭「悬浮圆环」开关并持久化', async () => {
+test('v0.9.1 模块一 / C: 已移除悬浮球 DOM/API 且旧 floating 模式安全降级', async () => {
   const h = harness();
   const api = h.sandbox.__AGContextMeter;
   try {
     h.finishScan();
     await h.flush();
 
-    api.setRadialOrbEnabledForTest(true, { persist: true });
-    assert.equal(h.elements.get('chk-radial-orb').checked, true);
-    assert.equal(h.lStore.get('ag_radial_orb_enabled'), 'true');
+    assert.equal(h.elements.get('ctx-radial-orb'), undefined);
+    assert.equal(h.elements.get('chk-radial-orb'), undefined);
+    assert.equal(h.elements.get('overflow-show-orb-btn'), undefined);
+    assert.equal(api.getFloatingOrbStateForTest, undefined);
+    assert.equal(api.setRadialOrbEnabledForTest, undefined);
+    assert.equal(api.setRadialOrbHiddenForTest, undefined);
 
-    let prevented = false;
-    let stopped = false;
-    h.elements.get('ctx-radial-orb').trigger('contextmenu', {
-      preventDefault() { prevented = true; },
-      stopPropagation() { stopped = true; }
-    });
-
-    assert.equal(prevented, true);
-    assert.equal(stopped, true);
-    assert.equal(h.elements.get('ctx-radial-orb').hidden, true, '右键后悬浮球必须立即隐藏');
-    assert.equal(h.elements.get('chk-radial-orb').checked, false, '右键隐藏后「悬浮圆环」开关必须同步为关闭');
-    assert.equal(h.lStore.get('ag_radial_orb_enabled'), 'false', '关闭必须持久化到正向开关字段');
-    assert.equal(h.lStore.get('ag_radial_orb_hidden'), 'true', '旧反向字段必须保持同步');
-    assert.equal(api.getRadialMenuStateForTest().radialOrbEnabled, false);
-    assert.equal(h.elements.get('overflow-show-orb-btn').hidden, false, '隐藏后顶栏恢复入口必须显现');
-
-    h.elements.get('overflow-show-orb-btn').click();
-    assert.equal(h.elements.get('chk-radial-orb').checked, true, '恢复入口必须同步点亮「悬浮圆环」开关');
-    assert.equal(h.elements.get('ctx-radial-orb').hidden, false);
+    // 调用旧 floating 模式安全回退到 classic，不抛错且不展开径向层
+    assert.equal(api.setQuickMenuStyleForTest('floating', { persist: false }), 'classic');
+    assert.equal(api.openRadialMenuForTest('floating'), false);
+    assert.equal(api.getRadialMenuStateForTest().open, false);
   } finally {
     api.dispose();
   }
 });
 
-test('v0.9.1 模块一 / D: 旧 4 选 1 单选与旧反向隐藏字段无损迁移 + 冷重载持久化', async () => {
-  // 旧 orb 且未隐藏 → 仅悬浮圆环开启
-  const hOrb = harness({ ag_quick_menu_style: 'orb' });
-  try {
-    hOrb.finishScan();
-    await hOrb.flush();
-    const st = hOrb.sandbox.__AGContextMeter.getRadialMenuStateForTest();
-    assert.equal(st.radialOrbEnabled, true, '旧 orb 值必须迁移为悬浮圆环开启');
-    assert.equal(st.radialTopbarEnabled, false);
-    assert.equal(st.radialBottombarEnabled, false);
-  } finally {
-    hOrb.sandbox.__AGContextMeter.dispose();
+test('v0.9.1 模块一 / D: 旧单选值无损迁移（含废弃 orb/floating 安全降级）+ 冷重载持久化', async () => {
+  // 旧 orb / floating → 安全降级为 classic（双开关皆关闭）
+  for (const legacyVal of ['orb', 'floating']) {
+    const hLegacy = harness({ ag_quick_menu_style: legacyVal });
+    try {
+      hLegacy.finishScan();
+      await hLegacy.flush();
+      const st = hLegacy.sandbox.__AGContextMeter.getRadialMenuStateForTest();
+      assert.equal(st.radialTopbarEnabled, false, `旧 ${legacyVal} 值应安全关闭顶栏径向`);
+      assert.equal(st.radialBottombarEnabled, false, `旧 ${legacyVal} 值应安全关闭底栏径向`);
+      assert.equal(st.quickMenuStyle, 'classic');
+    } finally {
+      hLegacy.sandbox.__AGContextMeter.dispose();
+    }
   }
 
   // 旧 topbar → 仅顶栏径向开启
@@ -393,7 +381,6 @@ test('v0.9.1 模块一 / D: 旧 4 选 1 单选与旧反向隐藏字段无损迁�
     await hTop.flush();
     const st = hTop.sandbox.__AGContextMeter.getRadialMenuStateForTest();
     assert.equal(st.radialTopbarEnabled, true, '旧 topbar 值必须迁移为顶栏径向开启');
-    assert.equal(st.radialOrbEnabled, false);
     assert.equal(st.radialBottombarEnabled, false);
   } finally {
     hTop.sandbox.__AGContextMeter.dispose();
@@ -406,19 +393,17 @@ test('v0.9.1 模块一 / D: 旧 4 选 1 单选与旧反向隐藏字段无损迁�
     await hBottom.flush();
     const st = hBottom.sandbox.__AGContextMeter.getRadialMenuStateForTest();
     assert.equal(st.radialBottombarEnabled, true, '旧 bottombar 值必须迁移为底栏径向开启');
-    assert.equal(st.radialOrbEnabled, false);
     assert.equal(st.radialTopbarEnabled, false);
   } finally {
     hBottom.sandbox.__AGContextMeter.dispose();
   }
 
-  // 旧 classic → 三者皆关闭
+  // 旧 classic → 双开关皆关闭
   const hClassic = harness({ ag_quick_menu_style: 'classic' });
   try {
     hClassic.finishScan();
     await hClassic.flush();
     const st = hClassic.sandbox.__AGContextMeter.getRadialMenuStateForTest();
-    assert.equal(st.radialOrbEnabled, false, '旧 classic 值必须迁移为三者皆关闭');
     assert.equal(st.radialTopbarEnabled, false);
     assert.equal(st.radialBottombarEnabled, false);
     assert.equal(st.quickMenuStyle, 'classic');
@@ -426,20 +411,8 @@ test('v0.9.1 模块一 / D: 旧 4 选 1 单选与旧反向隐藏字段无损迁�
     hClassic.sandbox.__AGContextMeter.dispose();
   }
 
-  // 旧反向隐藏字段 floatingOrbHidden / ag_radial_orb_hidden 迁移
-  const hHidden = harness({ ag_quick_menu_style: 'floating', ag_radial_orb_hidden: 'true' });
-  try {
-    hHidden.finishScan();
-    await hHidden.flush();
-    assert.equal(hHidden.sandbox.__AGContextMeter.getRadialMenuStateForTest().radialOrbEnabled, false,
-      '旧反向隐藏字段必须迁移为悬浮圆环关闭');
-  } finally {
-    hHidden.sandbox.__AGContextMeter.dispose();
-  }
-
-  // 冷重载持久化：三开关任意组合在重新加载后完整恢复
+  // 冷重载持久化：顶栏与底栏双开关组合在重新加载后完整恢复
   const seed = {
-    ag_radial_orb_enabled: 'true',
     ag_radial_topbar_enabled: 'true',
     ag_radial_bottombar_enabled: 'true'
   };
@@ -448,10 +421,9 @@ test('v0.9.1 模块一 / D: 旧 4 选 1 单选与旧反向隐藏字段无损迁�
     hReload.finishScan();
     await hReload.flush();
     const st = hReload.sandbox.__AGContextMeter.getRadialMenuStateForTest();
-    assert.equal(st.radialOrbEnabled, true, '冷重载后悬浮圆环开关必须恢复');
     assert.equal(st.radialTopbarEnabled, true, '冷重载后顶栏径向开关必须恢复');
     assert.equal(st.radialBottombarEnabled, true, '冷重载后底栏径向开关必须恢复');
-    assert.equal(hReload.host.getAttribute('data-radial-modes'), 'orb topbar bottombar');
+    assert.equal(hReload.host.getAttribute('data-radial-modes'), 'topbar bottombar');
   } finally {
     hReload.sandbox.__AGContextMeter.dispose();
   }
@@ -463,7 +435,6 @@ test('v0.9.1 模块一 / E: 新增简体中文词条零括号零禁用词，且�
   const keys = [
     'settings.groups.openMode', 'settings.groups.radial', 'settings.groups.display',
     'settings.quickActions.title', 'settings.quickActions.desc',
-    'settings.radial.orb.title', 'settings.radial.orb.desc',
     'settings.radial.topbar.title', 'settings.radial.topbar.desc',
     'settings.radial.bottombar.title', 'settings.radial.bottombar.desc',
     'settings.quotaBadgeMode.desc',

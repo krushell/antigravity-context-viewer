@@ -141,17 +141,13 @@
   } = (globalThis.__AGContextMeterCore || {});
   const VALID_DOCK_POSITIONS = ['flow', 'compact', 'aux', 'page'];
   const VALID_QUOTA_WINDOW_MODES = ['auto', '5h', 'weekly', 'both'];
-  const VALID_QUICK_MENU_STYLES = ['floating', 'topbar', 'bottombar', 'classic'];
+  const VALID_QUICK_MENU_STYLES = ['topbar', 'bottombar', 'classic'];
   const RADIAL_STAGGER_MS = 34;
-  const RADIAL_R_REST_360 = 56;
   const RADIAL_R_REST_180 = 92;
   const RADIAL_BAR_CLEARANCE_PX = 6;
   const RADIAL_R_FAR_MULTIPLIER = 1.85;
   const RADIAL_R_CLOSE_MULTIPLIER = 1.75;
   const RADIAL_BLUR_START_PX = 10;
-  const RADIAL_DRAG_THRESHOLD_PX = 5;
-  const RADIAL_EDGE_MARGIN_PX = 84;
-  const ORB_RING_CIRCUMFERENCE = 122.52;
   const DEFAULT_VIEW_PREFS_KEY = 'ag_default_view_prefs_v1';
   const DEFAULT_VIEW_PREFS_FALLBACK = Object.freeze({
     heatView: 'daily',
@@ -269,11 +265,10 @@
       return VALID_QUOTA_WINDOW_MODES.includes(saved) ? saved : 'auto';
     } catch { return 'auto'; }
   })();
-  // 旧 4 选 1 单选仅作为迁移输入保留，运行期真实状态由 3 个独立布尔开关承载
+  // 旧单选仅作为迁移输入保留，运行期真实状态由顶栏/底栏两个独立布尔开关承载
   let legacyQuickMenuStyle = (() => {
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_quick_menu_style') : null;
-      if (saved === 'orb') return 'floating';
       return VALID_QUICK_MENU_STYLES.includes(saved) ? saved : 'classic';
     } catch { return 'classic'; }
   })();
@@ -287,33 +282,8 @@
   };
   let radialTopbarEnabled = readRadialSwitchPref('ag_radial_topbar_enabled', legacyQuickMenuStyle, ['topbar']);
   let radialBottombarEnabled = readRadialSwitchPref('ag_radial_bottombar_enabled', legacyQuickMenuStyle, ['bottombar']);
-  let radialOrbHidden = (() => {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const savedOrb = localStorage.getItem('ag_radial_orb_enabled');
-        if (savedOrb === 'false') return true;
-        if (savedOrb === 'true') return false;
-        if (localStorage.getItem('ag_radial_orb_hidden') === 'true') return true;
-      }
-    } catch { }
-    return legacyQuickMenuStyle !== 'floating';
-  })();
-  let radialOrbEnabled = !radialOrbHidden;
-  const deriveLegacyQuickMenuStyle = () => radialOrbEnabled
-    ? 'floating'
-    : (radialTopbarEnabled ? 'topbar' : (radialBottombarEnabled ? 'bottombar' : 'classic'));
+  const deriveLegacyQuickMenuStyle = () => (radialTopbarEnabled ? 'topbar' : (radialBottombarEnabled ? 'bottombar' : 'classic'));
   let quickMenuStyle = deriveLegacyQuickMenuStyle();
-  let radialOrbPos = (() => {
-    try {
-      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('ag_radial_orb_pos') : null;
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (parsed && Number.isFinite(Number(parsed.x)) && Number.isFinite(Number(parsed.y))) {
-        return { x: Math.round(Number(parsed.x)), y: Math.round(Number(parsed.y)) };
-      }
-    } catch { }
-    return null;
-  })();
   const RADIAL_TOP_HOST_ID = 'ag-context-meter-radial-host';
   const RADIAL_TOP_Z_INDEX = '2147483000';
   const RADIAL_SYNC_ATTRS = new Set([
@@ -325,11 +295,7 @@
     'data-compacting'
   ]);
   const RADIAL_TOP_NODE_IDS = new Set([
-    'ctx-radial-orb',
-    'ctx-radial-layer',
-    'ctx-radial-center-close',
-    'ctx-orb-ring-fill',
-    'ctx-orb-pct'
+    'ctx-radial-layer'
   ]);
   let radialHost = null;
   let radialShadow = null;
@@ -637,7 +603,6 @@
     :host([data-marketplace-active="true"]) #panel-tokens,
     :host([data-marketplace-active="true"]) #panel-quota,
     :host([data-marketplace-active="true"]) #overflow-menu,
-    :host([data-marketplace-active="true"]) #ctx-radial-orb,
     :host([data-marketplace-active="true"]) #ctx-radial-layer,
     :host([data-marketplace-active="true"]) #context-tooltip,
     :host([data-marketplace-active="true"]) #token-five-line-card,
@@ -10613,304 +10578,8 @@
     }
 
     /* =========================================================================
-       上下文圆环 · 外向内虚化汇聚径向菜单 (复用原型双层极坐标 + 正向抵消旋转)
+       上下文径向菜单 · 外向内虚化汇聚 (复用原型双层极坐标 + 正向抵消旋转)
        ========================================================================= */
-    .ctx-radial-orb {
-      position: fixed;
-      z-index: 2147483645;
-      box-sizing: border-box;
-      width: 46px;
-      height: 46px;
-      border-radius: 50%;
-      margin: 0;
-      padding: 0;
-      display: grid;
-      place-items: center;
-      --orb-ring-color: #22E09B;
-      background: #18181A;
-      border: 1px solid #2C2C30;
-      color: #F4F4F5;
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
-      cursor: grab;
-      user-select: none;
-      touch-action: none;
-      pointer-events: auto;
-      font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-      transition: transform 200ms cubic-bezier(0.22, 1.3, 0.36, 1), border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
-    }
-
-    .ctx-radial-orb:not([hidden]) {
-      -webkit-app-region: no-drag;
-    }
-
-    .ctx-radial-orb[hidden] {
-      display: none !important;
-      visibility: hidden !important;
-      pointer-events: none !important;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb,
-    :host([data-panel-tone="light"]) .ctx-radial-orb {
-      --orb-ring-color: #10B981;
-      background: #FCFCFD;
-      border-color: #E5E5EA;
-      color: #111111;
-      box-shadow: 0 4px 14px rgba(17, 17, 17, 0.08), 0 1px 3px rgba(17, 17, 17, 0.06);
-    }
-
-    .ctx-radial-orb[data-orb-tone="fast"] {
-      --orb-ring-color: #22E09B;
-    }
-
-    .ctx-radial-orb[data-orb-tone="mid"] {
-      --orb-ring-color: #F6DF45;
-    }
-
-    .ctx-radial-orb[data-orb-tone="warn"] {
-      --orb-ring-color: #FB923C;
-    }
-
-    .ctx-radial-orb[data-orb-tone="slow"],
-    .ctx-radial-orb[data-orb-tone="danger"] {
-      --orb-ring-color: #FF2E88;
-    }
-
-    .ctx-radial-orb[data-orb-tone="quota"] {
-      --orb-ring-color: #F6DF45;
-    }
-
-    .ctx-radial-orb[data-orb-tone="tokens"] {
-      --orb-ring-color: #C084FC;
-    }
-
-    .ctx-radial-orb[data-orb-tone="speed"] {
-      --orb-ring-color: #FF8547;
-    }
-
-    .ctx-radial-orb[data-orb-tone="requests"] {
-      --orb-ring-color: #F472B6;
-    }
-
-    .ctx-radial-orb[data-orb-tone="cli"] {
-      --orb-ring-color: #FF2E88;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="fast"] {
-      --orb-ring-color: #10B981;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="mid"] {
-      --orb-ring-color: #EAB308;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="warn"] {
-      --orb-ring-color: #EA580C;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="slow"],
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="danger"] {
-      --orb-ring-color: #E11D74;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="quota"] {
-      --orb-ring-color: #EAB308;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="tokens"] {
-      --orb-ring-color: #A855F7;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="speed"] {
-      --orb-ring-color: #FB923C;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="requests"] {
-      --orb-ring-color: #EC4899;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-tone="cli"] {
-      --orb-ring-color: #E11D74;
-    }
-
-    :host([data-occupancy="warn"]) .ctx-radial-orb[data-orb-mode="idle"] {
-      --orb-ring-color: #FB923C;
-    }
-
-    :host([data-occupancy="danger"]) .ctx-radial-orb[data-orb-mode="idle"] {
-      --orb-ring-color: #E11D74;
-    }
-
-    .ctx-radial-orb:hover {
-      border-color: color-mix(in srgb, var(--orb-ring-color, #22E09B) 52%, #2C2C30);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44), 0 0 0 1px color-mix(in srgb, var(--orb-ring-color, #22E09B) 18%, transparent);
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb:hover,
-    :host([data-panel-tone="light"]) .ctx-radial-orb:hover {
-      border-color: color-mix(in srgb, var(--orb-ring-color, #10B981) 52%, #E5E5EA);
-      box-shadow: 0 6px 18px rgba(17, 17, 17, 0.12), 0 0 0 1px color-mix(in srgb, var(--orb-ring-color, #10B981) 18%, transparent);
-    }
-
-    .ctx-radial-orb:active,
-    .ctx-radial-orb.is-pressing {
-      transform: scale(0.94);
-    }
-
-    .ctx-radial-orb.is-dragging {
-      cursor: grabbing;
-      transform: scale(0.94);
-    }
-
-    .ctx-radial-orb[aria-expanded="true"] {
-      border-color: #2C2C30;
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.44);
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[aria-expanded="true"],
-    :host([data-panel-tone="light"]) .ctx-radial-orb[aria-expanded="true"] {
-      border-color: #E5E5EA;
-      box-shadow: 0 6px 18px rgba(17, 17, 17, 0.10), 0 1px 3px rgba(17, 17, 17, 0.05);
-    }
-
-    @keyframes ctx-orb-wait-breathe {
-      0% {
-        transform: scale(1);
-        opacity: 0.62;
-      }
-
-      65% {
-        transform: scale(1.24);
-        opacity: 0;
-      }
-
-      100% {
-        transform: scale(1.24);
-        opacity: 0;
-      }
-    }
-
-    @keyframes ctx-orb-swap-in {
-      from {
-        opacity: 0.15;
-        transform: scale(0.9);
-      }
-
-      to {
-        opacity: 1;
-        transform: scale(1);
-      }
-    }
-
-    .ctx-orb-pulse {
-      position: absolute;
-      inset: -1px;
-      box-sizing: border-box;
-      border-radius: 50%;
-      border: 1.5px solid var(--orb-ring-color, #22E09B);
-      pointer-events: none;
-      opacity: 0;
-      animation: none;
-    }
-
-    .ctx-radial-orb[data-orb-mode="waiting"]:not([aria-expanded="true"]) .ctx-orb-pulse {
-      animation: ctx-orb-wait-breathe 2.1s cubic-bezier(0.25, 0.7, 0.35, 1) infinite;
-    }
-
-    .ctx-radial-orb[aria-expanded="true"] .ctx-orb-pulse {
-      opacity: 0 !important;
-      animation: none !important;
-    }
-
-    .ctx-radial-orb[data-orb-mode="waiting"]:not([aria-expanded="true"]) {
-      border-color: color-mix(in srgb, var(--orb-ring-color, #22E09B) 55%, #2C2C30);
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.44), 0 0 0 2px color-mix(in srgb, var(--orb-ring-color, #22E09B) 14%, transparent);
-    }
-
-    :host([data-theme="light"]) .ctx-radial-orb[data-orb-mode="waiting"]:not([aria-expanded="true"]),
-    :host([data-panel-tone="light"]) .ctx-radial-orb[data-orb-mode="waiting"]:not([aria-expanded="true"]) {
-      border-color: color-mix(in srgb, var(--orb-ring-color, #10B981) 50%, #E5E5EA);
-      box-shadow: 0 6px 18px rgba(17, 17, 17, 0.10), 0 0 0 2px color-mix(in srgb, var(--orb-ring-color, #10B981) 12%, transparent);
-    }
-
-    .ctx-orb-ring-svg {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-      pointer-events: none;
-      transition: opacity 220ms ease, transform 260ms ease;
-    }
-
-    .ctx-radial-orb[aria-expanded="true"] .ctx-orb-ring-svg {
-      opacity: 0;
-      visibility: hidden;
-      transform: scale(0.86);
-    }
-
-    .ctx-orb-ring-track {
-      stroke: rgba(255, 255, 255, 0.16);
-    }
-
-    :host([data-theme="light"]) .ctx-orb-ring-track,
-    :host([data-panel-tone="light"]) .ctx-orb-ring-track {
-      stroke: #EAEAEF;
-    }
-
-    .ctx-orb-ring-fill {
-      stroke: var(--orb-ring-color, #22E09B);
-      transition: stroke-dasharray 240ms ease, stroke 180ms ease, opacity 160ms ease;
-    }
-
-    .ctx-orb-ring-fill[data-empty="true"] {
-      opacity: 0;
-      stroke: none;
-      stroke-opacity: 0;
-    }
-
-    .ctx-orb-pct {
-      grid-area: 1 / 1;
-      font-size: 10.5px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      letter-spacing: -0.03em;
-      line-height: 1;
-      max-width: 36px;
-      text-align: center;
-      white-space: nowrap;
-      transition: opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1.2, 0.36, 1);
-    }
-
-    .ctx-orb-pct[data-compact="true"] {
-      font-size: 9px;
-      letter-spacing: -0.04em;
-    }
-
-    .ctx-orb-pct.is-orb-swapping {
-      animation: ctx-orb-swap-in 160ms ease both;
-    }
-
-    .ctx-orb-cross {
-      position: absolute;
-      inset: 0;
-      display: grid;
-      place-items: center;
-      opacity: 0;
-      transform: rotate(0deg) scale(0.55);
-      transition: opacity 190ms ease, transform 280ms cubic-bezier(0.22, 1.25, 0.36, 1);
-      pointer-events: none;
-    }
-
-    .ctx-radial-orb[aria-expanded="true"] .ctx-orb-pct {
-      opacity: 0;
-      transform: scale(0.65);
-    }
-
-    .ctx-radial-orb[aria-expanded="true"] .ctx-orb-cross {
-      opacity: 1;
-      transform: rotate(45deg) scale(1);
-    }
-
     .ctx-radial-layer {
       position: fixed;
       z-index: 2147483646;
@@ -10927,66 +10596,9 @@
       pointer-events: none !important;
     }
 
-    .ctx-radial-layer[data-state="closed"] .ctx-radial-center-close,
     .ctx-radial-layer[data-state="closed"] .ctx-radial-slot {
       visibility: hidden;
       pointer-events: none !important;
-    }
-
-    .ctx-radial-layer[data-mode="topbar"] .ctx-radial-center-close,
-    .ctx-radial-layer[data-mode="bottombar"] .ctx-radial-center-close,
-    .ctx-radial-center-close[hidden] {
-      display: none !important;
-      visibility: hidden !important;
-      opacity: 0 !important;
-      pointer-events: none !important;
-    }
-
-    .ctx-radial-center-close {
-      position: fixed;
-      width: 34px;
-      height: 34px;
-      margin-left: -17px;
-      margin-top: -17px;
-      border-radius: 50%;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      background: #18181A;
-      border: 1px solid #2C2C30;
-      color: #F4F4F5;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
-      pointer-events: auto;
-      cursor: pointer;
-      opacity: 0;
-      transform: scale(0.86);
-      transition: transform 220ms cubic-bezier(0.22, 1.18, 0.36, 1), opacity 160ms ease-out;
-    }
-
-    :host([data-theme="light"]) .ctx-radial-center-close {
-      background: #FCFCFD;
-      border-color: #E5E5EA;
-      color: #111111;
-      box-shadow: 0 6px 16px rgba(17, 17, 17, 0.12);
-    }
-
-    .ctx-radial-center-icon {
-      transform: rotate(0deg);
-      transition: transform 260ms cubic-bezier(0.22, 1.25, 0.36, 1);
-    }
-
-    .ctx-radial-layer[data-state="open"] .ctx-radial-center-close {
-      -webkit-app-region: no-drag;
-      opacity: 1;
-      transform: scale(1);
-    }
-
-    .ctx-radial-layer[data-state="open"] .ctx-radial-center-close .ctx-radial-center-icon {
-      transform: rotate(45deg);
-    }
-
-    .ctx-radial-center-close:active {
-      transform: scale(0.94);
     }
 
     /* 外层轨道槽: 专门负责极坐标外向内汇聚 + 高斯模糊 + 顺时针错峰 + 图标反向抵消旋转 */
@@ -11168,13 +10780,6 @@
       transform: scale(0.95);
     }
 
-    .ctx-radial-layer[data-state="closing"] .ctx-radial-center-close {
-      pointer-events: none;
-      opacity: 0;
-      transform: scale(0.84);
-      transition: transform 160ms ease-in 0ms, opacity 140ms ease-out 0ms;
-    }
-
     .ctx-radial-label {
       position: absolute;
       left: 50%;
@@ -11271,16 +10876,6 @@
         transition: opacity 150ms ease 0ms !important;
       }
 
-      .ctx-orb-pulse,
-      .ctx-orb-pct.is-orb-swapping {
-        animation: none !important;
-      }
-
-      .ctx-radial-center-close,
-      .ctx-radial-center-icon,
-      .ctx-radial-orb,
-      .ctx-orb-cross,
-      .ctx-orb-pct,
       .ag-ring-close-svg,
       .csb-ring-close-svg,
       .ctx-radial-item {
@@ -13283,44 +12878,11 @@
         data-i18n="overflow.requests">实时请求明细</span></span>
     <span id="overflow-requests-val" class="overflow-item-val">--</span>
   </button>
-  <button id="overflow-show-orb-btn" class="overflow-item" type="button" role="menuitem" data-picker-target="show_orb"
-    hidden>
-    <span class="overflow-item-label"><span class="overflow-item-dot" aria-hidden="true"></span><span>◎</span><span
-        data-i18n="overflow.showRadialOrb">显示悬浮圆球</span></span>
-    <span id="overflow-show-orb-val" class="overflow-item-val" data-i18n="overflow.showRadialOrbAction">恢复</span>
-  </button>
 </div>
-
-<!-- 上下文悬浮进度圆环球（悬浮圆环模式专用，可自由拖拽并点击展开 360° 径向菜单） -->
-<button id="ctx-radial-orb" class="ctx-radial-orb" type="button" hidden aria-label="上下文悬浮圆环与快捷径向菜单"
-  data-i18n-aria="radial.orb.aria" title="点击展开或收起径向菜单 · 拖动调位 · 右键隐藏" data-i18n-title="radial.orb.title"
-  aria-expanded="false" data-orb-mode="idle" data-orb-tone="normal">
-  <span class="ctx-orb-pulse" aria-hidden="true"></span>
-  <svg class="ctx-orb-ring-svg" viewBox="0 0 46 46" aria-hidden="true">
-    <circle class="ctx-orb-ring-track" cx="23" cy="23" r="19.5" fill="none" stroke-width="2.6"></circle>
-    <circle id="ctx-orb-ring-fill" class="ctx-orb-ring-fill" cx="23" cy="23" r="19.5" fill="none" stroke-width="2.6"
-      stroke-linecap="round" transform="rotate(-90 23 23)" stroke-dasharray="0 122.52" data-empty="true"
-      stroke-opacity="0"></circle>
-  </svg>
-  <span id="ctx-orb-pct" class="ctx-orb-pct">--%</span>
-  <span class="ctx-orb-cross" aria-hidden="true">
-    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"
-      stroke-linecap="round">
-      <path d="M8 3.2v9.6M3.2 8h9.6"></path>
-    </svg>
-  </span>
-</button>
 
 <!-- 上下文外向内虚化汇聚径向菜单层（双层槽-钮解耦 · 极坐标外向内汇聚 + 图标正向抵消旋转） -->
 <div id="ctx-radial-layer" class="ctx-radial-layer" hidden role="menu" aria-label="切换统计面板"
-  data-i18n-aria="overflow.panelSwitcherAria" data-mode="floating" data-state="closed">
-  <button id="ctx-radial-center-close" class="ctx-radial-center-close" type="button" aria-label="收起径向菜单"
-    data-i18n-aria="radial.center.closeAria" title="点击或按 Esc 收起" data-i18n-title="radial.center.closeTitle">
-    <svg class="ctx-radial-center-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
-      stroke-width="1.9" stroke-linecap="round">
-      <path d="M8 3.2v9.6M3.2 8h9.6"></path>
-    </svg>
-  </button>
+  data-i18n-aria="overflow.panelSwitcherAria" data-mode="topbar" data-state="closed">
   <div id="radial-slot-context" class="ctx-radial-slot" data-radial-slot="context" style="--i:0">
     <button id="radial-item-context" class="ctx-radial-item" type="button" role="menuitem" data-radial-target="context"
       data-sat-tone="mint" aria-label="当前会话" data-i18n-aria="radial.item.context">
@@ -13892,7 +13454,7 @@
                   <div class="ctx-prefs-row-title" data-i18n="settings.panelDockMode.label">面板停靠位置</div>
                   <div class="ctx-prefs-row-sub" id="panel-dock-mode-desc"
                     data-i18n="settings.panelDockMode.popoverDesc">
-                    点击顶栏或悬浮球时以浮动弹窗展开详情面板.</div>
+                    点击顶栏入口时以浮动弹窗展开详情面板.</div>
                 </div>
                 <div class="ctx-prefs-row-ctl">
                   <div id="panel-dock-mode-segmented" class="ctx-segmented ctx-seg-pill" role="group"
@@ -13945,20 +13507,6 @@
             <div class="ctx-prefs-group-title" id="ctx-prefs-group-radial-title" data-i18n="settings.groups.radial">
               径向快捷菜单 · 可多选共存</div>
             <div class="ctx-prefs-rows">
-              <div class="ctx-prefs-row" id="row-radial-orb">
-                <label class="ctx-prefs-row-main ctx-prefs-row-label" id="lbl-radial-orb" for="chk-radial-orb">
-                  <span class="ctx-prefs-row-title" data-i18n="settings.radial.orb.title">悬浮圆环</span>
-                  <span class="ctx-prefs-row-sub" data-i18n="settings.radial.orb.desc">
-                    窗口顶层可拖拽悬浮球，点击展开 360° 径向菜单.</span>
-                </label>
-                <div class="ctx-prefs-row-ctl">
-                  <label class="ctx-toggle" for="chk-radial-orb">
-                    <input id="chk-radial-orb" class="ctx-toggle-input" type="checkbox" data-radial-switch="orb">
-                    <span class="ctx-toggle-track" aria-hidden="true"><span class="ctx-toggle-knob"></span></span>
-                  </label>
-                </div>
-              </div>
-
               <div class="ctx-prefs-row" id="row-radial-topbar">
                 <label class="ctx-prefs-row-main ctx-prefs-row-label" id="lbl-radial-topbar" for="chk-radial-topbar">
                   <span class="ctx-prefs-row-title" data-i18n="settings.radial.topbar.title">顶栏径向展开</span>
@@ -14081,7 +13629,6 @@
           <div id="dock-mode-desc" style="display:none" hidden></div>
           <div style="display:none" hidden>
             <input id="chk-hide-topbar" type="checkbox">
-            <input id="chk-hide-radial-orb" class="ctx-toggle-input" type="checkbox">
           </div>
           <div id="radial-menu-style-desc" style="display:none" hidden></div>
           <div id="dock-fallback-actions" class="dock-fallback-actions" hidden></div>
@@ -15065,7 +14612,6 @@
         --ag-ring-warn: #f59e0b;
         --ag-ring-danger: #ef4444;
       }
-      :host([data-marketplace-active="true"]) #ctx-radial-orb,
       :host([data-marketplace-active="true"]) #ctx-radial-layer {
         display: none !important;
         visibility: hidden !important;
@@ -15100,15 +14646,14 @@
     return false;
   }
 
-  // 将悬浮圆球与径向菜单抽离到 document.body 末尾独立顶层容器，避免被宿主侧栏/辅助栏/浏览器层叠上下文遮挡
+  // 将径向菜单层抽离到 document.body 末尾独立顶层容器，避免被宿主侧栏/辅助栏/浏览器层叠上下文遮挡
   (() => {
     try {
       const topParent = document.body || document.documentElement;
       if (!topParent || typeof topParent.appendChild !== 'function' || typeof document.createElement !== 'function') return;
       if (typeof shadow.appendChild !== 'function' || typeof shadow.querySelector !== 'function') return;
-      const orbNode = shadow.getElementById?.('ctx-radial-orb');
       const layerNode = shadow.getElementById?.('ctx-radial-layer');
-      if (!orbNode || !layerNode) return;
+      if (!layerNode) return;
       const candidate = document.createElement('div');
       if (!candidate || typeof candidate.attachShadow !== 'function') return;
       const candidateShadow = candidate.attachShadow({ mode: 'open' });
@@ -15126,14 +14671,12 @@
         styleEl.textContent = extractRadialTopLayerCss();
         radialShadow.appendChild?.(styleEl);
       }
-      for (const node of [orbNode, layerNode]) {
-        const prevParent = node.parentElement;
-        if (prevParent && prevParent !== radialShadow && Array.isArray(prevParent.children)) {
-          const idx = prevParent.children.indexOf(node);
-          if (idx >= 0) prevParent.children.splice(idx, 1);
-        }
-        radialShadow.appendChild?.(node);
+      const prevParent = layerNode.parentElement;
+      if (prevParent && prevParent !== radialShadow && Array.isArray(prevParent.children)) {
+        const idx = prevParent.children.indexOf(layerNode);
+        if (idx >= 0) prevParent.children.splice(idx, 1);
       }
+      radialShadow.appendChild?.(layerNode);
       bindShadowFocusGuard(radialShadow);
       radialHost.__agForceDispose = disposeRadialTopLayer;
       activeDisposers.add(disposeRadialTopLayer);
@@ -15248,13 +14791,6 @@ const PANEL_I18N = {
   "overflow.tokens": "Token 累计用量",
   "overflow.cacheHit": "缓存命中率",
   "overflow.requests": "实时请求明细",
-  "overflow.showRadialOrb": "显示悬浮圆球",
-  "overflow.showRadialOrbAction": "恢复",
-  "radial.orb.aria": "上下文悬浮圆环与快捷径向菜单",
-  "radial.orb.title": "点击展开或收起径向菜单 · 拖动调位 · 右键隐藏",
-  "radial.orb.hiddenToast": "已隐藏悬浮圆球，可从顶栏菜单或配置页随时恢复显示.",
-  "radial.center.closeAria": "收起径向菜单",
-  "radial.center.closeTitle": "点击或按 Esc 收起",
   "radial.item.context": "当前会话",
   "radial.item.quota": "模型额度",
   "radial.item.tokens": "Token 统计",
@@ -15660,25 +15196,11 @@ const PANEL_I18N = {
   "tokens.update.allowBeta": "接收 Beta 通道预发布版本推送",
   "header.versionBtn.title": "点击跳转到版本更新与关于设置",
   "settings.appearance.title": "🎨 外观、停靠位置与顶栏偏好",
-  "settings.quickMenu.label": "上下文快捷菜单样式",
-  "settings.quickMenu.aria": "上下文快捷菜单样式",
-  "settings.quickMenu.floating": "悬浮圆环",
-  "settings.quickMenu.floatingDesc": "窗口内可拖拽上下文悬浮球，点击按外向内虚化汇聚展开 360° 径向菜单.",
-  "settings.quickMenu.topbar": "顶栏贴边",
-  "settings.quickMenu.topbarDesc": "挂载在顶栏上下文圆环，点击向下展开 180° 径向扇形入口.",
-  "settings.quickMenu.bottombar": "底栏贴边",
-  "settings.quickMenu.bottombarDesc": "挂载在输入框下方状态条，点击向上展开 180° 径向扇形入口.",
-  "settings.quickMenu.classic": "经典列表",
-  "settings.quickMenu.classicDesc": "保留经典竖排切换列表与原位直开体验.",
-  "settings.quickMenu.hideOrb": "隐藏悬浮圆球",
-  "settings.quickMenu.hideOrbDesc": "隐藏窗口内的上下文悬浮圆球；也可右键悬浮球快捷隐藏，随时从顶栏菜单或此处恢复.",
   "settings.groups.openMode": "看板打开方式",
   "settings.groups.radial": "径向快捷菜单 · 可多选共存",
   "settings.groups.display": "页面常驻显示",
   "settings.quickActions.title": "当前会话快捷操作条",
   "settings.quickActions.desc": "一键切换右侧辅助栏或独立页面查看当前会话.",
-  "settings.radial.orb.title": "悬浮圆环",
-  "settings.radial.orb.desc": "窗口顶层可拖拽悬浮球，点击展开 360° 径向菜单.",
   "settings.radial.topbar.title": "顶栏径向展开",
   "settings.radial.topbar.desc": "点击顶栏上下文圆环原地收缩为正圆并向下展开 180° 扇形.",
   "settings.radial.bottombar.title": "底栏径向展开",
@@ -15689,10 +15211,10 @@ const PANEL_I18N = {
   "settings.topbarMode.compact": "精简圆环",
   "settings.topbarMode.compactDesc": "会话顶栏仅显示精简圆环入口，节省空间.",
   "settings.topbarMode.hidden": "隐藏",
-  "settings.topbarMode.hiddenDesc": "顶栏不渲染常态入口，可通过悬浮球或底栏打开面板.",
+  "settings.topbarMode.hiddenDesc": "顶栏不渲染常态入口，可通过底栏或快捷入口打开面板.",
   "settings.panelDockMode.label": "面板显示位置",
   "settings.panelDockMode.popover": "顶栏浮层",
-  "settings.panelDockMode.popoverDesc": "点击顶栏或悬浮球时以浮动弹窗展开详情面板.",
+  "settings.panelDockMode.popoverDesc": "点击顶栏入口时以浮动弹窗展开详情面板.",
   "settings.panelDockMode.aux": "右侧辅助栏",
   "settings.panelDockMode.auxDesc": "固定停靠在右侧辅助栏，与主编辑区并排并实时跟随.",
   "settings.panelDockMode.page": "独立页面",
@@ -16499,7 +16021,6 @@ const PANEL_I18N = {
   "ns.panelDockMode.desc": "切换详情面板打开时的承载容器",
   "ns.autoHideTopbarOnDock.title": "辅助栏与独立页展开时自动隐藏顶栏入口",
   "ns.autoHideTopbarOnDock.desc": "展开停靠面板时自动收起顶栏冗余入口",
-  "ns.radialOrb.desc": "窗口顶层可拖拽悬浮球，点击展开 360° 径向菜单",
   "ns.radialTopbar.desc": "点击顶栏上下文圆环原地收缩为正圆并向下展开 180° 扇形",
   "ns.radialBottombar.desc": "点击输入框下方上下文入口原地收缩为正圆并向上展开 180° 扇形",
   "ns.showComposerBar.title": "输入框下方显示底栏状态摘要",
@@ -16691,9 +16212,7 @@ function formatPeriodCalendarLabel(currentPeriod) {
     inspectorAsstSubFilter: 'all', inspectorPreviewMode: 'raw',
     csiSelectedDate: null, csiWorkspaceFilter: 'all', csiSearchQuery: '', csiSortBy: 'recent',
     forcedPanelWidthForTest: null,
-    radialMenuOpen: false, radialClosing: false, radialAnchorMode: 'floating', radialCloseTimer: null, radialAlignTimer: null,
-    orbLinkedPanel: null, orbSwapAnimTimer: null,
-    orbLastSnapshotKey: '', orbOverrideForTest: null,
+    radialMenuOpen: false, radialClosing: false, radialAnchorMode: 'topbar', radialCloseTimer: null, radialAlignTimer: null,
     lastTimelineFetchAt: 0, lastTimelineCallSig: '', callRenderTimer: null,
     callEnterAnimTimer: null,
     speedBreakdownOpen: false, livePendingRequest: null, liveWaitTickTimer: null,
@@ -18374,11 +17893,11 @@ applyTheme();
         if (typeof cancelClosePanelPicker === 'function') cancelClosePanelPicker();
         if (typeof closeRadialMenu === 'function') closeRadialMenu(true);
         state.tooltipOpen = false;
-        for (const id of ['panel', 'panel-tokens', 'panel-quota', 'overflow-menu', 'ctx-radial-orb', 'ctx-radial-layer', 'token-five-line-card', 'dock-aux-context-bar', 'composer-status-bar']) {
+        for (const id of ['panel', 'panel-tokens', 'panel-quota', 'overflow-menu', 'ctx-radial-layer', 'token-five-line-card', 'dock-aux-context-bar', 'composer-status-bar']) {
           const node = el(id);
           if (node) {
             node.hidden = true;
-            if (node.style && (id === 'token-five-line-card' || id === 'overflow-menu' || id === 'ctx-radial-orb' || id === 'ctx-radial-layer')) {
+            if (node.style && (id === 'token-five-line-card' || id === 'overflow-menu' || id === 'ctx-radial-layer')) {
               node.style.display = 'none';
               node.style.pointerEvents = 'none';
             }
@@ -18409,17 +17928,11 @@ applyTheme();
             ovMenu.style.pointerEvents = '';
           }
           ensureComposerStatusBarMounted({ marketplaceActive: false });
-          const orbEl = el('ctx-radial-orb');
-          if (orbEl && orbEl.style) {
-            orbEl.style.display = '';
-            orbEl.style.pointerEvents = '';
-          }
           const radialEl = el('ctx-radial-layer');
           if (radialEl && radialEl.style) {
             radialEl.style.display = '';
             radialEl.style.pointerEvents = '';
           }
-          if (typeof syncRadialOrbVisibility === 'function') syncRadialOrbVisibility();
           if (typeof syncAuxContextBar === 'function') syncAuxContextBar();
         }
       }
@@ -20618,13 +20131,9 @@ applyTheme();
       hidePopover();
       syncHostStackingElevation(false);
     }
-    if (target === 'none') {
-      state.orbLinkedPanel = null;
-    }
     syncDockedPanelsAttribute();
     syncPanelPickerActiveState();
     syncDockCollapsedTopbar();
-    if (typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
   }
 
   let activeTokenView = 'tokens';
@@ -20718,7 +20227,7 @@ applyTheme();
       lastPickerHoverOpen = { anchorId: '', ts: 0 };
     }
     syncOverflowMenuMetrics?.();
-    syncRadialOrbHiddenUi?.();
+    syncRadialSwitchesUi?.();
     syncPanelPickerActiveState();
     positionFloatingPanels();
     pOverflow.hidden = false;
@@ -20897,7 +20406,7 @@ applyTheme();
   }
 
   // =========================================================================
-  // 模块 1B: 上下文圆环 · 外向内虚化汇聚径向菜单 (floating / topbar / bottombar / classic)
+  // 模块 1B: 上下文径向菜单 · 外向内虚化汇聚 (topbar / bottombar / classic)
   // =========================================================================
   const RADIAL_TARGETS = ['context', 'quota', 'tokens', 'requests'];
 
@@ -20911,336 +20420,22 @@ applyTheme();
     return { width: w, height: h };
   }
 
-  function clampOrbPosition(pos, vw, vh) {
-    const orbW = 46;
-    const margin = 12;
-    const minX = margin;
-    const minY = margin;
-    const maxX = Math.max(minX, vw - orbW - margin);
-    const maxY = Math.max(minY, vh - orbW - margin);
-    if (!pos || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) {
-      return {
-        x: Math.round(Math.max(minX, Math.min(maxX, vw - 68))),
-        y: Math.round(Math.max(minY, Math.min(maxY, vh * 0.62)))
-      };
-    }
-    return {
-      x: Math.round(Math.max(minX, Math.min(maxX, Number(pos.x)))),
-      y: Math.round(Math.max(minY, Math.min(maxY, Number(pos.y))))
-    };
-  }
-
-  function applyOrbPositionToDom() {
-    const orb = el('ctx-radial-orb');
-    if (!orb || !orb.style) return;
-    const { width, height } = getViewportSizeSafe();
-    const pos = clampOrbPosition(radialOrbPos, width, height);
-    orb.style.left = `${pos.x}px`;
-    orb.style.top = `${pos.y}px`;
-  }
-
-  function formatOrbWaitElapsed(sec) {
-    const s = Math.max(0, Math.floor(Number(sec) || 0));
-    if (s < 60) return `${s}s`;
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
-    return `${m}m${String(rem).padStart(2, '0')}s`;
-  }
-
-  function formatOrbCompactNumber(val) {
-    const n = Number(val);
-    if (!Number.isFinite(n) || n < 0) return '--';
-    if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace(/\.0$/, '')}B`;
-    if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
-    if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '')}K`;
-    return String(Math.round(n));
-  }
-
-  function resolveOrbToneFromWaitSec(sec) {
-    const s = Number(sec) || 0;
-    if (s < 5) return 'fast';
-    if (s < 15) return 'mid';
-    if (s < 45) return 'warn';
-    return 'slow';
-  }
-
-  function resolveOrbToneFromSpeed(tps, evalRes) {
-    const sev = evalRes?.badge?.severity;
-    if (sev === 'danger' || sev === 'critical') return 'slow';
-    if (sev === 'warn') return 'warn';
-    const n = Number(tps);
-    if (Number.isFinite(n) && n > 0) {
-      if (n >= 80) return 'fast';
-      if (n >= 35) return 'mid';
-      if (n >= 15) return 'warn';
-      return 'slow';
-    }
-    return 'fast';
-  }
-
-  function resolveOrbContextMetric() {
-    const d = state.latest;
-    const stale = state.requestError || (state.requestAt && Date.now() - state.requestAt > 20000);
-    let pct = null;
-    if (d?.exceeded) pct = 100;
-    else if (d?.percent != null && !stale) pct = Math.min(100, Math.max(0, d.percent));
-    else if (d?.actual != null && d?.budget && !stale) pct = Math.min(100, Math.max(0, (d.actual / d.budget) * 100));
-    const text = d?.exceeded ? '100%' : (pct != null ? `${Math.round(pct)}%` : '--%');
-    const occ = host.getAttribute?.('data-occupancy') || 'normal';
-    const tone = occ === 'danger' ? 'danger' : (occ === 'warn' ? 'warn' : 'normal');
-    return { text, pct: pct != null ? pct : 0, tone };
-  }
-
-  function resolveOrbPanelMetric(panelKey) {
-    if (panelKey === 'quota') {
-      const view = lastComputedQuotaView;
-      const frac = view?.badge?.fraction;
-      let text = '--%';
-      let pct = 0;
-      let tone = 'quota';
-      if (view?.activeStatus === 'exhausted') {
-        text = '0%';
-        pct = 0;
-        tone = 'danger';
-      } else if (frac != null && Number.isFinite(Number(frac))) {
-        const p = Math.max(0, Math.min(100, Math.round(Number(frac) * 100)));
-        text = `${p}%`;
-        pct = p;
-        tone = p <= 15 ? 'danger' : (p <= 35 ? 'warn' : 'quota');
-      } else {
-        const qTxt = String(el('quota-badge-val')?.textContent || '').trim();
-        const m = qTxt.match(/(\d+(?:\.\d+)?)%/);
-        if (m) {
-          const p = Math.max(0, Math.min(100, Math.round(Number(m[1]))));
-          text = `${p}%`;
-          pct = p;
-          tone = p <= 15 ? 'danger' : (p <= 35 ? 'warn' : 'quota');
-        }
-      }
-      return { text, pct, tone, subKind: 'quota' };
-    }
-    if (panelKey === 'tokens') {
-      const sum = ANTIGRAVITY_TOKEN_DATA?.summary;
-      const tot = sum?.grandTotalTokens ?? sum?.todayTokens;
-      let text = '--';
-      if (tot != null && Number.isFinite(Number(tot)) && Number(tot) >= 0) {
-        text = formatOrbCompactNumber(Number(tot));
-      } else {
-        const bTxt = String(el('token-amount')?.textContent || '').trim();
-        if (bTxt && bTxt !== '--') text = bTxt;
-      }
-      return { text, pct: text === '--' ? 0 : 72, tone: 'tokens', subKind: 'tokens' };
-    }
-    if (panelKey === 'speed') {
-      const ev = state.lastSpeedEval;
-      const avgSp = typeof getSessionAverageSpeed === 'function' ? getSessionAverageSpeed(ev) : null;
-      const sp = avgSp?.avgTps ?? ev?.streamSpeed ?? ev?.overallTps ?? state.latest?.speed?.streamingTps ?? state.latest?.speed?.tps ?? null;
-      let text = '--/s';
-      let pct = 0;
-      if (sp != null && Number.isFinite(Number(sp)) && Number(sp) > 0) {
-        const rounded = Math.round(Number(sp));
-        text = `${rounded}/s`;
-        pct = Math.max(15, Math.min(100, (rounded / 150) * 100));
-      }
-      return { text, pct, tone: 'speed', subKind: 'speed' };
-    }
-    if (panelKey === 'requests') {
-      const calls = typeof collectSessionCallsForSpeed === 'function' ? collectSessionCallsForSpeed() : [];
-      const count = calls.length > 0 ? calls.length : (Array.isArray(state.sessionCalls) ? state.sessionCalls.length : 0);
-      const hasLive = Boolean(calls.some(c => c?.status === 'streaming') || state.liveSpeed?.isActivelyStreaming);
-      const text = count > 0 ? (count > 999 ? formatOrbCompactNumber(count) : String(count)) : (hasLive ? 'LIVE' : '0');
-      return { text, pct: count > 0 || hasLive ? 78 : 0, tone: 'requests', subKind: 'requests' };
-    }
-    const ctx = resolveOrbContextMetric();
-    return { text: ctx.text, pct: ctx.pct, tone: ctx.tone, subKind: 'context' };
-  }
-
-  /**
-   * 同步悬浮圆球实时状态机：等待首字 TTFT > 流式输出速度 > 面板联动摘要 > 空闲上下文占比
-   */
-  function syncFloatingOrbState() {
-    if (state.disposed || radialDisposed) return null;
-    const orb = el('ctx-radial-orb');
-    const orbRingFill = el('ctx-orb-ring-fill');
-    const orbPctEl = el('ctx-orb-pct');
-    const ov = (state.orbOverrideForTest && typeof state.orbOverrideForTest === 'object') ? state.orbOverrideForTest : null;
-    const spEval = state.lastSpeedEval;
-
-    let mode = 'idle';
-    let subKind = 'context';
-    let tone = 'normal';
-    let text = '--%';
-    let pct = 0;
-
-    const isQueuedPending = Boolean(!ov && state.livePendingRequest && state.livePendingRequest.cascadeId === state.route && state.livePendingRequest.stage === 'queued');
-    const isWaitOverride = ov?.phase === 'waiting';
-    const isWaitLive = Boolean(!ov && !isQueuedPending && (spEval?.phase === 'waiting' || (state.livePendingRequest && state.livePendingRequest.cascadeId === state.route)));
-    if (isQueuedPending && !isWaitOverride) {
-      mode = 'idle';
-      subKind = 'queued';
-      tone = 'normal';
-      text = '排队';
-      pct = 0;
-    } else if (isWaitOverride || isWaitLive) {
-      mode = 'waiting';
-      subKind = 'waiting';
-      let elapsedSec = 0;
-      if (isWaitOverride && ov.elapsedSec != null) elapsedSec = Number(ov.elapsedSec) || 0;
-      else if (spEval?.phase === 'waiting' && spEval.elapsedSec != null) elapsedSec = Number(spEval.elapsedSec) || 0;
-      else if (state.livePendingRequest?.dispatchedAtMs || state.livePendingRequest?.startedAtMs) {
-        const refTs = Number(state.livePendingRequest.dispatchedAtMs || state.livePendingRequest.startedAtMs);
-        elapsedSec = Math.max(0, (Date.now() - refTs) / 1000);
-      }
-      text = formatOrbWaitElapsed(elapsedSec);
-      tone = resolveOrbToneFromWaitSec(elapsedSec);
-      pct = 100;
-    } else {
-      const isStreamOverride = ov?.phase === 'streaming';
-      const isStreamLive = Boolean(!ov && (spEval?.phase === 'streaming' || state.liveSpeed?.isActivelyStreaming));
-      if (isStreamOverride || isStreamLive) {
-        mode = 'streaming';
-        subKind = 'streaming';
-        const rawTps = isStreamOverride
-          ? (ov.streamSpeed ?? ov.tps ?? 0)
-          : (spEval?.streamSpeed ?? spEval?.overallTps ?? state.liveSpeed?.emaTps ?? state.latest?.speed?.streamingTps ?? state.latest?.speed?.tps ?? 0);
-        const nTps = Number(rawTps);
-        if (Number.isFinite(nTps) && nTps > 0) {
-          const rounded = Math.round(nTps);
-          text = `${rounded}/s`;
-          pct = Math.max(18, Math.min(100, (rounded / 150) * 100));
-        } else {
-          text = '…';
-          pct = 45;
-        }
-        tone = resolveOrbToneFromSpeed(nTps, spEval);
-      } else {
-        const activePanel = state.orbLinkedPanel ? getCurrentPickerTarget() : null;
-        if (activePanel && state.orbLinkedPanel) {
-          mode = 'panel';
-          const pm = resolveOrbPanelMetric(activePanel);
-          subKind = pm.subKind;
-          tone = pm.tone;
-          text = pm.text;
-          pct = pm.pct;
-        } else {
-          if (!activePanel) state.orbLinkedPanel = null;
-          mode = 'idle';
-          subKind = 'context';
-          const cm = resolveOrbContextMetric();
-          tone = cm.tone;
-          text = cm.text;
-          pct = cm.pct;
-        }
-      }
-    }
-
-    const snapKey = `${mode}:${subKind}:${mode === 'waiting' ? 'tick' : text}`;
-    const changedKind = Boolean(state.orbLastSnapshotKey && state.orbLastSnapshotKey !== snapKey);
-    state.orbLastSnapshotKey = snapKey;
-
-    if (orb) {
-      orb.setAttribute?.('data-orb-mode', mode);
-      orb.setAttribute?.('data-orb-tone', tone);
-      orb.setAttribute?.('data-orb-panel', subKind);
-    }
-    if (orbRingFill) {
-      const hasProgressArc = Number.isFinite(Number(pct)) && Number(pct) > 0 && text !== '--%';
-      if (hasProgressArc) {
-        const orbArc = pct >= 100
-          ? ORB_RING_CIRCUMFERENCE
-          : Math.max(4, (Math.min(100, pct) / 100) * ORB_RING_CIRCUMFERENCE);
-        orbRingFill.removeAttribute?.('data-empty');
-        orbRingFill.setAttribute('stroke-opacity', '1');
-        if (orbRingFill.style) orbRingFill.style.opacity = '';
-        orbRingFill.setAttribute('stroke-dasharray', `${orbArc.toFixed(2)} ${ORB_RING_CIRCUMFERENCE.toFixed(2)}`);
-      } else {
-        orbRingFill.setAttribute?.('data-empty', 'true');
-        orbRingFill.setAttribute('stroke-opacity', '0');
-        if (orbRingFill.style) orbRingFill.style.opacity = '0';
-        orbRingFill.setAttribute('stroke-dasharray', `0 ${ORB_RING_CIRCUMFERENCE.toFixed(2)}`);
-      }
-    }
-    if (orbPctEl) {
-      orbPctEl.textContent = text;
-      if (text.length >= 4 || text.includes('/')) orbPctEl.setAttribute?.('data-compact', 'true');
-      else orbPctEl.removeAttribute?.('data-compact');
-      if (changedKind && orbPctEl.classList) {
-        orbPctEl.classList.remove('is-orb-swapping');
-        void orbPctEl.offsetWidth;
-        orbPctEl.classList.add('is-orb-swapping');
-        if (state.orbSwapAnimTimer) clearTimeout(state.orbSwapAnimTimer);
-        state.orbSwapAnimTimer = setTimeout(() => {
-          state.orbSwapAnimTimer = null;
-          orbPctEl.classList?.remove?.('is-orb-swapping');
-        }, 180);
-      }
-    }
-    return { mode, subKind, tone, text, pct };
-  }
-
-  function syncRadialOrbHiddenUi() {
-    const chk = el('chk-hide-radial-orb');
-    if (chk) {
-      chk.checked = Boolean(radialOrbHidden);
-      chk.disabled = false;
-    }
-    const orbSwitch = el('chk-radial-orb');
-    if (orbSwitch) orbSwitch.checked = Boolean(radialOrbEnabled);
+  function syncRadialSwitchesUi() {
     const topSwitch = el('chk-radial-topbar');
     if (topSwitch) topSwitch.checked = Boolean(radialTopbarEnabled);
     const bottomSwitch = el('chk-radial-bottombar');
     if (bottomSwitch) bottomSwitch.checked = Boolean(radialBottombarEnabled);
-    const showOrbMenuBtn = el('overflow-show-orb-btn');
-    if (showOrbMenuBtn) {
-      showOrbMenuBtn.hidden = !radialOrbHidden;
-    }
-    host.setAttribute?.('data-radial-orb-hidden', radialOrbHidden ? 'true' : 'false');
-    host.setAttribute?.('data-radial-orb-enabled', radialOrbEnabled ? 'true' : 'false');
     host.setAttribute?.('data-radial-topbar-enabled', radialTopbarEnabled ? 'true' : 'false');
     host.setAttribute?.('data-radial-bottombar-enabled', radialBottombarEnabled ? 'true' : 'false');
-  }
-
-  function showRadialOrbHiddenToast() {
-    // 悬浮球隐藏状态已同步至溢出菜单「显示悬浮球」入口
-  }
-
-  function setRadialOrbEnabled(enabled, opts = {}) {
-    return !setRadialOrbHidden(!enabled, opts);
-  }
-
-  function setRadialOrbHidden(hidden, opts = {}) {
-    const next = Boolean(hidden);
-    radialOrbHidden = next;
-    radialOrbEnabled = !next;
-    if (opts.persist !== false) {
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem('ag_radial_orb_hidden', next ? 'true' : 'false');
-          localStorage.setItem('ag_radial_orb_enabled', next ? 'false' : 'true');
-        }
-      } catch { }
-    }
-    if (next && state.radialMenuOpen) {
-      closeRadialMenu(true);
-    }
-    syncQuickMenuStyleUi({ skipVisibility: true });
-    syncRadialOrbVisibility();
-    if (next && opts.notify) {
-      showRadialOrbHiddenToast();
-    }
-    persistRadialSwitches(opts);
-    return radialOrbHidden;
   }
 
   function persistRadialSwitches(opts = {}) {
     if (opts.persist === false) return;
     if (!(typeof window?.contextMeterAPI?.saveSettings === 'function' || hasLiveHttpBridge())) return;
     void saveSettingsPayloadBridge({
-      radialOrbEnabled,
       radialTopbarEnabled,
       radialBottombarEnabled,
-      quickMenuStyle,
-      floatingOrbHidden: radialOrbHidden
+      quickMenuStyle
     });
   }
 
@@ -21275,59 +20470,31 @@ applyTheme();
     return radialBottombarEnabled;
   }
 
-  function syncRadialOrbVisibility() {
-    if (state.disposed || radialDisposed) return;
-    const orb = el('ctx-radial-orb');
-    if (!orb) return;
-    const marketplaceBlocked = host.getAttribute?.('data-marketplace-active') === 'true';
-    const shouldShow = radialOrbEnabled && !marketplaceBlocked;
-    orb.hidden = !shouldShow;
-    if (orb.style) {
-      orb.style.display = shouldShow ? '' : 'none';
-      orb.style.pointerEvents = shouldShow ? 'auto' : 'none';
-    }
-    if (shouldShow) {
-      ensureRadialHostAtBodyEnd();
-      applyOrbPositionToDom();
-      orb.setAttribute?.('aria-expanded', state.radialMenuOpen ? 'true' : 'false');
-      syncFloatingOrbState();
-    } else if (state.radialMenuOpen && state.radialAnchorMode === 'floating') {
-      closeRadialMenu(true);
-    }
-    syncRadialOrbHiddenUi();
-  }
-
-  function syncQuickMenuStyleUi(opts = {}) {
+  function syncQuickMenuStyleUi() {
     quickMenuStyle = deriveLegacyQuickMenuStyle();
     host.setAttribute?.('data-quick-menu-style', quickMenuStyle);
-    // 三开关与顶栏/底栏入口的运行时互斥由 data-radial-modes 汇总，供样式与实机断言共用
+    // 顶栏/底栏径向开关的运行时状态由 data-radial-modes 汇总，供样式与实机断言共用
     const combos = [
-      radialOrbEnabled ? 'orb' : '',
       radialTopbarEnabled ? 'topbar' : '',
       radialBottombarEnabled ? 'bottombar' : ''
     ].filter(Boolean);
     host.setAttribute?.('data-radial-modes', combos.length ? combos.join(' ') : 'none');
-    if (!opts.skipVisibility) syncRadialOrbVisibility();
-    else syncRadialOrbHiddenUi();
+    syncRadialSwitchesUi();
   }
 
   /**
-   * 旧 4 选 1 API 兼容桥：写入即等价于单独点亮对应开关，classic 关闭全部三个开关
+   * 旧单选 API 兼容桥：topbar/bottombar 单独点亮对应开关，classic 关闭全部径向开关
    */
   function setQuickMenuStyle(mode, opts = {}) {
-    const next = VALID_QUICK_MENU_STYLES.includes(mode) ? mode : 'floating';
+    const next = VALID_QUICK_MENU_STYLES.includes(mode) ? mode : 'classic';
     legacyQuickMenuStyle = next;
     radialTopbarEnabled = next === 'topbar';
     radialBottombarEnabled = next === 'bottombar';
-    radialOrbHidden = next !== 'floating';
-    radialOrbEnabled = next === 'floating';
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('ag_quick_menu_style', next);
         localStorage.setItem('ag_radial_topbar_enabled', radialTopbarEnabled ? 'true' : 'false');
         localStorage.setItem('ag_radial_bottombar_enabled', radialBottombarEnabled ? 'true' : 'false');
-        localStorage.setItem('ag_radial_orb_enabled', radialOrbEnabled ? 'true' : 'false');
-        localStorage.setItem('ag_radial_orb_hidden', radialOrbHidden ? 'true' : 'false');
       }
     } catch { }
     if (state.radialMenuOpen) closeRadialMenu(true);
@@ -21335,10 +20502,8 @@ applyTheme();
     if (opts.persist !== false && (typeof window?.contextMeterAPI?.saveSettings === 'function' || hasLiveHttpBridge())) {
       void saveSettingsPayloadBridge({
         quickMenuStyle: next,
-        radialOrbEnabled,
         radialTopbarEnabled,
-        radialBottombarEnabled,
-        floatingOrbHidden: radialOrbHidden
+        radialBottombarEnabled
       });
     }
     return quickMenuStyle;
@@ -21357,45 +20522,27 @@ applyTheme();
   }
 
   /**
-   * 计算径向菜单几何位置；四周留白 >= 76px 时展开 360° 六瓣花环，贴边/靠角收束为原型极坐标安全扇区并保证 100% 不越界裁切。
+   * 计算顶栏/底栏 180° 径向扇形菜单几何位置，靠边自动收束安全扇区并保证 100% 不越界裁切。
    */
   function computeRadialGeometry(mode, anchorRect, viewportW = 1280, viewportH = 800) {
+    const effectiveMode = mode === 'bottombar' ? 'bottombar' : 'topbar';
     const vw = Number.isFinite(Number(viewportW)) && viewportW > 0 ? Number(viewportW) : 1280;
     const vh = Number.isFinite(Number(viewportH)) && viewportH > 0 ? Number(viewportH) : 800;
-    const rect = anchorRect || { left: vw - 64, top: vh * 0.62, width: 40, height: 40 };
+    const rect = anchorRect || { left: Math.round(vw * 0.5 - 20), top: effectiveMode === 'topbar' ? 8 : Math.max(8, vh - 36), width: 40, height: 28 };
     const cx = Number(rect.left || 0) + Number(rect.width || 40) / 2;
-    const cy = Number(rect.top || 0) + Number(rect.height || 40) / 2;
+    const cy = Number(rect.top || 0) + Number(rect.height || 28) / 2;
     const count = RADIAL_TARGETS.length;
 
-    let baseRestRadius = mode === 'floating' ? RADIAL_R_REST_360 : RADIAL_R_REST_180;
-    let isFull360 = false;
+    let baseRestRadius = RADIAL_R_REST_180;
+    const isFull360 = false;
     let angles = [];
-    let defaultTipPos = 'top';
+    let defaultTipPos = effectiveMode === 'bottombar' ? 'top' : 'bottom';
 
     const leftSpace = cx;
     const rightSpace = vw - cx;
-    const topSpace = cy;
-    const bottomSpace = vh - cy;
+    const edgePad = baseRestRadius + 22;
 
-    if (mode === 'topbar') {
-      baseRestRadius = RADIAL_R_REST_180;
-      const edgePad = baseRestRadius + 22;
-      let startDeg = 118;
-      let endDeg = 242;
-      if (rightSpace < edgePad) {
-        baseRestRadius = 96;
-        startDeg = 146;
-        endDeg = 246;
-      } else if (leftSpace < edgePad) {
-        baseRestRadius = 96;
-        startDeg = 114;
-        endDeg = 214;
-      }
-      angles = distributeRadialAngles(startDeg, endDeg, count);
-      defaultTipPos = 'bottom';
-    } else if (mode === 'bottombar') {
-      baseRestRadius = RADIAL_R_REST_180;
-      const edgePad = baseRestRadius + 22;
+    if (effectiveMode === 'bottombar') {
       let startDeg = -62;
       let endDeg = 62;
       if (rightSpace < edgePad) {
@@ -21408,64 +20555,32 @@ applyTheme();
         endDeg = 66;
       }
       angles = distributeRadialAngles(startDeg, endDeg, count);
-      defaultTipPos = 'top';
     } else {
-      const nearTop = topSpace < RADIAL_EDGE_MARGIN_PX;
-      const nearBottom = bottomSpace < RADIAL_EDGE_MARGIN_PX;
-      const nearLeft = leftSpace < RADIAL_EDGE_MARGIN_PX;
-      const nearRight = rightSpace < RADIAL_EDGE_MARGIN_PX;
-
-      if (!nearTop && !nearBottom && !nearLeft && !nearRight) {
-        isFull360 = true;
-        baseRestRadius = RADIAL_R_REST_360;
-        angles = distributeRadialAngles(0, count > 1 ? 360 * (count - 1) / count : 0, count);
-        defaultTipPos = 'top';
-      } else if (nearTop && nearLeft) {
-        baseRestRadius = 74;
-        angles = distributeRadialAngles(86, 184, count);
-        defaultTipPos = 'bottom';
-      } else if (nearTop && nearRight) {
-        baseRestRadius = 74;
-        angles = distributeRadialAngles(176, 274, count);
-        defaultTipPos = 'bottom';
-      } else if (nearBottom && nearLeft) {
-        baseRestRadius = 74;
-        angles = distributeRadialAngles(-4, 94, count);
-        defaultTipPos = 'top';
-      } else if (nearBottom && nearRight) {
-        baseRestRadius = 74;
-        angles = distributeRadialAngles(266, 364, count);
-        defaultTipPos = 'top';
-      } else if (nearTop) {
-        baseRestRadius = 68;
-        angles = distributeRadialAngles(100, 260, count);
-        defaultTipPos = 'bottom';
-      } else if (nearBottom) {
-        baseRestRadius = 68;
-        angles = distributeRadialAngles(-80, 80, count);
-        defaultTipPos = 'top';
-      } else if (nearLeft) {
-        baseRestRadius = 68;
-        angles = distributeRadialAngles(10, 170, count);
-        defaultTipPos = 'top';
-      } else {
-        baseRestRadius = 68;
-        angles = distributeRadialAngles(190, 350, count);
-        defaultTipPos = 'top';
+      let startDeg = 118;
+      let endDeg = 242;
+      if (rightSpace < edgePad) {
+        baseRestRadius = 96;
+        startDeg = 146;
+        endDeg = 246;
+      } else if (leftSpace < edgePad) {
+        baseRestRadius = 96;
+        startDeg = 114;
+        endDeg = 214;
       }
+      angles = distributeRadialAngles(startDeg, endDeg, count);
     }
 
     const farRadius = Number((baseRestRadius * RADIAL_R_FAR_MULTIPLIER).toFixed(2));
     const closeRadius = Number((baseRestRadius * RADIAL_R_CLOSE_MULTIPLIER).toFixed(2));
-    const itemHalf = (mode === 'topbar' || mode === 'bottombar') ? 18 : 19;
+    const itemHalf = 18;
     const safeMinX = itemHalf + 4;
     const safeMaxX = Math.max(safeMinX, vw - itemHalf - 4);
     let safeMinY = itemHalf + 4;
     let safeMaxY = Math.max(safeMinY, vh - itemHalf - 4);
-    if (mode === 'topbar') {
+    if (effectiveMode === 'topbar') {
       const anchorBottom = Number.isFinite(Number(rect.top)) ? Number(rect.top) + Number(rect.height || 28) : (cy + 14);
       safeMinY = Math.min(safeMaxY, Math.max(itemHalf + 4, anchorBottom + itemHalf + RADIAL_BAR_CLEARANCE_PX));
-    } else if (mode === 'bottombar') {
+    } else {
       const anchorTop = Number.isFinite(Number(rect.top)) ? Number(rect.top) : (cy - 11);
       safeMaxY = Math.max(safeMinY, Math.min(vh - itemHalf - 4, anchorTop - itemHalf - RADIAL_BAR_CLEARANCE_PX));
     }
@@ -21509,7 +20624,7 @@ applyTheme();
         autoTipPos = 'left';
       }
 
-      // 贴近视口边缘时自动向安全方向翻转（优先正交外侧，避免向内盖住中心圆球）
+      // 贴近视口边缘时自动向安全方向翻转
       if (autoTipPos === 'top' && clampedAbsY < LABEL_SAFE_Y) {
         if (vh - clampedAbsY >= LABEL_SAFE_Y) autoTipPos = 'bottom';
         else autoTipPos = restX >= 0 ? 'right' : 'left';
@@ -21530,7 +20645,7 @@ applyTheme();
       return {
         target,
         index: idx,
-        angleDeg: isFull360 ? Number(deg.toFixed(1)) : effectiveDeg,
+        angleDeg: effectiveDeg,
         rawAngleDeg: Number(deg.toFixed(1)),
         rRest: itemRestRadius,
         rFar: itemFarRadius,
@@ -21548,7 +20663,7 @@ applyTheme();
     });
 
     return {
-      mode,
+      mode: effectiveMode,
       centerX: Number(cx.toFixed(2)),
       centerY: Number(cy.toFixed(2)),
       restRadius: baseRestRadius,
@@ -21563,12 +20678,10 @@ applyTheme();
     if (state.disposed || radialDisposed) return null;
     const layer = el('ctx-radial-layer');
     if (!layer) return null;
-    const effectiveMode = mode === 'classic' ? 'floating' : mode;
+    const effectiveMode = mode === 'bottombar' ? 'bottombar' : 'topbar';
     let anchorEl = anchorNode;
     if (!anchorEl) {
-      anchorEl = effectiveMode === 'topbar'
-        ? el('badge')
-        : (effectiveMode === 'bottombar' ? el('csb-group-context') : el('ctx-radial-orb'));
+      anchorEl = effectiveMode === 'bottombar' ? el('csb-group-context') : el('badge');
     }
     const { width: vw, height: vh } = getViewportSizeSafe();
     let rect = null;
@@ -21579,8 +20692,12 @@ applyTheme();
       }
     }
     if (!rect) {
-      const orbPos = clampOrbPosition(radialOrbPos, vw, vh);
-      rect = { left: orbPos.x, top: orbPos.y, width: 40, height: 40 };
+      rect = {
+        left: Math.round(vw * 0.5 - 20),
+        top: effectiveMode === 'topbar' ? 8 : Math.max(8, vh - 36),
+        width: 40,
+        height: 28
+      };
     }
 
     const geom = computeRadialGeometry(effectiveMode, rect, vw, vh);
@@ -21588,16 +20705,6 @@ applyTheme();
     if (layer.style) {
       layer.style.left = `${geom.centerX}px`;
       layer.style.top = `${geom.centerY}px`;
-    }
-    const closeBtn = el('ctx-radial-center-close');
-    const orbEl = el('ctx-radial-orb');
-    if (closeBtn) {
-      // 顶栏与底栏彻底移除假大圆盖子；悬浮球可见时也直接使用悬浮球自身
-      closeBtn.hidden = effectiveMode !== 'floating' || Boolean(orbEl && !orbEl.hidden);
-      if (closeBtn.style) {
-        closeBtn.style.left = `${geom.centerX}px`;
-        closeBtn.style.top = `${geom.centerY}px`;
-      }
     }
 
     for (const itemGeom of geom.items) {
@@ -21629,7 +20736,6 @@ applyTheme();
 
   function closeRadialMenu(immediate = false) {
     const layer = el('ctx-radial-layer');
-    const orb = el('ctx-radial-orb');
     const bCtx = el('badge');
     const cCtx = el('csb-group-context');
     if (state.radialCloseTimer) {
@@ -21641,7 +20747,6 @@ applyTheme();
       state.radialAlignTimer = null;
     }
     state.radialMenuOpen = false;
-    if (orb) orb.setAttribute?.('aria-expanded', 'false');
     bCtx?.removeAttribute?.('data-radial-open');
     cCtx?.removeAttribute?.('data-radial-open');
     const panelEl = el('panel');
@@ -21682,6 +20787,7 @@ applyTheme();
 
   function openRadialMenu(mode = quickMenuStyle, anchorNode = null) {
     if (state.disposed || radialDisposed) return false;
+    if (mode !== 'topbar' && mode !== 'bottombar') return false;
     if (enforceMarketplaceAvoidance()) return false;
     const layer = el('ctx-radial-layer');
     if (!layer) return false;
@@ -21712,26 +20818,18 @@ applyTheme();
 
     ensureRadialHostAtBodyEnd();
 
-    const effectiveMode = mode === 'classic' ? 'floating' : mode;
+    const effectiveMode = mode;
     state.radialAnchorMode = effectiveMode;
-    const orb = el('ctx-radial-orb');
     const bCtx = el('badge');
     const cCtx = el('csb-group-context');
-    if (orb) {
-      orb.classList?.add?.('has-interacted');
-      orb.setAttribute?.('aria-expanded', effectiveMode === 'floating' ? 'true' : 'false');
-    }
     if (effectiveMode === 'topbar') {
       bCtx?.setAttribute?.('data-radial-open', 'true');
       bCtx?.setAttribute?.('aria-expanded', 'true');
       cCtx?.removeAttribute?.('data-radial-open');
-    } else if (effectiveMode === 'bottombar') {
+    } else {
       cCtx?.setAttribute?.('data-radial-open', 'true');
       cCtx?.setAttribute?.('aria-expanded', 'true');
       bCtx?.removeAttribute?.('data-radial-open');
-    } else {
-      bCtx?.removeAttribute?.('data-radial-open');
-      cCtx?.removeAttribute?.('data-radial-open');
     }
 
     applyRadialLayoutToDom(effectiveMode, anchorNode);
@@ -21741,7 +20839,7 @@ applyTheme();
     state.radialMenuOpen = true;
 
     const realignAnchor = () => {
-      if (!state.disposed && state.radialMenuOpen && (effectiveMode === 'topbar' || effectiveMode === 'bottombar')) {
+      if (!state.disposed && state.radialMenuOpen) {
         applyRadialLayoutToDom(effectiveMode, anchorNode);
       }
     };
@@ -21756,34 +20854,30 @@ applyTheme();
     } else {
       layer.setAttribute?.('data-state', 'open');
     }
-    if (effectiveMode === 'topbar' || effectiveMode === 'bottombar') {
-      state.radialAlignTimer = setTimeout(() => {
-        state.radialAlignTimer = null;
-        realignAnchor();
-      }, 195);
-    }
+    state.radialAlignTimer = setTimeout(() => {
+      state.radialAlignTimer = null;
+      realignAnchor();
+    }, 195);
     return true;
   }
 
   function toggleRadialMenu(mode = quickMenuStyle, anchorNode = null) {
-    const effective = mode === 'classic' ? 'floating' : mode;
-    if (state.radialMenuOpen && state.radialAnchorMode === effective) {
+    if (mode !== 'topbar' && mode !== 'bottombar') return false;
+    if (state.radialMenuOpen && state.radialAnchorMode === mode) {
       closeRadialMenu(false);
       return false;
     }
-    // 三处入口共存，但屏幕任意时刻最多只展开一处：点新入口时先收起已展开的那一处
+    // 顶栏/底栏共存，但屏幕任意时刻最多只展开一处：点新入口时先收起已展开的那一处
     if (state.radialMenuOpen || state.radialClosing) closeRadialMenu(true);
-    return openRadialMenu(effective, anchorNode);
+    return openRadialMenu(mode, anchorNode);
   }
 
-  // 配置页快捷菜单样式切换、快捷隐藏开关与悬浮球拖拽绑定
-  // 3 个独立径向开关：任意组合多选共存，全部关闭即退回经典列表与原位直开
+  // 2 个独立径向开关（顶栏/底栏）：任意组合多选共存，全部关闭即退回经典列表与原位直开
   const radialSwitchHandlers = {
-    orb: (next) => setRadialOrbEnabled(next, { persist: true }),
     topbar: (next) => setRadialTopbarEnabled(next, { persist: true }),
     bottombar: (next) => setRadialBottombarEnabled(next, { persist: true })
   };
-  for (const switchId of ['chk-radial-orb', 'chk-radial-topbar', 'chk-radial-bottombar']) {
+  for (const switchId of ['chk-radial-topbar', 'chk-radial-bottombar']) {
     const input = el(switchId);
     if (!input) continue;
     input.addEventListener('change', (e) => {
@@ -21795,126 +20889,28 @@ applyTheme();
     });
   }
 
-  el('chk-hide-radial-orb')?.addEventListener('change', (e) => {
-    const chk = el('chk-hide-radial-orb');
-    const next = e?.target ? Boolean(e.target.checked) : Boolean(chk?.checked);
-    setRadialOrbHidden(next, { persist: true });
-  });
-
-  el('ctx-radial-center-close')?.addEventListener('click', (e) => {
-    e?.stopPropagation?.();
-    closeRadialMenu(false);
-  });
-
   for (const rTarget of RADIAL_TARGETS) {
     const rBtn = el(`radial-item-${rTarget}`);
     if (!rBtn) continue;
     rBtn.addEventListener('click', (e) => {
       e?.stopPropagation?.();
       closeRadialMenu(false);
-      state.orbLinkedPanel = rTarget;
       switchPanelFromPicker(rTarget);
-      syncFloatingOrbState();
     });
   }
 
-  (() => {
-    const orb = el('ctx-radial-orb');
-    if (!orb) return;
-    let dragActive = false;
-    let didMoveBeyondThreshold = false;
-    let dragStartClientX = 0;
-    let dragStartClientY = 0;
-    let dragOrigX = 0;
-    let dragOrigY = 0;
-
-    const onOrbDragMove = (ev) => {
-      if (!dragActive) return;
-      const cx = Number(ev?.clientX ?? 0);
-      const cy = Number(ev?.clientY ?? 0);
-      const dx = cx - dragStartClientX;
-      const dy = cy - dragStartClientY;
-      if (!didMoveBeyondThreshold && Math.hypot(dx, dy) > RADIAL_DRAG_THRESHOLD_PX) {
-        didMoveBeyondThreshold = true;
-        orb.classList?.add?.('is-dragging');
-        if (state.radialMenuOpen) closeRadialMenu(true);
-      }
-      if (didMoveBeyondThreshold) {
-        const { width: vw, height: vh } = getViewportSizeSafe();
-        radialOrbPos = clampOrbPosition({ x: dragOrigX + dx, y: dragOrigY + dy }, vw, vh);
-        applyOrbPositionToDom();
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    const onRadialResize = () => {
+      if (state.disposed) return;
+      if (state.radialMenuOpen) {
+        applyRadialLayoutToDom(state.radialAnchorMode || quickMenuStyle);
       }
     };
-
-    const onOrbDragEnd = () => {
-      if (!dragActive) return;
-      dragActive = false;
-      orb.classList?.remove?.('is-pressing');
-      orb.classList?.remove?.('is-dragging');
-      if (didMoveBeyondThreshold && radialOrbPos) {
-        try {
-          if (typeof localStorage !== 'undefined') localStorage.setItem('ag_radial_orb_pos', JSON.stringify(radialOrbPos));
-        } catch { }
-        if (typeof window?.contextMeterAPI?.saveSettings === 'function' || hasLiveHttpBridge()) {
-          void saveSettingsPayloadBridge({ radialOrbPos });
-        }
-      }
-    };
-
-    const onOrbDown = (ev) => {
-      if (ev?.button && ev.button !== 0) return;
-      if (enforceMarketplaceAvoidance()) return;
-      dragActive = true;
-      didMoveBeyondThreshold = false;
-      dragStartClientX = Number(ev?.clientX ?? 0);
-      dragStartClientY = Number(ev?.clientY ?? 0);
-      const { width: vw, height: vh } = getViewportSizeSafe();
-      const basePos = clampOrbPosition(radialOrbPos, vw, vh);
-      dragOrigX = basePos.x;
-      dragOrigY = basePos.y;
-      orb.classList?.add?.('is-pressing');
-    };
-
-    orb.addEventListener('pointerdown', onOrbDown);
-    orb.addEventListener('mousedown', (ev) => {
-      if (!dragActive) onOrbDown(ev);
+    window.addEventListener('resize', onRadialResize);
+    activeDisposers.add(() => {
+      window?.removeEventListener?.('resize', onRadialResize);
     });
-    orb.addEventListener('click', (ev) => {
-      ev?.stopPropagation?.();
-      if (didMoveBeyondThreshold) {
-        didMoveBeyondThreshold = false;
-        return;
-      }
-      toggleRadialMenu('floating', orb);
-    });
-    orb.addEventListener('contextmenu', (ev) => {
-      ev?.preventDefault?.();
-      ev?.stopPropagation?.();
-      setRadialOrbHidden(true, { persist: true, notify: true });
-    });
-
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      const onRadialResize = () => {
-        if (state.disposed) return;
-        syncRadialOrbVisibility();
-        if (state.radialMenuOpen) {
-          applyRadialLayoutToDom(state.radialAnchorMode || quickMenuStyle);
-        }
-      };
-      window.addEventListener('pointermove', onOrbDragMove);
-      window.addEventListener('mousemove', onOrbDragMove);
-      window.addEventListener('pointerup', onOrbDragEnd);
-      window.addEventListener('mouseup', onOrbDragEnd);
-      window.addEventListener('resize', onRadialResize);
-      activeDisposers.add(() => {
-        window?.removeEventListener?.('pointermove', onOrbDragMove);
-        window?.removeEventListener?.('mousemove', onOrbDragMove);
-        window?.removeEventListener?.('pointerup', onOrbDragEnd);
-        window?.removeEventListener?.('mouseup', onOrbDragEnd);
-        window?.removeEventListener?.('resize', onRadialResize);
-      });
-    }
-  })();
+  }
 
   // 顶栏入口形态与面板显示位置正交设置监听
   el('topbar-mode-segmented')?.addEventListener('click', e => {
@@ -24268,7 +23264,6 @@ applyTheme();
     }
     positionFloatingPanels();
     syncPanelPickerActiveState();
-    if (state.orbLinkedPanel && typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
   }
   el('tok-view-tokens')?.addEventListener('click', () => switchTokenView('tokens'));
   el('tok-view-models')?.addEventListener('click', () => switchTokenView('models'));
@@ -24413,10 +23408,6 @@ applyTheme();
   el('overflow-tokens-btn')?.addEventListener('click', () => switchPanelFromPicker('tokens'));
   el('overflow-requests-btn')?.addEventListener('click', () => switchPanelFromPicker('requests'));
   el('overflow-cache-btn')?.addEventListener('click', () => switchPanelFromPicker('cache'));
-  el('overflow-show-orb-btn')?.addEventListener('click', () => {
-    setRadialOrbHidden(false, { persist: true });
-    closePanelPicker();
-  });
 
   const overflowMenuEl = el('overflow-menu');
   if (overflowMenuEl) {
@@ -26258,7 +25249,6 @@ applyTheme();
     }
     positionFloatingPanels();
     syncPanelPickerActiveState();
-    if (state.orbLinkedPanel && typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
   }
 
   function focusSettingsCardSection(targetId) {
@@ -27579,7 +26569,7 @@ applyTheme();
   const closeRadialIfOutside = (e) => {
     if (!state.radialMenuOpen && !state.radialClosing) return;
     const path = typeof e?.composedPath === 'function' ? e.composedPath() : [];
-    const hitRadial = ['ctx-radial-layer', 'ctx-radial-orb', 'badge', 'csb-group-context'].some((id) => {
+    const hitRadial = ['ctx-radial-layer', 'badge', 'csb-group-context'].some((id) => {
       const node = el(id);
       return Boolean(node && (path.includes(node) || (e?.target && node.contains?.(e.target))));
     });
@@ -27641,7 +26631,7 @@ applyTheme();
         if (isFocusInsidePlugin()) {
           const rAnchor = state.radialAnchorMode === 'topbar'
             ? el('badge')
-            : (state.radialAnchorMode === 'bottombar' ? el('csb-group-context') : el('ctx-radial-orb'));
+            : (state.radialAnchorMode === 'bottombar' ? el('csb-group-context') : null);
           rAnchor?.focus?.();
         }
         return;
@@ -28060,7 +27050,6 @@ applyTheme();
     if (badgeAmt) badgeAmt.textContent = fmtCardM(totalTokens);
     if (badgeExtra) badgeExtra.textContent = t('tokens.badge.today', { val: fmtCardM(shownToday) });
     if (overAmt) overAmt.textContent = fmtCardM(totalTokens);
-    if (typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
 
     const tTotalVal = el('t-total-val');
     const tTotalSub = el('t-total-sub');
@@ -28461,11 +27450,6 @@ applyTheme();
           syncQuotaWindowModeUi();
         }
         const savedQuickMenuStyle = settingsRes.quickMenuStyle || settingsRes.uiPreferences?.quickMenuStyle;
-        const savedOrbPos = settingsRes.radialOrbPos !== undefined ? settingsRes.radialOrbPos : settingsRes.uiPreferences?.radialOrbPos;
-        if (savedOrbPos && typeof savedOrbPos === 'object' && Number.isFinite(Number(savedOrbPos.x)) && Number.isFinite(Number(savedOrbPos.y))) {
-          radialOrbPos = { x: Math.round(Number(savedOrbPos.x)), y: Math.round(Number(savedOrbPos.y)) };
-        }
-        // 无损迁移：优先读三开关新字段，缺失时回退旧 quickMenuStyle 单选与 floatingOrbHidden
         const readSwitchPref = (topKey, nestedKey) => {
           const top = settingsRes[topKey];
           if (typeof top === 'boolean') return top;
@@ -28473,38 +27457,19 @@ applyTheme();
           if (typeof nested === 'boolean') return nested;
           return null;
         };
-        const savedOrbEnabled = readSwitchPref('radialOrbEnabled');
         const savedTopbarEnabled = readSwitchPref('radialTopbarEnabled');
         const savedBottombarEnabled = readSwitchPref('radialBottombarEnabled');
-        const savedFloatingOrbHidden = (() => {
-          const fromNested = settingsRes.uiPreferences?.floatingOrbHidden;
-          if (typeof fromNested === 'boolean') return fromNested;
-          if (typeof settingsRes.floatingOrbHidden === 'boolean') return settingsRes.floatingOrbHidden;
-          if (typeof settingsRes.radialOrbHidden === 'boolean') return settingsRes.radialOrbHidden;
-          return null;
-        })();
         const legacyStyle = VALID_QUICK_MENU_STYLES.includes(savedQuickMenuStyle) ? savedQuickMenuStyle : null;
         radialTopbarEnabled = savedTopbarEnabled !== null ? savedTopbarEnabled : legacyStyle === 'topbar';
         radialBottombarEnabled = savedBottombarEnabled !== null ? savedBottombarEnabled : legacyStyle === 'bottombar';
-        const orbEnabledResolved = (() => {
-          if (savedOrbEnabled !== null) return savedOrbEnabled;
-          if (savedFloatingOrbHidden !== null) return !savedFloatingOrbHidden;
-          if (legacyStyle) return legacyStyle === 'floating';
-          return radialOrbEnabled;
-        })();
-        radialOrbEnabled = orbEnabledResolved;
-        radialOrbHidden = !orbEnabledResolved;
         if (legacyStyle) legacyQuickMenuStyle = legacyStyle;
         try {
           if (typeof localStorage !== 'undefined') {
             localStorage.setItem('ag_radial_topbar_enabled', radialTopbarEnabled ? 'true' : 'false');
             localStorage.setItem('ag_radial_bottombar_enabled', radialBottombarEnabled ? 'true' : 'false');
-            localStorage.setItem('ag_radial_orb_enabled', radialOrbEnabled ? 'true' : 'false');
-            localStorage.setItem('ag_radial_orb_hidden', radialOrbHidden ? 'true' : 'false');
           }
         } catch { }
         syncQuickMenuStyleUi();
-        syncRadialOrbVisibility();
         const savedTurnFooter = settingsRes.showTurnFooterStats ?? settingsRes.uiPreferences?.showTurnFooterStats;
         if (savedTurnFooter !== undefined) {
           showTurnFooterStats = savedTurnFooter !== false;
@@ -34234,19 +33199,6 @@ const {
     <div class="ag-ns-card">
       <div class="ag-ns-row">
         <div class="ag-ns-row-text">
-          <div class="ag-ns-row-title" data-i18n="settings.radial.orb.title">悬浮圆环</div>
-          <div class="ag-ns-row-desc" data-i18n="ns.radialOrb.desc">窗口顶层可拖拽悬浮球，点击展开 360° 径向菜单</div>
-        </div>
-        <div class="ag-ns-control">
-          <div class="ag-ns-switch-wrap">
-            <span class="ag-ns-switch-state" data-ag-ns-sw-status="radialOrb" aria-live="polite"></span>
-            <button type="button" id="ag-ns-sw-radialOrb" class="ag-ns-switch" role="switch" aria-checked="false" data-ag-ns-switch="radialOrb"></button>
-          </div>
-        </div>
-      </div>
-
-      <div class="ag-ns-row">
-        <div class="ag-ns-row-text">
           <div class="ag-ns-row-title" data-i18n="settings.radial.topbar.title">顶栏径向展开</div>
           <div class="ag-ns-row-desc" data-i18n="ns.radialTopbar.desc">点击顶栏上下文圆环原地收缩为正圆并向下展开 180° 扇形</div>
         </div>
@@ -36343,7 +35295,6 @@ function createHostSettingsController(deps = {}) {
             panelDockMode,
             quotaWindowMode: quotaBadgeWindowMode,
             autoHideTopbarOnDock: Boolean(autoHideTopbarOnDockedPanel),
-            radialOrb: Boolean(!radialOrbHidden && radialOrbEnabled),
             radialTopbar: Boolean(radialTopbarEnabled),
             radialBottombar: Boolean(radialBottombarEnabled),
             showComposerBar: Boolean(showComposerQuotaSummary),
@@ -36354,7 +35305,6 @@ function createHostSettingsController(deps = {}) {
           status: {
             switchFeedback: {
               autoHideTopbarOnDock: buildSwFb('autoHideTopbarOnDockedPanel', autoHideTopbarOnDockedPanel),
-              radialOrb: buildSwFb('radialOrbEnabled', !radialOrbHidden && radialOrbEnabled),
               radialTopbar: buildSwFb('radialTopbarEnabled', radialTopbarEnabled),
               radialBottombar: buildSwFb('radialBottombarEnabled', radialBottombarEnabled),
               showComposerBar: buildSwFb('showComposerQuotaSummary', showComposerQuotaSummary),
@@ -36401,19 +35351,6 @@ function createHostSettingsController(deps = {}) {
             statusId: '',
             localStorageKey: 'ag_autohide_topbar_docked',
             onApplyState: (val) => { setAutoHideTopbarOnDockedPanel(val, { persist: false }); },
-            onUiSync: () => { syncHostSettingsUi(); }
-          });
-          return;
-        }
-        if (key === 'radialOrb') {
-          const prev = !radialOrbHidden && radialOrbEnabled;
-          void persistBooleanPreferenceToggle({
-            payloadKey: 'radialOrbEnabled',
-            next: Boolean(value),
-            prev,
-            checkboxEl: el('chk-radial-orb-enabled'),
-            statusId: '',
-            onApplyState: (val) => { setRadialOrbHidden(!val, { persist: false }); },
             onUiSync: () => { syncHostSettingsUi(); }
           });
           return;
@@ -37419,9 +36356,6 @@ function initCrossSessionInsightsControls() {
       }
     }
 
-    // 同步悬浮圆球实时状态机与进度环
-    if (typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
-
     // 2. 悬停信息气泡三层文案（标题 — 使用比例 — 用量与容量）
     if (!tipTitle || !tipPct || !tipDetail) return;
 
@@ -37517,7 +36451,6 @@ function initCrossSessionInsightsControls() {
   function clearLivePendingRequestWait() {
     state.livePendingRequest = null;
     stopLiveWaitTickTimer();
-    if (!state.disposed && typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
   }
   earlyDisposeHooks.push(clearLivePendingRequestWait);
 
@@ -38037,7 +36970,6 @@ function initCrossSessionInsightsControls() {
       }
     }
     state.lastSpeedEval = evalRes;
-    if (typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
   }
 
   function isPriorTurnActivelyGenerating(cascadeId) {
@@ -38107,7 +37039,6 @@ function initCrossSessionInsightsControls() {
     }
     startPendingWaitTickTimer();
     if (!state.disposed && typeof syncComposerStatusBar === 'function') syncComposerStatusBar();
-    if (!state.disposed && typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
     return state.livePendingRequest;
   }
 
@@ -38124,7 +37055,6 @@ function initCrossSessionInsightsControls() {
     req.baselineCount = state.count || req.baselineCount || 0;
     startPendingWaitTickTimer();
     if (!state.disposed && typeof syncComposerStatusBar === 'function') syncComposerStatusBar();
-    if (!state.disposed && typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
     return true;
   }
 
@@ -43926,7 +42856,6 @@ function initCrossSessionInsightsControls() {
       const dispTag = (!useDualDisplay && qTag && !qTag.hidden) ? qTag.textContent : '';
       setQuotaTextIfChanged(oQuotaVal, dispTag ? `${dispTxt} · ${dispTag}` : dispTxt);
     }
-    if (typeof syncFloatingOrbState === 'function') syncFloatingOrbState();
 
     // 2. 刷新按钮与横幅渲染（请求中维持现有文字、宽度与卡片数据，避免闪烁与布局抽动）
     const btnRefresh = el('btn-quota-refresh');
@@ -45266,7 +44195,7 @@ function initCrossSessionInsightsControls() {
   }
 
   globalThis.__AGContextMeter = {
-    buildId: 'df1cbfb85009a6ae',
+    buildId: '3d4a985adac9a77a',
     version: METER_RENDERER_VERSION,
     ensureAlive: () => {
       if (state.disposed) return false;
@@ -45802,11 +44731,9 @@ function initCrossSessionInsightsControls() {
     jumpToStepOrTurnForTest: (opts) => jumpToStepOrTurn(opts),
     getRadialMenuStateForTest: () => ({
       quickMenuStyle,
-      radialOrbEnabled: Boolean(radialOrbEnabled),
       radialTopbarEnabled: Boolean(radialTopbarEnabled),
       radialBottombarEnabled: Boolean(radialBottombarEnabled),
       radialModesAttr: host.getAttribute?.('data-radial-modes') || null,
-      radialOrbPos: radialOrbPos ? { ...radialOrbPos } : null,
       open: Boolean(state.radialMenuOpen),
       closing: Boolean(state.radialClosing),
       anchorMode: state.radialAnchorMode,
@@ -45814,12 +44741,8 @@ function initCrossSessionInsightsControls() {
       topLayerHostId: radialHost?.id || null,
       topLayerParentTag: radialHost?.parentElement?.tagName || null,
       topLayerZIndex: radialHost?.style?.zIndex || null,
-      radialOrbHidden: Boolean(radialOrbHidden),
-      showOrbMenuBtnHidden: Boolean(el('overflow-show-orb-btn')?.hidden),
-      orbHidden: Boolean(el('ctx-radial-orb')?.hidden),
       layerHidden: Boolean(el('ctx-radial-layer')?.hidden),
       layerState: el('ctx-radial-layer')?.getAttribute?.('data-state') || null,
-      centerCloseHidden: Boolean(el('ctx-radial-center-close')?.hidden),
       badgeRadialOpen: el('badge')?.getAttribute?.('data-radial-open') === 'true',
       badgeAriaExpanded: el('badge')?.getAttribute?.('aria-expanded') === 'true',
       csbRadialOpen: el('csb-group-context')?.getAttribute?.('data-radial-open') === 'true',
@@ -45827,40 +44750,15 @@ function initCrossSessionInsightsControls() {
       marketplaceActive: host.getAttribute?.('data-marketplace-active') === 'true',
       constants: {
         STAGGER_MS: RADIAL_STAGGER_MS,
-        R_REST_360: RADIAL_R_REST_360,
         R_REST_180: RADIAL_R_REST_180,
         R_FAR_MULTIPLIER: RADIAL_R_FAR_MULTIPLIER,
         R_CLOSE_MULTIPLIER: RADIAL_R_CLOSE_MULTIPLIER,
         BLUR_START_PX: RADIAL_BLUR_START_PX
       }
     }),
-    getFloatingOrbStateForTest: () => {
-      const snap = syncFloatingOrbState();
-      const orbEl = el('ctx-radial-orb');
-      const pctEl = el('ctx-orb-pct');
-      const fillEl = el('ctx-orb-ring-fill');
-      return {
-        ...snap,
-        hidden: Boolean(orbEl?.hidden),
-        modeAttr: orbEl?.getAttribute?.('data-orb-mode') || null,
-        toneAttr: orbEl?.getAttribute?.('data-orb-tone') || null,
-        linkedPanel: state.orbLinkedPanel || null,
-        text: pctEl?.textContent || '',
-        compact: pctEl?.getAttribute?.('data-compact') === 'true',
-        dashArray: fillEl?.getAttribute?.('stroke-dasharray') || '',
-        ariaExpanded: orbEl?.getAttribute?.('aria-expanded') === 'true'
-      };
-    },
-    setFloatingOrbLiveOverrideForTest: (ov) => {
-      state.orbOverrideForTest = (ov && typeof ov === 'object') ? { ...ov } : null;
-      return syncFloatingOrbState();
-    },
-    syncFloatingOrbStateForTest: () => syncFloatingOrbState(),
     setQuickMenuStyleForTest: (mode, opts) => setQuickMenuStyle(mode, opts),
-    setRadialOrbEnabledForTest: (enabled, opts) => setRadialOrbEnabled(enabled, opts),
     setRadialTopbarEnabledForTest: (enabled, opts) => setRadialTopbarEnabled(enabled, opts),
     setRadialBottombarEnabledForTest: (enabled, opts) => setRadialBottombarEnabled(enabled, opts),
-    setRadialOrbHiddenForTest: (hidden, opts) => setRadialOrbHidden(hidden, opts),
     openRadialMenuForTest: (mode, anchorNode) => openRadialMenu(mode, anchorNode),
     snapCockpitSpanForTest: (raw, tier) => (typeof snapCockpitSpan === 'function' ? snapCockpitSpan(raw, tier) : null),
     applyCockpitLayoutForTest: () => (typeof applyCockpitLayoutToDom === 'function'
@@ -46020,9 +44918,6 @@ function initCrossSessionInsightsControls() {
       cancelClosePanelPicker();
       if (state.radialCloseTimer) { clearTimeout(state.radialCloseTimer); state.radialCloseTimer = null; }
       if (state.radialAlignTimer) { clearTimeout(state.radialAlignTimer); state.radialAlignTimer = null; }
-      if (state.orbSwapAnimTimer) { clearTimeout(state.orbSwapAnimTimer); state.orbSwapAnimTimer = null; }
-      state.orbLinkedPanel = null;
-      state.orbOverrideForTest = null;
       clearBadgeLongPress();
       for (const tm of saveDefaultFeedbackTimers.values()) clearTimeout(tm);
       saveDefaultFeedbackTimers.clear();
@@ -46071,7 +44966,7 @@ function initCrossSessionInsightsControls() {
   syncDockPositionUi();
   syncQuotaWindowModeUi();
   syncAllViewPrefControlsUi();
-  syncRadialOrbHiddenUi();
+  syncRadialSwitchesUi();
   if (el('chk-show-composer-quota')) el('chk-show-composer-quota').checked = showComposerQuotaSummary;
   cleanupLegacyModelPickerArtifacts();
   if (el('chk-show-turn-footer-stats')) el('chk-show-turn-footer-stats').checked = showTurnFooterStats;

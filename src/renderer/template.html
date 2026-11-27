@@ -138,44 +138,11 @@
         data-i18n="overflow.requests">实时请求明细</span></span>
     <span id="overflow-requests-val" class="overflow-item-val">--</span>
   </button>
-  <button id="overflow-show-orb-btn" class="overflow-item" type="button" role="menuitem" data-picker-target="show_orb"
-    hidden>
-    <span class="overflow-item-label"><span class="overflow-item-dot" aria-hidden="true"></span><span>◎</span><span
-        data-i18n="overflow.showRadialOrb">显示悬浮圆球</span></span>
-    <span id="overflow-show-orb-val" class="overflow-item-val" data-i18n="overflow.showRadialOrbAction">恢复</span>
-  </button>
 </div>
-
-<!-- 上下文悬浮进度圆环球（悬浮圆环模式专用，可自由拖拽并点击展开 360° 径向菜单） -->
-<button id="ctx-radial-orb" class="ctx-radial-orb" type="button" hidden aria-label="上下文悬浮圆环与快捷径向菜单"
-  data-i18n-aria="radial.orb.aria" title="点击展开或收起径向菜单 · 拖动调位 · 右键隐藏" data-i18n-title="radial.orb.title"
-  aria-expanded="false" data-orb-mode="idle" data-orb-tone="normal">
-  <span class="ctx-orb-pulse" aria-hidden="true"></span>
-  <svg class="ctx-orb-ring-svg" viewBox="0 0 46 46" aria-hidden="true">
-    <circle class="ctx-orb-ring-track" cx="23" cy="23" r="19.5" fill="none" stroke-width="2.6"></circle>
-    <circle id="ctx-orb-ring-fill" class="ctx-orb-ring-fill" cx="23" cy="23" r="19.5" fill="none" stroke-width="2.6"
-      stroke-linecap="round" transform="rotate(-90 23 23)" stroke-dasharray="0 122.52" data-empty="true"
-      stroke-opacity="0"></circle>
-  </svg>
-  <span id="ctx-orb-pct" class="ctx-orb-pct">--%</span>
-  <span class="ctx-orb-cross" aria-hidden="true">
-    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"
-      stroke-linecap="round">
-      <path d="M8 3.2v9.6M3.2 8h9.6"></path>
-    </svg>
-  </span>
-</button>
 
 <!-- 上下文外向内虚化汇聚径向菜单层（双层槽-钮解耦 · 极坐标外向内汇聚 + 图标正向抵消旋转） -->
 <div id="ctx-radial-layer" class="ctx-radial-layer" hidden role="menu" aria-label="切换统计面板"
-  data-i18n-aria="overflow.panelSwitcherAria" data-mode="floating" data-state="closed">
-  <button id="ctx-radial-center-close" class="ctx-radial-center-close" type="button" aria-label="收起径向菜单"
-    data-i18n-aria="radial.center.closeAria" title="点击或按 Esc 收起" data-i18n-title="radial.center.closeTitle">
-    <svg class="ctx-radial-center-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
-      stroke-width="1.9" stroke-linecap="round">
-      <path d="M8 3.2v9.6M3.2 8h9.6"></path>
-    </svg>
-  </button>
+  data-i18n-aria="overflow.panelSwitcherAria" data-mode="topbar" data-state="closed">
   <div id="radial-slot-context" class="ctx-radial-slot" data-radial-slot="context" style="--i:0">
     <button id="radial-item-context" class="ctx-radial-item" type="button" role="menuitem" data-radial-target="context"
       data-sat-tone="mint" aria-label="当前会话" data-i18n-aria="radial.item.context">
@@ -747,7 +714,7 @@
                   <div class="ctx-prefs-row-title" data-i18n="settings.panelDockMode.label">面板停靠位置</div>
                   <div class="ctx-prefs-row-sub" id="panel-dock-mode-desc"
                     data-i18n="settings.panelDockMode.popoverDesc">
-                    点击顶栏或悬浮球时以浮动弹窗展开详情面板.</div>
+                    点击顶栏入口时以浮动弹窗展开详情面板.</div>
                 </div>
                 <div class="ctx-prefs-row-ctl">
                   <div id="panel-dock-mode-segmented" class="ctx-segmented ctx-seg-pill" role="group"
@@ -800,20 +767,6 @@
             <div class="ctx-prefs-group-title" id="ctx-prefs-group-radial-title" data-i18n="settings.groups.radial">
               径向快捷菜单 · 可多选共存</div>
             <div class="ctx-prefs-rows">
-              <div class="ctx-prefs-row" id="row-radial-orb">
-                <label class="ctx-prefs-row-main ctx-prefs-row-label" id="lbl-radial-orb" for="chk-radial-orb">
-                  <span class="ctx-prefs-row-title" data-i18n="settings.radial.orb.title">悬浮圆环</span>
-                  <span class="ctx-prefs-row-sub" data-i18n="settings.radial.orb.desc">
-                    窗口顶层可拖拽悬浮球，点击展开 360° 径向菜单.</span>
-                </label>
-                <div class="ctx-prefs-row-ctl">
-                  <label class="ctx-toggle" for="chk-radial-orb">
-                    <input id="chk-radial-orb" class="ctx-toggle-input" type="checkbox" data-radial-switch="orb">
-                    <span class="ctx-toggle-track" aria-hidden="true"><span class="ctx-toggle-knob"></span></span>
-                  </label>
-                </div>
-              </div>
-
               <div class="ctx-prefs-row" id="row-radial-topbar">
                 <label class="ctx-prefs-row-main ctx-prefs-row-label" id="lbl-radial-topbar" for="chk-radial-topbar">
                   <span class="ctx-prefs-row-title" data-i18n="settings.radial.topbar.title">顶栏径向展开</span>
@@ -936,7 +889,6 @@
           <div id="dock-mode-desc" style="display:none" hidden></div>
           <div style="display:none" hidden>
             <input id="chk-hide-topbar" type="checkbox">
-            <input id="chk-hide-radial-orb" class="ctx-toggle-input" type="checkbox">
           </div>
           <div id="radial-menu-style-desc" style="display:none" hidden></div>
           <div id="dock-fallback-actions" class="dock-fallback-actions" hidden></div>
